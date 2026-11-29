@@ -8,9 +8,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"go.uber.org/zap"
 )
 
@@ -103,18 +103,18 @@ func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceConte
 	rsp := *req
 	rsp.Items = patched
 
-	// 4.record operation log to database.
-	// Record and Request both carry the request payload, so one marshal
-	// feeds both columns; Response carries the patched records instead.
-	if err := audit.RecordOperation(ctx, a.newModel(), gst.OperationPatchMany,
-		func() *modellogmgmt.OperationLog {
+	// 4.record the operation in the operation log. Record and Request both
+	// carry the request payload, so one marshal feeds both fields; Response
+	// carries the patched records instead.
+	if err := auditLog.RecordOperation(ctx, a.newModel(), gst.OperationPatchMany,
+		func() audit.Event {
 			record, _ := json.Marshal(req)
 			respData, _ := json.Marshal(rsp)
-			entry := operationLog(ctx, a.name)
-			entry.Record = bytesToString(record)
-			entry.Request = bytesToString(record)
-			entry.Response = bytesToString(respData)
-			return entry
+			event := operationEvent(ctx, a.name)
+			event.Record = bytesToString(record)
+			event.Request = bytesToString(record)
+			event.Response = bytesToString(respData)
+			return event
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

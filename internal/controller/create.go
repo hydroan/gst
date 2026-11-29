@@ -6,9 +6,9 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"go.uber.org/zap"
 )
 
@@ -42,18 +42,18 @@ func (a *action[M, REQ, RSP]) createFlow(ctx context.Context, newServiceContext 
 		return failService(ctx, log, err)
 	}
 
-	// 4.record operation log to database.
-	// Record, Request, and Response carry the same serialized payload on
-	// this action, so one marshal feeds all three columns.
-	if err := audit.RecordOperation(ctx, req, gst.OperationCreate,
-		func() *modellogmgmt.OperationLog {
+	// 4.record the operation in the operation log. Record, Request, and
+	// Response carry the same serialized payload on this action, so one marshal
+	// feeds all three fields.
+	if err := auditLog.RecordOperation(ctx, req, gst.OperationCreate,
+		func() audit.Event {
 			record, _ := json.Marshal(req)
-			entry := operationLog(ctx, a.name)
-			entry.RecordID = req.GetID()
-			entry.Record = bytesToString(record)
-			entry.Request = bytesToString(record)
-			entry.Response = bytesToString(record)
-			return entry
+			event := operationEvent(ctx, a.name)
+			event.RecordID = req.GetID()
+			event.Record = bytesToString(record)
+			event.Request = bytesToString(record)
+			event.Response = bytesToString(record)
+			return event
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

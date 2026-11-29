@@ -15,24 +15,25 @@ import (
 	"sync"
 
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/auditmanager"
+	"github.com/hydroan/gst/internal/audit"
 )
 
 // TODO: Record failed operations.
 
 var (
-	// audit is the global audit manager, which records the operation log.
-	audit *auditmanager.AuditManager
+	// auditLog records the operation log of the flows.
+	auditLog *audit.Recorder
 
-	// initMu guards initialized, which records that Init built audit.
+	// initMu guards initialized, which records that Init built auditLog.
 	initMu      sync.Mutex
 	initialized bool
 )
 
-// Init builds the audit manager the operation log is recorded through, from
-// config.App.Audit, once: a later call leaves it as it is. Building it cannot
-// fail; the error is always nil.
-func Init() (err error) {
+// Init builds the recorder of the operation log, from config.App.Audit and
+// the sink registered for it, once: a later call leaves it as it is. Taking
+// the sink closes its registration. Init fails when the audit is enabled and
+// no sink is registered.
+func Init() error {
 	initMu.Lock()
 	defer initMu.Unlock()
 
@@ -40,7 +41,11 @@ func Init() (err error) {
 		return nil
 	}
 
-	audit = auditmanager.New(&config.App.Audit)
+	recorder, err := audit.New(&config.App.Audit, audit.CloseRegistration())
+	if err != nil {
+		return err
+	}
+	auditLog = recorder
 
 	initialized = true
 

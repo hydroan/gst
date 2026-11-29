@@ -4,9 +4,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
-	"slices"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -14,10 +12,8 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/auditmanager"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/service"
 	"github.com/stretchr/testify/require"
@@ -255,16 +251,13 @@ func TestGetFlowAnswersNotFoundAsAServiceError(t *testing.T) {
 }
 
 // TestFlowRecordsTheRequestMethodAndURIInTheOperationLog pins that the
-// operation log entry of a flow names the request by the method and URI of
+// operation log event of a flow names the request by the method and URI of
 // the request metadata as the transport filled them: over gRPC the action's
 // HTTP method and the full method of the call, PATCH and
-// /app.FlowSampleService/PatchFlowSample for a patch, so an entry reads the
+// /app.FlowSampleService/PatchFlowSample for a patch, so an event reads the
 // same whichever listener served the action.
 func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
-	require.NoError(t, database.DB().AutoMigrate(&modellogmgmt.OperationLog{}))
-	previous := audit
-	audit = auditmanager.New(&config.Audit{Enabled: true})
-	t.Cleanup(func() { audit = previous })
+	useAudit(t, config.Audit{Enabled: true})
 
 	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{
@@ -277,24 +270,18 @@ func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
 	_, err := a.patchFlow(ctx, plainServiceContext, record.GetID(), &flowSample{Name: name}, patchFieldSet{"Name": {}})
 	require.NoError(t, err)
 
-	var entries []*modellogmgmt.OperationLog
-	require.NoError(t, database.Database[*modellogmgmt.OperationLog](ctx).
-		WithQuery(&modellogmgmt.OperationLog{Model: a.name, OP: gst.OperationPatch}).List(&entries))
-	entries = slices.DeleteFunc(entries, func(entry *modellogmgmt.OperationLog) bool { return !strings.Contains(entry.Request, name) })
-	require.Len(t, entries, 1)
-	require.Equal(t, http.MethodPatch, entries[0].Method)
-	require.Equal(t, "/app.FlowSampleService/PatchFlowSample", entries[0].URI)
+	events := operationLogEvents(a.name, gst.OperationPatch, name)
+	require.Len(t, events, 1)
+	require.Equal(t, http.MethodPatch, events[0].Method)
+	require.Equal(t, "/app.FlowSampleService/PatchFlowSample", events[0].RequestURI)
 }
 
 // TestPatchFlowRecordsTheRecordIDInTheOperationLog pins which id the audit
-// entry of a patch names: the patched record's, which the route gave. The
+// event of a patch names: the patched record's, which the route gave. The
 // body of a patch carries the fields to change and need not carry an id, so
-// taking the id from the body would leave the entry without one.
+// taking the id from the body would leave the event without one.
 func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
-	require.NoError(t, database.DB().AutoMigrate(&modellogmgmt.OperationLog{}))
-	previous := audit
-	audit = auditmanager.New(&config.Audit{Enabled: true})
-	t.Cleanup(func() { audit = previous })
+	useAudit(t, config.Audit{Enabled: true})
 
 	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
@@ -306,12 +293,9 @@ func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, name, patched.Name)
 
-	var entries []*modellogmgmt.OperationLog
-	require.NoError(t, database.Database[*modellogmgmt.OperationLog](ctx).
-		WithQuery(&modellogmgmt.OperationLog{Model: a.name, OP: gst.OperationPatch}).List(&entries))
-	entries = slices.DeleteFunc(entries, func(entry *modellogmgmt.OperationLog) bool { return !strings.Contains(entry.Request, name) })
-	require.Len(t, entries, 1)
-	require.Equal(t, record.GetID(), entries[0].RecordID)
+	events := operationLogEvents(a.name, gst.OperationPatch, name)
+	require.Len(t, events, 1)
+	require.Equal(t, record.GetID(), events[0].RecordID)
 }
 
 // setIDUUIDRecord is keyed by a string id, which takes any value.

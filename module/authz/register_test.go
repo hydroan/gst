@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -56,10 +55,6 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	// Enable the audit before Bootstrap so the operationlog test can list the
-	// entries the requests leave behind.
-	os.Setenv(config.AUDIT_ENABLED, "true")
-
 	testutil.Run(m, testutil.Server{
 		Database: config.DBMySQL,
 		Redis:    true,

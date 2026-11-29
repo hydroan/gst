@@ -7,9 +7,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/tracing"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -46,7 +46,7 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 	// deletes, so a disabled audit costs no query; and from the primary the
 	// delete runs on, since a replica may not have caught up on the record.
 	var copied M
-	if audit.Enabled(gst.OperationDelete) {
+	if auditLog.Enabled(gst.OperationDelete) {
 		copied = a.newModel()
 		copied.SetID(m.GetID())
 		if err := database.Database[M](ctx).WithReplica(false).WithExpand(copied.Expands()).Get(copied, m.GetID()); err != nil {
@@ -72,14 +72,14 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 		return failService(ctx, log, err)
 	}
 
-	// 4.record operation log to database.
-	if err := audit.RecordOperation(ctx, a.newModel(), gst.OperationDelete,
-		func() *modellogmgmt.OperationLog {
+	// 4.record the operation in the operation log.
+	if err := auditLog.RecordOperation(ctx, a.newModel(), gst.OperationDelete,
+		func() audit.Event {
 			record, _ := json.Marshal(copied)
-			entry := operationLog(ctx, a.name)
-			entry.RecordID = m.GetID()
-			entry.Record = bytesToString(record)
-			return entry
+			event := operationEvent(ctx, a.name)
+			event.RecordID = m.GetID()
+			event.Record = bytesToString(record)
+			return event
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

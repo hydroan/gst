@@ -16,10 +16,9 @@ import (
 	"github.com/hydroan/gst/database"
 	gstsqlite "github.com/hydroan/gst/database/sqlite"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/auditmanager"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/gst"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -59,21 +58,35 @@ func captureSelects(t *testing.T, table string) func() []string {
 	}
 }
 
-// useAudit swaps the package's audit manager for one built from cfg until
-// the test ends, with the operation log table in place.
+// recorded keeps the events the sink of useAudit is handed, guarded by
+// recordedMu.
+var (
+	recordedMu sync.Mutex
+	recorded   []audit.Event
+)
+
+// useAudit swaps the package's recorder of the operation log for one built
+// from cfg until the test ends, over a sink that keeps the events it is
+// handed.
 func useAudit(t *testing.T, cfg config.Audit) {
 	t.Helper()
-	require.NoError(t, database.DB().AutoMigrate(&modellogmgmt.OperationLog{}))
-	previous := audit
-	audit = auditmanager.New(&cfg)
-	t.Cleanup(func() { audit = previous })
+	recorder, err := audit.New(&cfg, func(_ context.Context, event audit.Event) error {
+		recordedMu.Lock()
+		defer recordedMu.Unlock()
+		recorded = append(recorded, event)
+		return nil
+	})
+	require.NoError(t, err)
+	previous := auditLog
+	auditLog = recorder
+	t.Cleanup(func() { auditLog = previous })
 }
 
 // useReplica points the database layer at a primary with a replica behind
 // it until the test ends, each a database file of its own: the primary
-// holds the table of replicaFlowSample and, once useAudit runs, the
-// operation log, and the replica the sample table without a row, a replica
-// that has not caught up on anything the test stores.
+// holds the table of replicaFlowSample, and the replica the same table
+// without a row, a replica that has not caught up on anything the test
+// stores.
 func useReplica(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
@@ -125,14 +138,18 @@ func uniqueFlowName(prefix string) string {
 	return prefix + " " + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
-// operationLogEntries returns the entries of op on model whose Record
-// mentions text.
-func operationLogEntries(ctx context.Context, t *testing.T, model string, op gst.Operation, text string) []*modellogmgmt.OperationLog {
-	t.Helper()
-	var entries []*modellogmgmt.OperationLog
-	require.NoError(t, database.Database[*modellogmgmt.OperationLog](ctx).
-		WithQuery(&modellogmgmt.OperationLog{Model: model, OP: op}).List(&entries))
-	return slices.DeleteFunc(entries, func(entry *modellogmgmt.OperationLog) bool { return !strings.Contains(entry.Record, text) })
+// operationLogEvents returns the events of op on model the sink of useAudit
+// was handed whose Record mentions text.
+func operationLogEvents(model string, op gst.Operation, text string) []audit.Event {
+	recordedMu.Lock()
+	defer recordedMu.Unlock()
+	var events []audit.Event
+	for _, event := range recorded {
+		if event.Model == model && event.Operation == op && strings.Contains(event.Record, text) {
+			events = append(events, event)
+		}
+	}
+	return events
 }
 
 func TestUpdateManyFlowBackfillsTheCreationAuditInOneStatement(t *testing.T) {
@@ -217,9 +234,9 @@ func TestDeleteFlowReadsTheRecordOnlyForTheOperationLog(t *testing.T) {
 		require.NoError(t, a.deleteFlow(ctx, plainServiceContext, record.GetID()))
 
 		require.Len(t, selects(), 1)
-		entries := operationLogEntries(ctx, t, a.name, gst.OperationDelete, record.Name)
-		require.Len(t, entries, 1)
-		require.Equal(t, record.GetID(), entries[0].RecordID)
+		events := operationLogEvents(a.name, gst.OperationDelete, record.Name)
+		require.Len(t, events, 1)
+		require.Equal(t, record.GetID(), events[0].RecordID)
 	})
 	t.Run("a record preferring replicas is read from the primary", func(t *testing.T) {
 		useReplica(t)
@@ -231,8 +248,8 @@ func TestDeleteFlowReadsTheRecordOnlyForTheOperationLog(t *testing.T) {
 		require.NoError(t, ra.deleteFlow(ctx, plainServiceContext, record.GetID()), "a record the replica has not caught up on is the primary's to delete")
 
 		require.ErrorIs(t, database.Database[*replicaFlowSample](ctx).WithReplica(false).Get(&replicaFlowSample{}, record.GetID()), database.ErrRecordNotFound)
-		entries := operationLogEntries(ctx, t, ra.name, gst.OperationDelete, record.Name)
-		require.Len(t, entries, 1, "the log carries the record as the primary holds it")
+		events := operationLogEvents(ra.name, gst.OperationDelete, record.Name)
+		require.Len(t, events, 1, "the log carries the record as the primary holds it")
 	})
 }
 
@@ -260,11 +277,11 @@ func TestDeleteManyFlowRecordsTheDeletedRecordsWhenAudited(t *testing.T) {
 		require.NoError(t, a.deleteManyFlow(ctx, plainServiceContext, &req))
 
 		require.Len(t, selects(), 1, "the batch reads the records it deletes in one statement")
-		entries := operationLogEntries(ctx, t, a.name, gst.OperationDeleteMany, name)
-		require.Len(t, entries, 1)
+		events := operationLogEvents(a.name, gst.OperationDeleteMany, name)
+		require.Len(t, events, 1)
 		for _, record := range stored {
-			require.Contains(t, entries[0].Record, record.GetID())
-			require.Contains(t, entries[0].Record, record.Name, "the log carries the records as they were, not only their ids")
+			require.Contains(t, events[0].Record, record.GetID())
+			require.Contains(t, events[0].Record, record.Name, "the log carries the records as they were, not only their ids")
 		}
 	})
 	t.Run("records preferring replicas are read from the primary", func(t *testing.T) {
@@ -278,10 +295,10 @@ func TestDeleteManyFlowRecordsTheDeletedRecordsWhenAudited(t *testing.T) {
 
 		require.NoError(t, ra.deleteManyFlow(ctx, plainServiceContext, &req))
 
-		entries := operationLogEntries(ctx, t, ra.name, gst.OperationDeleteMany, name)
-		require.Len(t, entries, 1, "the log carries the records as the primary holds them")
+		events := operationLogEvents(ra.name, gst.OperationDeleteMany, name)
+		require.Len(t, events, 1, "the log carries the records as the primary holds them")
 		for _, record := range stored {
-			require.Contains(t, entries[0].Record, record.Name)
+			require.Contains(t, events[0].Record, record.Name)
 		}
 	})
 }
@@ -302,11 +319,11 @@ func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 
 		require.NoError(t, a.createManyFlow(ctx, plainServiceContext, &req))
 
-		entries := operationLogEntries(ctx, t, a.name, gst.OperationCreateMany, name)
-		require.Len(t, entries, 1)
-		requireLoggedAs(t, req, entries[0].Record)
-		require.Equal(t, entries[0].Record, entries[0].Request)
-		require.Equal(t, entries[0].Record, entries[0].Response)
+		events := operationLogEvents(a.name, gst.OperationCreateMany, name)
+		require.Len(t, events, 1)
+		requireLoggedAs(t, req, events[0].Record)
+		require.Equal(t, events[0].Record, events[0].Request)
+		require.Equal(t, events[0].Record, events[0].Response)
 	})
 	t.Run("UpdateMany", func(t *testing.T) {
 		a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.UpdateMany, apiaction.UpdateManyBefore, apiaction.UpdateManyAfter)
@@ -318,11 +335,11 @@ func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 
 		require.NoError(t, a.updateManyFlow(ctx, plainServiceContext, &req))
 
-		entries := operationLogEntries(ctx, t, a.name, gst.OperationUpdateMany, name)
-		require.Len(t, entries, 1)
-		requireLoggedAs(t, req, entries[0].Record)
-		require.Equal(t, entries[0].Record, entries[0].Request)
-		require.Equal(t, entries[0].Record, entries[0].Response)
+		events := operationLogEvents(a.name, gst.OperationUpdateMany, name)
+		require.Len(t, events, 1)
+		requireLoggedAs(t, req, events[0].Record)
+		require.Equal(t, events[0].Record, events[0].Request)
+		require.Equal(t, events[0].Record, events[0].Response)
 	})
 	t.Run("PatchMany", func(t *testing.T) {
 		a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.PatchMany, apiaction.PatchManyBefore, apiaction.PatchManyAfter)
@@ -337,11 +354,11 @@ func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 		patched, err := a.patchManyFlow(ctx, plainServiceContext, &req, fieldSets)
 		require.NoError(t, err)
 
-		entries := operationLogEntries(ctx, t, a.name, gst.OperationPatchMany, name)
-		require.Len(t, entries, 1)
-		requireLoggedAs(t, req, entries[0].Record)
-		require.Equal(t, entries[0].Record, entries[0].Request)
-		requireLoggedAs(t, patched, entries[0].Response)
+		events := operationLogEvents(a.name, gst.OperationPatchMany, name)
+		require.Len(t, events, 1)
+		requireLoggedAs(t, req, events[0].Record)
+		require.Equal(t, events[0].Record, events[0].Request)
+		requireLoggedAs(t, patched, events[0].Response)
 	})
 }
 

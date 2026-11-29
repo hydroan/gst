@@ -6,9 +6,9 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/requestctx"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -64,10 +64,10 @@ func (a *action[M, REQ, RSP]) getFlow(ctx context.Context, newServiceContext ser
 		return zero, reportFailure(log, trace.SpanFromContext(ctx), notFoundMsg, nil, notFound(nil))
 	}
 
-	// 4.record operation log to database.
-	if err := audit.RecordOperation(ctx, m, gst.OperationGet,
-		func() *modellogmgmt.OperationLog {
-			return operationLog(ctx, a.name)
+	// 4.record the operation in the operation log.
+	if err := auditLog.RecordOperation(ctx, m, gst.OperationGet,
+		func() audit.Event {
+			return operationEvent(ctx, a.name)
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

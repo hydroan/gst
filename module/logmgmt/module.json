@@ -3,6 +3,7 @@
     "excludeSourceFiles": [],
     "includeSourceFiles": [
       "internal/moduleservice/logmgmt/loginlog_observer.go",
+      "internal/moduleservice/logmgmt/operationlog_sink.go",
       "internal/moduleservice/logmgmt/cleanup.go"
     ],
     "middleware": [],
@@ -11,11 +12,17 @@
         "import": "github.com/hydroan/gst/authn",
         "function": "AddLoginObserver",
         "reason": "the login log stays empty until the observer is added"
+      },
+      {
+        "import": "github.com/hydroan/gst/audit",
+        "function": "Register",
+        "reason": "the operation log has no sink until one is registered, and an enabled audit fails the start without one"
       }
     ],
     "postNotes": [
       "Add authn.AddLoginObserver exactly once: observers multicast, so a second call records every login twice.",
-      "Operation logs come from the audit pipeline: set AUDIT_ENABLED=true (or the audit.enabled config key), otherwise the operation log stays empty.",
+      "Register the operation log sink exactly once: audit.Register(servicelogmgmt.RecordOperation); a second sink panics at startup.",
+      "Operations are recorded only with the audit switched on: set AUDIT_ENABLED=true (or the audit.enabled config key), otherwise the operation log stays empty.",
       "Register the retention job in project-owned cronjob setup: cronjob.Register(servicelogmgmt.Cleanup, \"0 0 * * * *\", \"logmgmt_cleanup\")."
     ]
   }

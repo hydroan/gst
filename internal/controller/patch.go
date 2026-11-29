@@ -7,9 +7,9 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 )
@@ -81,21 +81,20 @@ func (a *action[M, REQ, RSP]) patchFlow(ctx context.Context, newServiceContext s
 		return zero, failService(ctx, log, err)
 	}
 
-	// 4.record operation log to database.
-	// Record and Request both carry the request payload, so one marshal
-	// feeds both columns; Response carries the resulting row instead. The
-	// entry names the patched record by its own id: the body need not carry
-	// one, the route named the record.
-	if err := audit.RecordOperation(ctx, req, gst.OperationPatch,
-		func() *modellogmgmt.OperationLog {
+	// 4.record the operation in the operation log. Record and Request both
+	// carry the request payload, so one marshal feeds both fields; Response
+	// carries the resulting row instead. The event names the patched record by
+	// its own id: the body need not carry one, the route named the record.
+	if err := auditLog.RecordOperation(ctx, req, gst.OperationPatch,
+		func() audit.Event {
 			record, _ := json.Marshal(req)
 			respData, _ := json.Marshal(cur)
-			entry := operationLog(ctx, a.name)
-			entry.RecordID = cur.GetID()
-			entry.Record = bytesToString(record)
-			entry.Request = bytesToString(record)
-			entry.Response = bytesToString(respData)
-			return entry
+			event := operationEvent(ctx, a.name)
+			event.RecordID = cur.GetID()
+			event.Record = bytesToString(record)
+			event.Request = bytesToString(record)
+			event.Response = bytesToString(respData)
+			return event
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

@@ -5,9 +5,9 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/urlquery"
 	"go.uber.org/zap"
@@ -132,10 +132,10 @@ func (a *action[M, REQ, RSP]) listFlow(ctx context.Context, newServiceContext se
 		hasMore = (total-1)/size >= page
 	}
 
-	// 5.record operation log to database.
-	if err = audit.RecordOperation(ctx, m, gst.OperationList,
-		func() *modellogmgmt.OperationLog {
-			return operationLog(ctx, a.name)
+	// 5.record the operation in the operation log.
+	if err = auditLog.RecordOperation(ctx, m, gst.OperationList,
+		func() audit.Event {
+			return operationEvent(ctx, a.name)
 		}); err != nil {
 		log.Warnz("record operation log failed", zap.Error(err))
 	}

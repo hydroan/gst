@@ -7,11 +7,11 @@ import (
 	"unsafe"
 
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/modelschema"
-	modellogmgmt "github.com/hydroan/gst/internal/modulemodel/logmgmt"
 	"github.com/hydroan/gst/internal/requestctx"
 )
 
@@ -120,19 +120,19 @@ func (a *action[M, REQ, RSP]) clearServerFields(records ...M) {
 	}
 }
 
-// operationLog returns the operation log entry of the request ctx carries,
+// operationEvent returns the operation log event of the request ctx carries,
 // with the fields every action records filled in: who acted, from where, on
 // which request, in which trace. The flow adds the record and the payloads.
-func operationLog(ctx context.Context, modelName string) *modellogmgmt.OperationLog {
+func operationEvent(ctx context.Context, modelName string) audit.Event {
 	meta := requestctx.FromContext(ctx)
-	return &modellogmgmt.OperationLog{
-		Model:     modelName,
-		IP:        meta.ClientIP(),
-		User:      meta.Username(),
-		TraceID:   execctx.FromContext(ctx).TraceID,
-		URI:       meta.RequestURI(),
-		Method:    meta.Method(),
-		UserAgent: meta.UserAgent(),
+	return audit.Event{
+		Model:      modelName,
+		ClientIP:   meta.ClientIP(),
+		Username:   meta.Username(),
+		TraceID:    execctx.FromContext(ctx).TraceID,
+		RequestURI: meta.RequestURI(),
+		Method:     meta.Method(),
+		UserAgent:  meta.UserAgent(),
 	}
 }
 

@@ -96,11 +96,12 @@ func TestUpgradeCopiesTheModulesAgainAndGenerates(t *testing.T) {
 	if output := captureOutput(t, func() { copyErr = runModuleCopy("logmgmt", moduleCopyOptions{Yes: true}) }); copyErr != nil {
 		t.Fatalf("runModuleCopy() error = %v:\n%s", copyErr, output)
 	}
-	// The project makes the assembly call the module declares, which gg gen
+	// The project makes the assembly calls the module declares, which gg gen
 	// holds every project with a copy of the module to.
 	writeProjectFile(t, filepath.Join("module", "module.go"), `package module
 
 import (
+	"github.com/hydroan/gst/audit"
 	"github.com/hydroan/gst/authn"
 
 	servicelogmgmt "tmpapp/service/logmgmt"
@@ -108,6 +109,7 @@ import (
 
 func init() {
 	authn.AddLoginObserver(servicelogmgmt.RecordLoginEvent)
+	audit.Register(servicelogmgmt.RecordOperation)
 }
 `)
 	goGet := goGetFramework

@@ -11,6 +11,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/cronjob"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	servicelogmgmt "github.com/hydroan/gst/internal/moduleservice/logmgmt"
 	"github.com/hydroan/gst/internal/router"
 	"github.com/hydroan/gst/module"
@@ -31,17 +32,19 @@ import (
 // Cronjob:
 //   - logmgmt_cleanup trims operationlog and loginlog hourly.
 //
-// Login rows come from the authn login observer added below. That is an
-// explicit call, like every other wiring here: nothing arms itself through a
-// package import, so a copied module reproduces this list from project-owned
-// assembly code instead of inheriting hidden initialization.
+// Login rows come from the authn login observer added below, and operation
+// rows from the audit sink registered below. Both are explicit calls, like
+// every other wiring here: nothing arms itself through a package import, so
+// a copied module reproduces this list from project-owned assembly code
+// instead of inheriting hidden initialization.
 //
-// Operation logs come from the audit pipeline, which stays a deployment
-// decision: the module requires AUDIT_ENABLED=true (or the audit.enabled
-// config key) and fails startup when it is missing, instead of silently
-// flipping the configuration on behalf of the deployment.
+// Whether operations are recorded at all stays a deployment decision: the
+// module requires AUDIT_ENABLED=true (or the audit.enabled config key) and
+// fails startup when it is missing, instead of silently flipping the
+// configuration on behalf of the deployment.
 func Register() {
 	authn.AddLoginObserver(servicelogmgmt.RecordLoginEvent)
+	audit.Register(servicelogmgmt.RecordOperation)
 
 	// The check runs on the routes-ready hook: it fires once the
 	// configuration is loaded and every route is registered, the earliest
