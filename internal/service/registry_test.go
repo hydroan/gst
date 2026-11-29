@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -24,10 +25,10 @@ func TestRegisterAndResolve(t *testing.T) {
 	}
 
 	registered := &svc{}
-	phase := newPhase("test_register_and_resolve")
+	route := newRoute("register-and-resolve")
 
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", registered)
-	resolved := service.Resolve[*testUser, *testUser, *testUser](service.Key(phase, "samples"))
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route, registered)
+	resolved := service.Resolve[*testUser, *testUser, *testUser](service.Key(apiaction.Create, route))
 
 	require.Same(t, registered, resolved)
 }
@@ -41,16 +42,18 @@ func TestKeyOfABlankRouteResolvesNoService(t *testing.T) {
 		service.Base[*testUser, *testUser, *testUser]
 	}
 
-	phase := newPhase("test_blank_route_key")
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "/", &svc{})
-	resolved := service.Resolve[*testUser, *testUser, *testUser](service.Key(phase, ""))
+	// The root has one route, so a repeated run registers on it once.
+	rootRegistered.Do(func() {
+		service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, "/", &svc{})
+	})
+	resolved := service.Resolve[*testUser, *testUser, *testUser](service.Key(apiaction.Create, ""))
 
 	_, ok := resolved.(*service.Base[*testUser, *testUser, *testUser])
 	require.True(t, ok)
 }
 
 func TestResolveReturnsBaseWhenServiceMissing(t *testing.T) {
-	key := service.Key(apiaction.Phase("test_missing_service"), "samples")
+	key := service.Key(apiaction.Create, newRoute("missing-service"))
 	resolved := service.Resolve[*testUser, *testUser, *testUser](key)
 
 	_, ok := resolved.(*service.Base[*testUser, *testUser, *testUser])
@@ -69,15 +72,15 @@ func TestRegisterKeysByRoute(t *testing.T) {
 		service.Base[*testUser, *testUser, *testUser]
 	}
 
-	phase := newPhase("test_register_keys_by_route")
+	route := newRoute("keys-by-route")
 	start := &startSvc{}
 	stop := &stopSvc{}
 
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples/:id/start", start)
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples/:id/stop", stop)
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route+"/:id/start", start)
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route+"/:id/stop", stop)
 
-	require.Same(t, start, service.Resolve[*testUser, *testUser, *testUser](service.Key(phase, "samples/:id/start")))
-	require.Same(t, stop, service.Resolve[*testUser, *testUser, *testUser](service.Key(phase, "samples/:id/stop")))
+	require.Same(t, start, service.Resolve[*testUser, *testUser, *testUser](service.Key(apiaction.Create, route+"/:id/start")))
+	require.Same(t, stop, service.Resolve[*testUser, *testUser, *testUser](service.Key(apiaction.Create, route+"/:id/stop")))
 }
 
 // TestRegisterPanicsOnDuplicateRouteAndPhase pins the fail-fast contract: a
@@ -88,11 +91,11 @@ func TestRegisterPanicsOnDuplicateRouteAndPhase(t *testing.T) {
 		service.Base[*testUser, *testUser, *testUser]
 	}
 
-	phase := newPhase("test_register_duplicate")
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", &svc{})
+	route := newRoute("duplicate")
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route, &svc{})
 
 	require.Panics(t, func() {
-		service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", &svc{})
+		service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route, &svc{})
 	})
 }
 
@@ -102,8 +105,32 @@ func TestRegisterPanicsOnEmptyRoute(t *testing.T) {
 	}
 
 	require.Panics(t, func() {
-		service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Phase("test_register_empty_route"), "  ", &svc{})
+		service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, "  ", &svc{})
 	})
+}
+
+// TestRegisterPanicsOnAPhaseThatIsNoAction pins that a service is registered
+// under an action and nothing else: under a hook phase, which is a method of
+// the service of its action, or under a value that is no phase, the service
+// would be stored where no request ever looks, so the registration panics.
+func TestRegisterPanicsOnAPhaseThatIsNoAction(t *testing.T) {
+	type svc struct {
+		service.Base[*testUser, *testUser, *testUser]
+	}
+
+	for _, tt := range []struct {
+		phase apiaction.Phase
+		name  string
+	}{
+		{apiaction.CreateBefore, "CreateBefore"},
+		{apiaction.Phase("sample"), "Sample"},
+	} {
+		require.PanicsWithValue(t,
+			`service: register of route "no-action-samples": no service is registered under the phase `+tt.name+`; a hook phase is served by the service of its action`,
+			func() {
+				service.RegisterInstance[*testUser, *testUser, *testUser](tt.phase, "no-action-samples", &svc{})
+			})
+	}
 }
 
 // TestResolveReturnsBaseOnTypeMismatch covers the wiring-bug path opened by
@@ -115,12 +142,12 @@ func TestResolveReturnsBaseOnTypeMismatch(t *testing.T) {
 		service.Base[*testUser, *testUser, *testUser]
 	}
 
-	phase := newPhase("test_resolve_type_mismatch")
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", &svc{})
+	route := newRoute("resolve-type-mismatch")
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route, &svc{})
 
 	var resolved any
 	require.NotPanics(t, func() {
-		resolved = service.Resolve[*testRecord, *testRecord, *testRecord](service.Key(phase, "samples"))
+		resolved = service.Resolve[*testRecord, *testRecord, *testRecord](service.Key(apiaction.Create, route))
 	})
 	_, ok := resolved.(*service.Base[*testRecord, *testRecord, *testRecord])
 	require.True(t, ok, "type mismatch should degrade to the no-op Base")
@@ -135,30 +162,33 @@ func TestLookupAnswersWhatIsRegisteredForTheTypes(t *testing.T) {
 		service.Base[*testUser, *testUser, *testUser]
 	}
 
-	phase := newPhase("test_lookup")
+	route := newRoute("lookup")
 	registered := &svc{}
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", registered)
+	service.RegisterInstance[*testUser, *testUser, *testUser](apiaction.Create, route, registered)
 
-	found, err := service.Lookup[*testUser, *testUser, *testUser](service.Key(phase, "samples"))
+	found, err := service.Lookup[*testUser, *testUser, *testUser](service.Key(apiaction.Create, route))
 	require.NoError(t, err)
 	require.Same(t, registered, found)
 
-	_, err = service.Lookup[*testUser, *testUser, *testUser](service.Key(phase, "others"))
+	_, err = service.Lookup[*testUser, *testUser, *testUser](service.Key(apiaction.Create, newRoute("lookup-others")))
 	require.EqualError(t, err, "no service is registered for it")
 
-	_, err = service.Lookup[*testRecord, *testRecord, *testRecord](service.Key(phase, "samples"))
+	_, err = service.Lookup[*testRecord, *testRecord, *testRecord](service.Key(apiaction.Create, route))
 	require.ErrorContains(t, err, "the one registered, *service_test.svc")
 	require.ErrorContains(t, err, "serves other types than the route's")
 }
 
-// phaseSeq numbers the phases the tests register under. The registry refuses
+// routeSeq numbers the routes the tests register under. The registry refuses
 // a second registration of one route and phase and lives as long as the
-// process, so a repeated run (go test -count) registers under phases of its
+// process, so a repeated run (go test -count) registers under routes of its
 // own.
-var phaseSeq atomic.Int64
+var routeSeq atomic.Int64
 
-// newPhase returns a phase named after name that no earlier registration of
+// newRoute returns a route named after name that no earlier registration of
 // the process used.
-func newPhase(name string) apiaction.Phase {
-	return apiaction.Phase(fmt.Sprintf("%s-%d", name, phaseSeq.Add(1)))
+func newRoute(name string) string {
+	return fmt.Sprintf("%s-%d", name, routeSeq.Add(1))
 }
+
+// rootRegistered registers the one service of the root route once a process.
+var rootRegistered sync.Once

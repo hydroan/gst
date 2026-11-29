@@ -33,7 +33,7 @@ func TestInitPanicsOnAPointerEmbeddedBase(t *testing.T) {
 	openRegistry(t)
 	setServiceLogger(t, logger.Fallback("service"))
 	RegisterInstance[*loggerTestRecord, *loggerTestRecord, *loggerTestRecord](
-		apiaction.Phase("test_pointer_base"), "samples", &pointerBaseService{})
+		apiaction.Create, "samples", &pointerBaseService{})
 
 	require.Panics(t, func() { _ = Init() })
 }
@@ -48,7 +48,7 @@ func TestInitPanicsOnAPointerEmbeddedBase(t *testing.T) {
 func TestInitHandsEveryServiceItsLoggerAndClosesTheRegistry(t *testing.T) {
 	openRegistry(t)
 	setServiceLogger(t, logger.Fallback("service"))
-	phase := apiaction.Phase("test_init_closes_the_registry")
+	phase := apiaction.Create
 	registered := &valueBaseService{}
 	bare := &Base[*loggerTestRecord, *loggerTestRecord, *loggerTestRecord]{}
 	RegisterInstance[*loggerTestRecord, *loggerTestRecord, *loggerTestRecord](phase, "samples", registered)
@@ -60,7 +60,7 @@ func TestInitHandsEveryServiceItsLoggerAndClosesTheRegistry(t *testing.T) {
 	require.NotNil(t, registered.Logger)
 	require.NotNil(t, bare.Logger)
 
-	require.PanicsWithValue(t, `service: register of route "late" phase "test_init_closes_the_registry" after Init; register services in package init functions`, func() {
+	require.PanicsWithValue(t, `service: register of route "late" phase "create" after Init; register services in package init functions`, func() {
 		RegisterInstance[*loggerTestRecord, *loggerTestRecord, *loggerTestRecord](phase, "late", &valueBaseService{})
 	})
 	_, err := Lookup[*loggerTestRecord, *loggerTestRecord, *loggerTestRecord](Key(phase, "late"))

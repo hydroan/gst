@@ -38,7 +38,8 @@ var (
 //
 // A package init function calls it, through Register for the services of a
 // project and through module.Use for a module's. Once Init has run the
-// registry is closed, and a registration panics.
+// registry is closed, and a registration panics, as does one under a phase
+// that is no action: a hook phase is served by the service of its action.
 func RegisterInstance[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction.Phase, route string, svc gst.Service[M, REQ, RSP]) {
 	if svc == nil {
 		return
@@ -46,6 +47,12 @@ func RegisterInstance[M gst.Model, REQ gst.Request, RSP gst.Response](phase apia
 	route = strings.TrimSpace(route)
 	if len(route) == 0 {
 		panic("service: register requires a non-empty route")
+	}
+	// A service is looked up under the action of a route and under nothing
+	// else: under a hook phase, or a value that is no phase, it would be
+	// stored where no request ever looks.
+	if phase.HTTPMethod() == "" {
+		panic(fmt.Sprintf("service: register of route %q: no service is registered under the phase %s; a hook phase is served by the service of its action", route, phase.Name()))
 	}
 
 	val := reflect.ValueOf(svc)
