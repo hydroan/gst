@@ -25,6 +25,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// normalizeProbeRoutes are the routes the tests of the probe take one each, so
+// that each test observes exactly what its own service receives. The services
+// register from an init function: the registry is closed once the framework
+// bootstraps, the way it is for a project, whose generated code registers its
+// services from an init function too.
+var normalizeProbeRoutes = []string{
+	"normalize-null-body-probes",
+	"normalize-null-item-probes",
+	"normalize-trailing-content-probes",
+	"normalize-trailing-space-probes",
+	"bind-error-field-probes",
+	"bind-error-syntax-probes",
+}
+
+func init() {
+	for _, route := range normalizeProbeRoutes {
+		service.RegisterInstance[*normalizeProbeModel, *normalizeProbeReq, *normalizeProbeRsp](apiaction.Create, route, &normalizeProbeService{})
+	}
+}
+
 // normalizeProbeModel is the model fixture of the request-normalization tests.
 type normalizeProbeModel struct {
 	model.Base
@@ -767,13 +787,12 @@ func TestDecodeJSONRequestRefusesAnUnreadableBodyClientSafely(t *testing.T) {
 	require.ErrorIs(t, err, readErr, "the read error survives as the cause")
 }
 
-// newNormalizeProbeEngine wires the probe service into a fresh engine on its
-// own route so each test observes exactly what the service receives.
+// newNormalizeProbeEngine serves the probe on route, one of
+// normalizeProbeRoutes, in a fresh engine.
 func newNormalizeProbeEngine(t *testing.T, route string) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
-	registerTestService[*normalizeProbeModel, *normalizeProbeReq, *normalizeProbeRsp](apiaction.Create, route, &normalizeProbeService{})
 	engine := gin.New()
 	engine.POST("/"+route, CreateHandler[*normalizeProbeModel, *normalizeProbeReq, *normalizeProbeRsp](&gst.ControllerConfig[*normalizeProbeModel]{Route: route}))
 	return engine

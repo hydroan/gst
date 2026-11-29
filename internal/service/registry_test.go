@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/service"
 	"github.com/stretchr/testify/require"
@@ -20,8 +19,6 @@ type testRecord struct {
 }
 
 func TestRegisterAndResolve(t *testing.T) {
-	logger.Service = logger.Fallback("service")
-
 	type svc struct {
 		service.Base[*testUser, *testUser, *testUser]
 	}
@@ -33,7 +30,6 @@ func TestRegisterAndResolve(t *testing.T) {
 	resolved := service.Resolve[*testUser, *testUser, *testUser](service.Key(phase, "samples"))
 
 	require.Same(t, registered, resolved)
-	require.NotNil(t, registered.Logger)
 }
 
 // TestKeyOfABlankRouteResolvesNoService pins what the controller relies on
@@ -59,27 +55,6 @@ func TestResolveReturnsBaseWhenServiceMissing(t *testing.T) {
 
 	_, ok := resolved.(*service.Base[*testUser, *testUser, *testUser])
 	require.True(t, ok)
-}
-
-// TestResolveSeesLateRegistration guards the contract the controller handlers
-// rely on: the key may be built before the service is registered, and
-// per-request resolution through that key must still find the service.
-func TestResolveSeesLateRegistration(t *testing.T) {
-	type svc struct {
-		service.Base[*testUser, *testUser, *testUser]
-	}
-
-	phase := newPhase("test_resolve_late_registration")
-	key := service.Key(phase, "samples")
-
-	resolved := service.Resolve[*testUser, *testUser, *testUser](key)
-	_, ok := resolved.(*service.Base[*testUser, *testUser, *testUser])
-	require.True(t, ok, "missing service should resolve to the no-op Base")
-
-	registered := &svc{}
-	service.RegisterInstance[*testUser, *testUser, *testUser](phase, "samples", registered)
-
-	require.Same(t, registered, service.Resolve[*testUser, *testUser, *testUser](key))
 }
 
 // TestRegisterKeysByRoute guards against silent overwrites: two services

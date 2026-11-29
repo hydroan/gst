@@ -16,6 +16,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The services of the export tests register here: the registry is closed once
+// the framework bootstraps, the way it is for a project, whose generated code
+// registers its services from an init function too. A test asserting the state
+// of its service resets that state first.
+func init() {
+	service.RegisterInstance[*exportVirtualSample, *exportVirtualSample, *exportVirtualSample](apiaction.Export, "test/export_virtual_samples/export", exportVirtualSampleSvc)
+	service.RegisterInstance[*exportFormatSample, *exportFormatSample, *exportFormatSample](apiaction.Export, "test/export_format_samples/export", exportFormatSampleSvc)
+}
+
 // The download names and MIME types of the two export formats, as the
 // attachments carry them.
 const (
@@ -142,7 +151,6 @@ func TestExportHandlerVirtualModelSkipsListing(t *testing.T) {
 	const route = "test/export_virtual_samples/export"
 	svc := exportVirtualSampleSvc
 	svc.gotModels = 0
-	registerTestService[*exportVirtualSample, *exportVirtualSample, *exportVirtualSample](apiaction.Export, route, svc)
 
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)
@@ -205,7 +213,6 @@ func TestExportHandlerKeepsItsOwnParamsFromModelBind(t *testing.T) {
 	const route = "test/export_format_samples/export"
 	svc := exportFormatSampleSvc
 	svc.filterReached = false
-	registerTestService[*exportFormatSample, *exportFormatSample, *exportFormatSample](apiaction.Export, route, svc)
 
 	rec := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(rec)

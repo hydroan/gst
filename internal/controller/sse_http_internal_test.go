@@ -20,6 +20,14 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace"
 )
 
+// The services of the SSE tests register here: the registry is closed once the
+// framework bootstraps, the way it is for a project, whose generated code
+// registers its services from an init function too.
+func init() {
+	service.RegisterInstance[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](apiaction.SSE, "samples/stream", &sseSampleService{})
+	service.RegisterInstance[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](apiaction.SSE, "samples/ended-stream", &sseSampleService{})
+}
+
 // sseSampleService streams until its context ends and returns that ending,
 // wrapped the way service code wraps an error.
 type sseSampleService struct {
@@ -41,7 +49,6 @@ func TestSSEHandlerRecordsAStreamEndedByShutdownAsInterrupted(t *testing.T) {
 	tracingtest.Enable(t)
 	recorder := tracingtest.Record(t)
 
-	registerTestService[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](apiaction.SSE, "samples/stream", &sseSampleService{})
 	engine := gin.New()
 	engine.GET("/samples/stream", SSEHandler[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](&gst.ControllerConfig[*handlerRouteModel]{Route: "samples/stream"}))
 
@@ -75,7 +82,6 @@ func TestSSEHandlerRecordsAStreamEndedByShutdownAsInterrupted(t *testing.T) {
 func TestSSEHandlerAnswersAStreamEndedBeforeItOpenedByWhatEndedIt(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	registerTestService[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](apiaction.SSE, "samples/ended-stream", &sseSampleService{})
 	engine := gin.New()
 	engine.GET("/samples/ended-stream", SSEHandler[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel](&gst.ControllerConfig[*handlerRouteModel]{Route: "samples/ended-stream"}))
 	// serveEnded serves req, ends its stream through end and returns the

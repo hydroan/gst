@@ -3,26 +3,25 @@ package service
 import (
 	"reflect"
 	"strings"
-	"sync"
 
 	"github.com/hydroan/gst/internal/logger"
 )
 
-// initOnce keeps Init to a single pass per process.
-var initOnce sync.Once
-
-// Init injects logger.Service into the services registered before the logger
-// was initialized, once per process; a service registered later gets it as it
-// registers. Bootstrap runs it once the loggers exist.
+// Init hands every registered service the service logger and closes the
+// registry: the services all registered from package init functions, before
+// the logger existed, and one registering from now on panics (see
+// RegisterInstance). Bootstrap runs it once the loggers exist; a second call
+// does nothing.
 func Init() error {
-	initOnce.Do(func() {
-		mu.Lock()
-		defer mu.Unlock()
-
-		for _, svc := range services {
-			setLogger(svc)
-		}
-	})
+	mu.Lock()
+	defer mu.Unlock()
+	if initialized {
+		return nil
+	}
+	for _, svc := range services {
+		setLogger(svc)
+	}
+	initialized = true
 	return nil
 }
 

@@ -106,6 +106,7 @@ var sealedAfter = &sealedAfterHook{}
 func init() {
 	model.Register[*flowSample]()
 	model.Register[*sealedFlowSample]()
+	service.RegisterInstance[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample](apiaction.Update, "sealed-flow-samples", sealedAfter)
 }
 
 // plainServiceContext builds the service contexts of a flow run outside any
@@ -149,7 +150,6 @@ func TestUpdateFlowsAnswerTheColumnsAnUpdateLeavesAsStored(t *testing.T) {
 	}
 
 	t.Run("Update", func(t *testing.T) {
-		registerTestService[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample](apiaction.Update, "sealed-flow-samples", sealedAfter)
 		sealedAfter.seen = ""
 		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.Update, apiaction.UpdateBefore, apiaction.UpdateAfter)
 		record := stored(t)

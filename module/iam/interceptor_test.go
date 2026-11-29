@@ -28,6 +28,13 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+// The probe's Session service registers from an init function, the way the
+// services of a project do: the registry is closed once the framework
+// bootstraps.
+func init() {
+	service.RegisterInstance[*model.Empty, *model.Empty, *probeSessionRsp](apiaction.Get, probeSessionRoute, &probeSessionService{})
+}
+
 // TestIAMSessionInterceptor pins the gRPC counterpart of the session
 // middleware on a real listener: a call names its session as
 // "authorization: Bearer <session id>", and the interceptor admits a live
@@ -203,7 +210,6 @@ func grpcProbe(t *testing.T) *grpc.ClientConn {
 		// Session runs the framework's call function over the probe's
 		// Session action, the way a generated handler runs a service, so the
 		// call goes through the check of the HTTP-only methods as well.
-		service.RegisterInstance[*model.Empty, *model.Empty, *probeSessionRsp](apiaction.Get, probeSessionRoute, &probeSessionService{})
 		sessionCall := gstgrpc.ServiceCall[*model.Empty, *model.Empty, *probeSessionRsp](apiaction.Get, probeSessionRoute)
 		session := grpc.MethodDesc{
 			MethodName: "Session",

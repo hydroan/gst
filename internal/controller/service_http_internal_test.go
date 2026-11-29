@@ -16,6 +16,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The services of the tests below register here: the registry is closed once
+// the framework bootstraps, the way it is for a project, whose generated code
+// registers its services from an init function too.
+func init() {
+	service.RegisterInstance[*handlerRouteModel, *requiredReq, *payloadRsp](apiaction.Create, "required-payloads", &requiredService{})
+	for _, phase := range []apiaction.Phase{apiaction.Create, apiaction.Get, apiaction.List} {
+		service.RegisterInstance[*handlerRouteModel, *payloadReq, *payloadRsp](phase, "payloads", &payloadService{})
+	}
+}
+
 // payloadReq and payloadRsp are the payload and result of the sample's own
 // actions: what the service handler binds and answers with.
 type (
@@ -68,7 +78,6 @@ func (*payloadService) List(_ *gst.ServiceContext, req *payloadReq) (*payloadRsp
 func TestServiceHandlerValidatesTheZeroRequestOfAnAbsentBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const route = "required-payloads"
-	registerTestService[*handlerRouteModel, *requiredReq, *payloadRsp](apiaction.Create, route, &requiredService{})
 	cfg := &gst.ControllerConfig[*handlerRouteModel]{Route: route, ParamName: "id"}
 	engine := gin.New()
 	engine.POST("/required-payloads", CreateHandler[*handlerRouteModel, *requiredReq, *payloadRsp](cfg))
@@ -104,9 +113,6 @@ func TestServiceHandlerValidatesTheZeroRequestOfAnAbsentBody(t *testing.T) {
 func TestServiceHandlerBindsWhatTheActionReads(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const route = "payloads"
-	for _, phase := range []apiaction.Phase{apiaction.Create, apiaction.Get, apiaction.List} {
-		registerTestService[*handlerRouteModel, *payloadReq, *payloadRsp](phase, route, &payloadService{})
-	}
 	cfg := &gst.ControllerConfig[*handlerRouteModel]{Route: route, ParamName: "id"}
 	engine := gin.New()
 	engine.POST("/payloads", CreateHandler[*handlerRouteModel, *payloadReq, *payloadRsp](cfg))

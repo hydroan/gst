@@ -10,10 +10,10 @@
 // The package-level API is intentionally small:
 //   - Register registers a service by its type, the registration the public
 //     service.Register forwards to.
-//   - RegisterInstance stores a concrete service instance for module/runtime
-//     registration.
+//   - RegisterInstance stores a concrete service instance, the registration
+//     of a module.
 //   - Resolve returns the service a controller should execute, under the key
 //     Key gives a phase on a route.
 //   - OverridesHook reports whether a service declares a hook of its own.
-//   - Init fills loggers for services registered before logger setup.
+//   - Init hands every registered service its logger and closes the registry.
 package service

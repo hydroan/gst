@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/internal/gst"
-	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
 	internalservice "github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/service"
@@ -70,34 +69,6 @@ func TestBaseAliasesTheInternalBase(t *testing.T) {
 		reflect.TypeFor[internalservice.Base[*testUser, *testUser, *testUser]](),
 		reflect.TypeFor[service.Base[*testUser, *testUser, *testUser]](),
 	)
-}
-
-// TestRegisterInjectsTheServiceLogger pins the logger a registration gets once
-// the service logger exists, through both fields it is injected into: the
-// Logger of service.Base itself, and the Logger of the service.Base a struct
-// in the generated form embeds.
-func TestRegisterInjectsTheServiceLogger(t *testing.T) {
-	previous := logger.Service
-	logger.Service = logger.Fallback("service")
-	t.Cleanup(func() { logger.Service = previous })
-
-	type base = service.Base[*testUser, *testUser, *testUser]
-	type canonical = struct {
-		service.Base[*testUser, *testUser, *testUser]
-	}
-	samples, records := newRoute("samples/service"), newRoute("records/service")
-	service.Register[*base](service.Create, samples)
-	service.Register[*base](service.Delete, samples)
-	service.Register[*canonical](service.Create, records)
-
-	for _, phase := range []service.Phase{service.Create, service.Delete} {
-		s, ok := internalservice.Resolve[*testUser, *testUser, *testUser](internalservice.Key(phase, samples)).(*base)
-		require.True(t, ok)
-		require.NotNil(t, s.Logger, "phase %s", phase)
-	}
-	s, ok := internalservice.Resolve[*testUser, *testUser, *testUser](internalservice.Key(service.Create, records)).(*canonical)
-	require.True(t, ok)
-	require.NotNil(t, s.Logger)
 }
 
 // requireResolvesTo asserts that the route and phase resolve to a *S instance.

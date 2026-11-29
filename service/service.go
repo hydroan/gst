@@ -100,12 +100,10 @@ const (
 //	    service.Register[*myService](service.Create, "/api/samples")
 //	}
 //
-// Logger initialization:
-//   - If Register is called in an "init" function, logger.Service may be nil,
-//     and the service.Logger will be set later, while the framework bootstraps.
-//   - If Register is called after initialization (e.g., in Init function),
-//     logger.Service is already available, and the service.Logger will be set
-//     directly.
+// Register is called from an init function, the way the generated
+// service.gen.go calls it: the service gets its Logger while the framework
+// bootstraps, and a registration made once it has bootstrapped panics, the
+// service being one no request would reach.
 func Register[S gst.Service[M, REQ, RSP], M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction.Phase, route string) {
 	service.Register[S, M, REQ, RSP](phase, route)
 }

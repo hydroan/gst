@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/cockroachdb/errors"
@@ -20,19 +19,12 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace"
 )
 
-// registeredTestServices records the routes and phases registerTestService
-// has registered a service under.
-var registeredTestServices sync.Map
-
-// registerTestService registers svc under phase and route unless an earlier
-// run of the test already did: the registry refuses a second registration of
-// a route and phase, which a test registering its service on every run would
-// attempt under -count. A service a test asserts the state of is therefore
-// shared across the runs, and the test resets that state first.
-func registerTestService[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction.Phase, route string, svc gst.Service[M, REQ, RSP]) {
-	if _, registered := registeredTestServices.LoadOrStore(string(phase)+"|"+route, true); !registered {
-		service.RegisterInstance[M, REQ, RSP](phase, route, svc)
-	}
+// The services of the route-dispatch test register here: the registry is closed
+// once the framework bootstraps, the way it is for a project, whose generated
+// code registers its services from an init function too.
+func init() {
+	service.RegisterInstance[*handlerRouteModel, *handlerRouteReq, *handlerRouteRsp](apiaction.Create, "samples/:id/start", &handlerStartService{})
+	service.RegisterInstance[*handlerRouteModel, *handlerRouteReq, *handlerRouteRsp](apiaction.Create, "samples/:id/stop", &handlerStopService{})
 }
 
 // handlerRouteModel is the model fixture the handler tests share:
@@ -73,9 +65,6 @@ func (s *handlerStopService) Create(*gst.ServiceContext, *handlerRouteReq) (*han
 // must each receive the requests of their own route.
 func TestCreateHandlerDispatchesActionServiceByRoute(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-
-	registerTestService[*handlerRouteModel, *handlerRouteReq, *handlerRouteRsp](apiaction.Create, "samples/:id/start", &handlerStartService{})
-	registerTestService[*handlerRouteModel, *handlerRouteReq, *handlerRouteRsp](apiaction.Create, "samples/:id/stop", &handlerStopService{})
 
 	engine := gin.New()
 	engine.POST("/samples/:id/start", CreateHandler[*handlerRouteModel, *handlerRouteReq, *handlerRouteRsp](&gst.ControllerConfig[*handlerRouteModel]{Route: "samples/:id/start"}))

@@ -6,6 +6,7 @@ import (
 	"iter"
 	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -35,7 +36,13 @@ type action[M gst.Model, REQ gst.Request, RSP gst.Response] struct {
 	name       string          // struct name of M, recorded in span attributes and logs
 	typesEqual bool            // whether M, REQ, and RSP are the same type
 	phase      apiaction.Phase // the primary phase, the one the handler or call serves
-	serviceKey string          // service registry key, resolved per request via service.Resolve
+	// service returns the phase service: the one registered under the route
+	// and the phase, asked of the registry once, on the first request, and
+	// kept. The registry is closed by then (see service.Init). Asking as the
+	// action is built would be too early: a gRPC action is built from a
+	// package init function, which may run ahead of the one registering its
+	// service.
+	service func() gst.Service[M, REQ, RSP]
 
 	reqKind reflect.Kind // original kind of REQ before pointer dereferencing
 	reqTyp  reflect.Type // struct type underlying REQ, used to build zero requests
@@ -120,12 +127,13 @@ func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, pha
 		}
 	}
 
+	serviceKey := service.Key(phase, route)
 	return &action[M, REQ, RSP]{
 		typ:            typ,
 		name:           name,
 		typesEqual:     typesEqual,
 		phase:          phase,
-		serviceKey:     service.Key(phase, route),
+		service:        sync.OnceValue(func() gst.Service[M, REQ, RSP] { return service.Resolve[M, REQ, RSP](serviceKey) }),
 		reqKind:        reqKind,
 		reqTyp:         reqTyp,
 		controllerSpan: newPhaseSpan("controller", name, phase),
@@ -188,13 +196,6 @@ func (a *action[M, REQ, RSP]) newRequest() REQ {
 		req = reflect.New(a.reqTyp).Interface().(REQ) //nolint:errcheck
 	}
 	return req
-}
-
-// service resolves the phase service from the registry using the precomputed
-// key. Resolution stays per request so services registered after route
-// registration are still picked up.
-func (a *action[M, REQ, RSP]) service() gst.Service[M, REQ, RSP] {
-	return service.Resolve[M, REQ, RSP](a.serviceKey)
 }
 
 // serviceMethod returns the method of a service serving phase, the one the

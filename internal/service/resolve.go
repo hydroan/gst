@@ -46,13 +46,12 @@ func Lookup[M gst.Model, REQ gst.Request, RSP gst.Response](key string) (gst.Ser
 	return typed, nil
 }
 
-// Resolve returns the registered service for a key produced by Key.
-//
-// The lookup deliberately stays per request: services registered after route
-// registration remain visible, only the key construction is hoisted to
-// route-registration time. When no service is registered under the key, a
-// no-op Base service is returned so default CRUD hooks can continue without
-// forcing application code to register services.
+// Resolve returns the registered service for a key produced by Key. A
+// controller asks once for each of its actions, on the first request: the
+// registry is closed by then (see Init), so the answer stays the answer. When
+// no service is registered under the key, a no-op Base service is returned so
+// default CRUD hooks can continue without forcing application code to
+// register services.
 //
 // A service found under the key but failing the type assertion means the
 // route and service registrations disagree about the service types — a wiring

@@ -14,6 +14,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The service of the route declaring one registers here, from an init
+// function, the way the services of a project do: the registry is closed once
+// the framework bootstraps.
+func init() {
+	service.RegisterInstance[*routedSample, *routedSample, *routedSample](apiaction.Create, "routed-samples", &routedSampleCreator{})
+}
+
 // sampleBinder is an interface with methods, a request type no request body
 // decodes into.
 type sampleBinder interface{ Bind() }
@@ -60,11 +67,10 @@ func TestRegisterRequiresTheServiceARouteDeclares(t *testing.T) {
 	group := gin.New().Group("")
 	declared := &gst.ControllerConfig[*routedSample]{Service: true}
 
-	require.PanicsWithValue(t, `router: register of route "/api/routed-samples": the Create action declares a service, and no service is registered for it; run gg gen, which writes the two registrations together`, func() {
-		router.Register[*routedSample, *routedSample, *routedSample](group, "routed-samples", declared, apiaction.Create)
+	require.PanicsWithValue(t, `router: register of route "/api/routed-samples/unserved": the Create action declares a service, and no service is registered for it; run gg gen, which writes the two registrations together`, func() {
+		router.Register[*routedSample, *routedSample, *routedSample](group, "routed-samples/unserved", declared, apiaction.Create)
 	})
 
-	service.RegisterInstance[*routedSample, *routedSample, *routedSample](apiaction.Create, "routed-samples", &routedSampleCreator{})
 	require.NotPanics(t, func() {
 		router.Register[*routedSample, *routedSample, *routedSample](group, "routed-samples", declared, apiaction.Create)
 	})

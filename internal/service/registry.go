@@ -10,9 +10,14 @@ import (
 	"github.com/hydroan/gst/internal/gst"
 )
 
+// services holds the registered services under their keys (see Key).
+// initialized is set by Init, which closes the registry: the controllers
+// take the service of an action once, so one registering afterwards would
+// never be run.
 var (
-	mu       sync.RWMutex
-	services = make(map[string]any)
+	mu          sync.RWMutex
+	services    = make(map[string]any)
+	initialized bool
 )
 
 // RegisterInstance registers a concrete service instance for the route and
@@ -30,6 +35,10 @@ var (
 // RegisterInstance preserves any preconfigured fields on svc. If svc is a
 // non-pointer value, the registry stores a pointer copy so controller lookups
 // always work with pointer service instances.
+//
+// A package init function calls it, through Register for the services of a
+// project and through module.Use for a module's. Once Init has run the
+// registry is closed, and a registration panics.
 func RegisterInstance[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction.Phase, route string, svc gst.Service[M, REQ, RSP]) {
 	if svc == nil {
 		return
@@ -55,12 +64,14 @@ func RegisterInstance[M gst.Model, REQ gst.Request, RSP gst.Response](phase apia
 	mu.Lock()
 	defer mu.Unlock()
 
+	if initialized {
+		panic(fmt.Sprintf("service: register of route %q phase %q after Init; register services in package init functions", route, phase))
+	}
 	key := Key(phase, route)
 	if existing, ok := services[key]; ok {
 		panic(fmt.Sprintf("service: duplicate service registration for route %q phase %q: %T is already registered, cannot register %T", route, phase, existing, stored))
 	}
 
-	setLogger(stored)
 	services[key] = stored
 }
 
