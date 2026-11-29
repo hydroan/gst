@@ -29,12 +29,8 @@ func TestSchemaTemplate(t *testing.T) {
 		config.MYSQL_USERNAME, config.MYSQL_PASSWORD,
 		config.DATABASE_TYPE, config.DATABASE_AUTO_MIGRATE)
 
-	// Registering the model gives this binary a schema to fingerprint. Taking
-	// it back off the queue and reporting it done leaves the pending count
-	// where the test found it, since nothing here drains that queue.
+	// Registering the model gives this binary a schema to fingerprint.
 	model.Register[*templateSample]()
-	<-model.TableChan
-	model.TableDone()
 
 	ctx := context.Background()
 	template := schemaTemplatePrefix + modelschema.Fingerprint(model.RegisteredModels())

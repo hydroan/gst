@@ -16,13 +16,12 @@ import (
 
 // crossModelIndexPlans accumulates, per database handle, the index plans of
 // every model whose indexes were ensured, so a later model mapping the same
-// table is validated against them. Table creation consumes a stream that
-// accepts registration at any stage, so there is no all-models synchronization
-// point to validate at: the set grows one model at a time and revalidates in
-// full on every arrival, which keeps the check independent of arrival order.
-// Handles key the outer map because the same table name on two databases is
-// two tables; the map is bounded by handles times model types and entries are
-// never removed.
+// table is validated against them. Tables are prepared one model at a time (see
+// prepareTable), so the set grows one model at a time and revalidates in full
+// on every arrival, which keeps the check independent of the order the models
+// registered in. Handles key the outer map because the same table name on two
+// databases is two tables; the map is bounded by handles times model types and
+// entries are never removed.
 var (
 	crossModelIndexPlansMu sync.Mutex
 	crossModelIndexPlans   = make(map[*gorm.DB]map[reflect.Type]modelschema.ModelIndexPlans)

@@ -3,78 +3,34 @@ package model
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
-	"sync/atomic"
 
 	"github.com/hydroan/gst/internal/gst"
 )
 
-// TableChan is the internal queue for default-database table registration.
-// It receives the models Register queues, for dbruntime.InitDatabase to
-// process.
-var TableChan = make(chan gst.Model, 10240)
-
-// tablesPending counts the models queued for table registration whose table is
-// not ready yet. The queue length alone cannot answer that: a receive takes a
-// model off the channel long before its table exists, so a caller waiting on
-// len(TableChan) is told the work is done while a CREATE TABLE is still
-// running. Counting from the moment a model is queued leaves no such window.
-var tablesPending atomic.Int32
-
-// tablesChanged carries a wakeup for a waiter whenever a table finishes
-// preparing, so that waiting for the queue to drain costs no polling latency.
-// It is buffered and written without blocking on purpose: the signal carries
-// no information beyond "read the count again", so a wakeup already queued
-// stands in for the one being sent.
-var tablesChanged = make(chan struct{}, 1)
-
-// TableDone reports that one queued model now has its table, and is called by
-// the database runtime once table preparation returns.
-func TableDone() {
-	tablesPending.Add(-1)
-	select {
-	case tablesChanged <- struct{}{}:
-	default:
-	}
-}
-
-// TablesChanged returns the channel a waiter blocks on until a table finishes
-// preparing. A receive means the pending count is worth reading again, never
-// that it reached zero: TablesPending stays the only authority on that, which
-// is what keeps a stale or coalesced wakeup harmless.
-func TablesChanged() <-chan struct{} {
-	return tablesChanged
-}
-
-// TablesPending returns how many models are queued or still having their table
-// prepared.
-func TablesPending() int {
-	return int(tablesPending.Load())
-}
-
-// registeredModels holds one value per model registered for table setup, in
-// registration order. The queue cannot stand in for it: the database runtime
-// drains the queue, so everything that needs the registered set afterwards —
-// a schema dump, a migration plan — has to read it from here.
+// registeredModels holds one value per model registered to keep a table, in
+// registration order: the database runtime prepares their tables from it as
+// the process starts (see CloseRegistration), and a schema dump or a migration
+// plan reads it afterwards (see RegisteredModels). registrationClosed is set
+// once the tables are prepared from it: a model registering after that would
+// keep a table nothing prepares.
 var (
-	registeredMu     sync.Mutex
-	registeredModels []gst.Model
+	registeredMu       sync.Mutex
+	registeredModels   []gst.Model
+	registrationClosed bool
 )
 
-// Register records M as a registered model and queues it for table
-// setup. Models that embed Empty are ignored: they map to no table. A model
-// embedding a base type through a pointer — *Base, *AutoBase or *Empty —
-// panics, telling the author to embed it by value: the framework recognizes
-// the base types embedded by value only, and gg gen rejects the pointer form
-// as well (see dsl.Validate).
+// Register records M as a registered model, for the database runtime to
+// prepare its table as the process starts. Models that embed Empty are
+// ignored: they map to no table. A model embedding a base type through a
+// pointer — *Base, *AutoBase or *Empty — panics, telling the author to embed
+// it by value: the framework recognizes the base types embedded by value only,
+// and gg gen rejects the pointer form as well (see dsl.Validate).
 //
-// It is the single entry point for both steps, and the one place a model
-// takes TableChan, so the recorded set and the queue can never disagree
-// about what was registered: a model that took the queue without being
-// recorded would have a table nothing knows it declared, which a fingerprint
-// of the registered models (see modelschema.Fingerprint) would then leave
-// out. The model counts as pending before it takes the queue, so the pending
-// count never misses one.
+// A package init function calls it, the generated one for the models of a
+// project. Once the registration is closed (see CloseRegistration) a model
+// keeping a table panics: its table is one nothing would prepare.
 func Register[M gst.Model]() {
 	typ := reflect.TypeFor[M]()
 	for typ.Kind() == reflect.Pointer {
@@ -91,17 +47,27 @@ func Register[M gst.Model]() {
 			}
 		}
 	}
+
 	if !IsTableModel[M]() {
 		return
 	}
-	table := newModel[M]()
-
 	registeredMu.Lock()
+	defer registeredMu.Unlock()
+	if registrationClosed {
+		panic(fmt.Sprintf("model: Register[%s] after the tables of the registered models were prepared; register models in package init functions", reflect.TypeFor[M]()))
+	}
 	registeredModels = append(registeredModels, newModel[M]())
-	registeredMu.Unlock()
+}
 
-	tablesPending.Add(1)
-	TableChan <- table
+// CloseRegistration closes the registration of models and returns the ones
+// registered, in registration order, for the database runtime to prepare
+// their tables. The start of the process calls it once every package has
+// initialized.
+func CloseRegistration() []gst.Model {
+	registeredMu.Lock()
+	defer registeredMu.Unlock()
+	registrationClosed = true
+	return slices.Clone(registeredModels)
 }
 
 // RegisteredModels returns independent values of the models registered

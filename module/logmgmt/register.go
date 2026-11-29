@@ -43,9 +43,9 @@ import (
 func Register() {
 	authn.AddLoginObserver(servicelogmgmt.RecordLoginEvent)
 
-	// The check runs on the routes-ready hook: it fires after config loading
-	// and module.Wait, the earliest point where both the loaded configuration
-	// and the finished registration are visible.
+	// The check runs on the routes-ready hook: it fires once the
+	// configuration is loaded and every route is registered, the earliest
+	// point where both are visible.
 	router.OnRoutesReady(func(context.Context, map[string][]string) error {
 		return requireAuditEnabled()
 	})

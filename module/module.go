@@ -34,7 +34,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
@@ -44,12 +43,14 @@ import (
 )
 
 var (
-	notify      = make(chan struct{})
-	initialized atomic.Bool
-
-	registerMu      sync.Mutex
-	registerCond    = sync.NewCond(&registerMu)
-	pendingRegister int
+	// mu guards mounts and initialized.
+	mu sync.Mutex
+	// mounts holds the route registrations Use queued for Init, in the order
+	// the modules registered.
+	mounts []func()
+	// initialized is set by Init: a module registering once the queued routes
+	// are mounted would be left without its routes.
+	initialized bool
 )
 
 type useRouteMode int
@@ -98,38 +99,23 @@ func servedPhases(call string, phases []apiaction.Phase) []apiaction.Phase {
 	return phases
 }
 
-// Init releases pending module registrations.
-//
-// Module registration runs asynchronously because module.Use can be called
-// before the framework router and service registries are initialized. Init only
-// opens that gate; callers that need registered models, services, or routes to
-// be visible must call Wait after Init.
+// Init mounts the routes of the modules registered so far, in the order they
+// registered, and closes the registration. Bootstrap runs it once the router
+// groups a route mounts on are built.
 func Init() error {
-	if initialized.CompareAndSwap(false, true) {
-		close(notify)
+	mu.Lock()
+	queued := mounts
+	mounts, initialized = nil, true
+	mu.Unlock()
+	for _, mount := range queued {
+		mount()
 	}
-
 	return nil
 }
 
-// Wait blocks until pending module.Use registrations are complete.
-//
-// It waits for model, service, and route registration only. Table creation
-// is handled separately by the database runtime. Callers that need
-// module-provided tables to exist must call the database runtime drain after
-// Wait, not before it, because module registration can enqueue new
-// table registrations.
-func Wait() {
-	registerMu.Lock()
-	defer registerMu.Unlock()
-
-	for pendingRegister != 0 {
-		registerCond.Wait()
-	}
-}
-
-// Use registers a module with the framework, automatically setting up model,
-// service, and HTTP route registration for the specified route options.
+// Use registers a module with the framework: its model and its service at
+// once, and its routes, one for every phase of the route options, when Init
+// runs, the router groups they mount on being built only then.
 //
 // Type Parameters:
 //   - M: Model type implementing gst.Model
@@ -143,64 +129,43 @@ func Wait() {
 // Routes are registered based on mod.Route() and mod.Param().
 // Authentication is determined by mod.Public().
 //
-// Must be called during application initialization, typically in a Register()
-// function.
+// A package init function calls it, typically through the Register function
+// of the module. A call once Init has run panics: nothing is left to mount
+// the routes of the module.
 func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], options ...UseOption) {
-	startRegister(func() {
-		<-notify
+	// The route registers by the path it is served at, however the module
+	// spells it; see apiaction.APIPath.
+	route := apiaction.APIPath(mod.Route())
+	param := mod.Param()
+	param = strings.TrimFunc(param, func(r rune) bool {
+		return r == ' ' || r == '{' || r == '}' || r == '[' || r == ']' || r == ':'
+	})
+	if len(param) == 0 {
+		param = apiaction.ParamID
+	}
 
-		if registersModel(options) {
-			model.Register[M]()
-		}
-
-		// The route registers by the path it is served at, however the
-		// module spells it; see apiaction.APIPath.
-		route := apiaction.APIPath(mod.Route())
-
-		param := mod.Param()
-		param = strings.TrimFunc(param, func(r rune) bool {
-			return r == ' ' || r == '{' || r == '}' || r == '[' || r == ']' || r == ':'
-		})
-		if len(param) == 0 {
-			param = apiaction.ParamID
-		}
-
-		for _, option := range options {
-			for _, p := range option.phases {
-				// The service registers under the same path the router
-				// handler is registered at, because the registry keys
-				// services by path and phase.
-				switch option.mode {
-				case useRouteModeCRUD:
-					service.RegisterInstance[M, REQ, RSP](p, crudRoute(route, param, p), mod.Service())
-					registerCRUDRouter(mod, route, param, p)
-				case useRouteModeExact:
-					service.RegisterInstance[M, REQ, RSP](p, route, mod.Service())
-					registerRouter(mod, route, nil, p)
-				}
+	mu.Lock()
+	defer mu.Unlock()
+	if initialized {
+		panic(fmt.Sprintf("module: Use of route %q after Init; register modules in package init functions", route))
+	}
+	if registersModel(options) {
+		model.Register[M]()
+	}
+	for _, option := range options {
+		for _, p := range option.phases {
+			// The service registers under the same path the router handler
+			// is registered at, because the registry keys services by path
+			// and phase.
+			switch option.mode {
+			case useRouteModeCRUD:
+				service.RegisterInstance[M, REQ, RSP](p, crudRoute(route, param, p), mod.Service())
+				mounts = append(mounts, func() { registerCRUDRouter(mod, route, param, p) })
+			case useRouteModeExact:
+				service.RegisterInstance[M, REQ, RSP](p, route, mod.Service())
+				mounts = append(mounts, func() { registerRouter(mod, route, nil, p) })
 			}
 		}
-	})
-}
-
-func startRegister(fn func()) {
-	registerMu.Lock()
-	pendingRegister++
-	registerMu.Unlock()
-
-	go func() {
-		defer finishRegister()
-		fn()
-	}()
-}
-
-func finishRegister() {
-	registerMu.Lock()
-	defer registerMu.Unlock()
-
-	pendingRegister--
-	if pendingRegister == 0 {
-		registerCond.Broadcast()
 	}
 }
 

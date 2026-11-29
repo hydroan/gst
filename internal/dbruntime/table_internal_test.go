@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/modelschema"
 	"github.com/hydroan/gst/internal/tenant"
@@ -423,82 +424,40 @@ func (l *statementLog) all() []string {
 	return slices.Clone(l.statements)
 }
 
-func TestWaitReturnsOnceTheQueueDrains(t *testing.T) {
-	// Wait reports back immediately unless InitDatabase started the processing
-	// goroutine; this stands in for that start without a database.
-	tablePreparationStarted.Store(1)
-	t.Cleanup(func() { tablePreparationStarted.Store(0) })
-
-	// Queue a model and take it off the way the processing goroutine does, so
-	// it counts as pending until its TableDone lands.
-	model.Register[*plainRecord]()
-	<-model.TableChan
-	require.Equal(t, 1, model.TablesPending())
-
-	returned := make(chan error, 1)
-	go func() { returned <- WaitTables() }()
-
-	select {
-	case err := <-returned:
-		t.Fatalf("Wait returned while a table was still pending: %v", err)
-	case <-time.After(50 * time.Millisecond):
-	}
-
-	model.TableDone()
-
-	select {
-	case err := <-returned:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("Wait did not return after the last table finished")
-	}
-}
-
-// TestWaitFailsTheStartWhenModelsHaveNoDatabase proves what a deployment
-// naming no database learns at its start: with a model waiting for its table
-// and no database opened, Wait fails naming the key and the environment
-// variable that select one; with no model waiting there is nothing to wait
-// for, and a program that keeps no table starts without a database.
-func TestWaitFailsTheStartWhenModelsHaveNoDatabase(t *testing.T) {
-	require.Zero(t, tablePreparationStarted.Load(), "no database is opened in this test")
-	require.NoError(t, WaitTables(), "no model waits for a table")
-
-	// Queued and taken off, so it counts as pending until its TableDone lands.
-	model.Register[*plainRecord]()
-	<-model.TableChan
-	t.Cleanup(model.TableDone)
-
-	err := WaitTables()
-	require.ErrorContains(t, err, "database.type")
-	require.ErrorContains(t, err, config.DATABASE_TYPE)
-}
-
-// TestWaitReportsATableThePreparationCouldNotGet proves where a table the
-// deployment could not get reaches the caller. Preparation runs on a
-// goroutine of its own, so failing there cannot end the start where it
-// stands — a panic on that goroutine would take the process down with its
-// buffered log lines unwritten and the entries already on disk reading like
-// a start that went fine. Wait hands the failure back instead, in time for
-// the start to end through the exit every other startup failure leaves
-// through.
-func TestWaitReportsATableThePreparationCouldNotGet(t *testing.T) {
-	tablePreparationStarted.Store(1)
-	t.Cleanup(func() { tablePreparationStarted.Store(0) })
-	forgetPreparationFailure(t)
-
+// TestEnsureTablesPreparesEveryModelAndReportsTheFirstFailure pins what the
+// start gets from EnsureTables: the table of every model handed to it, and
+// the first failure the preparation met. A model that is refused does not
+// keep the ones behind it from being prepared, so a run that met several
+// failures logs every one.
+func TestEnsureTablesPreparesEveryModelAndReportsTheFirstFailure(t *testing.T) {
 	db := newSQLiteDB(t)
 	withAutoMigrate(t, true)
+	withDefaultDatabase(t, db)
 
-	// Queued and taken off the way the processing goroutine does, then
-	// prepared here: the model declares no table name, so it is one no
-	// database could have given it.
-	model.Register[*undeclaredRecord]()
-	<-model.TableChan
-	prepareTable(db, &undeclaredRecord{})
+	require.NoError(t, EnsureTables([]gst.Model{&plainRecord{}}))
+	require.True(t, db.Migrator().HasTable(&plainRecord{}))
 
-	err := WaitTables()
+	// The first model declares no table name, so it is one no database could
+	// have given a table; the one behind it gets its table all the same.
+	err := EnsureTables([]gst.Model{&undeclaredRecord{}, &heldRecord{}})
 	require.ErrorContains(t, err, "failed to prepare table")
 	require.ErrorContains(t, err, "must declare an explicit table name")
+	require.True(t, db.Migrator().HasTable(&heldRecord{}))
+}
+
+// TestEnsureTablesFailsTheStartWhenModelsHaveNoDatabase proves what a
+// deployment naming no database learns at its start: with a model waiting for
+// its table and no database opened, EnsureTables fails naming the key and the
+// environment variable that select one; with no model waiting there is
+// nothing to prepare, and a program that keeps no table starts without a
+// database.
+func TestEnsureTablesFailsTheStartWhenModelsHaveNoDatabase(t *testing.T) {
+	withDefaultDatabase(t, nil)
+	require.NoError(t, EnsureTables(nil), "no model waits for a table")
+
+	err := EnsureTables([]gst.Model{&plainRecord{}})
+	require.ErrorContains(t, err, "database.type")
+	require.ErrorContains(t, err, config.DATABASE_TYPE)
 }
 
 // holderRecord holds heldRecord rows through a has-many, so parsing it
@@ -526,7 +485,6 @@ func (*heldRecord) TableName() string { return "held_records" }
 // writes into the held model's cached schema, and done here those writes
 // come before the server's first statement instead of beside one.
 func TestPrepareTableParsesTheModelWithoutAutoMigrate(t *testing.T) {
-	forgetPreparationFailure(t)
 	db := newSQLiteDB(t)
 	withAutoMigrate(t, false)
 	withSqlite(t, config.Sqlite{Path: "data.db"})
@@ -536,13 +494,8 @@ func TestPrepareTableParsesTheModelWithoutAutoMigrate(t *testing.T) {
 	require.NoError(t, db.Exec("CREATE TABLE held_records ("+base+", holder_id TEXT)").Error)
 	require.NoError(t, db.Exec("CREATE TABLE holder_records ("+base+")").Error)
 
-	model.Register[*heldRecord]()
-	<-model.TableChan
-	prepareTable(db, &heldRecord{})
-	model.Register[*holderRecord]()
-	<-model.TableChan
-	prepareTable(db, &holderRecord{})
-	require.NoError(t, preparationFailed())
+	require.NoError(t, prepareTable(db, &heldRecord{}))
+	require.NoError(t, prepareTable(db, &holderRecord{}))
 
 	stmt := &gorm.Statement{DB: db}
 	require.NoError(t, stmt.Parse(&heldRecord{}))
@@ -556,18 +509,13 @@ func TestPrepareTableParsesTheModelWithoutAutoMigrate(t *testing.T) {
 		"preparing the holder parsed it, so its has-many sits on the held model's schema already")
 }
 
-// forgetPreparationFailure clears the failure the preparation recorded, on
-// the way in and out: it is process-wide, and one test's failure is not the
-// next test's.
-func forgetPreparationFailure(t *testing.T) {
+// withDefaultDatabase makes db the default handle for the test, nil for a
+// process that opened no database.
+func withDefaultDatabase(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	forget := func() {
-		prepareFailure.mu.Lock()
-		defer prepareFailure.mu.Unlock()
-		prepareFailure.err = nil
-	}
-	forget()
-	t.Cleanup(forget)
+	original := DB
+	DB = db
+	t.Cleanup(func() { DB = original })
 }
 
 // withAutoMigrate overrides the auto-migrate option and restores it on cleanup.

@@ -3,7 +3,7 @@
 // users of the database share, and a project never sees.
 //
 // It keeps the default handle and prepares the table of every registered model
-// as the process starts (see InitDatabase and WaitTables); it holds the steps
+// as the process starts (see InitDatabase and EnsureTables); it holds the steps
 // every dialect takes on a handle it opens, the pool limits, tracing, the
 // translation of the errors a client's data causes and the replicas behind a
 // handle (see ConfigurePool, InstallTracing, InstallErrorTranslation and
@@ -17,7 +17,6 @@ package dbruntime
 import (
 	"time"
 
-	"github.com/hydroan/gst/internal/model"
 	"gorm.io/gorm"
 )
 
@@ -52,25 +51,11 @@ func UTCMillisecond(t time.Time) time.Time { return t.UTC().Truncate(time.Millis
 // (see UTCMillisecond).
 func NowUTC() time.Time { return UTCMillisecond(time.Now()) }
 
-// InitDatabase publishes db as the framework's default handle and starts
-// preparing the table of every registered model.
-//
-// Preparation runs on a goroutine of its own that drains the registration queue
-// as it fills, so models may register at any stage: before, during or after
-// this call. WaitTables is what blocks until every queued model has its table.
+// InitDatabase publishes db as the framework's default handle: from here on
+// every framework read and write reaches the database through it, and
+// EnsureTables prepares the tables of the registered models in it.
 func InitDatabase(db *gorm.DB) error {
-	if tablePreparationStarted.CompareAndSwap(0, 1) {
-		go func() {
-			for m := range model.TableChan {
-				prepareTable(db, m)
-			}
-		}()
-	}
-
-	// From here on every framework read and write reaches the database
-	// through this handle.
 	DB = db
-
 	registerPoolMetrics(db)
 	return nil
 }

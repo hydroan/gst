@@ -41,6 +41,7 @@ import (
 	"github.com/hydroan/gst/internal/logger"
 	prommetrics "github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/middleware"
+	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/router"
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/tracing"
@@ -64,7 +65,7 @@ var processCtx, cancelProcess = context.WithCancel(context.Background())
 // dependency order: configuration, logging and metrics; the databases; the
 // backbone clients and the providers; the authorization, service,
 // controller, middleware and router layers; the modules last. It returns
-// once every table registered so far exists and every enabled provider is
+// once every registered model has its table and every enabled provider is
 // up, so whatever runs between Bootstrap and Run — a test harness seeding
 // data — and the routes-ready hooks, which Run fires first, can rely on
 // them. A failure is fatal to the process: the entry point exits on it.
@@ -102,9 +103,10 @@ func Bootstrap() error {
 	// reaches the output.
 	registerCleanup(logger.Clean)
 	warnUnlinkedProviders()
-	// First database drain: create the tables registered before the clients
-	// and modules initialize, typically by model package init functions.
-	if err := dbruntime.WaitTables(); err != nil {
+	// The models all registered from package init functions, the modules'
+	// among them: their tables are prepared here, before anything below can
+	// read one, and a model registering from now on is refused.
+	if err := dbruntime.EnsureTables(model.CloseRegistration()); err != nil {
 		return err
 	}
 
@@ -145,13 +147,6 @@ func Bootstrap() error {
 		return err
 	}
 
-	// Second database drain: create the tables modules added during
-	// Bootstrap. InitRouterAndModules has waited for their registration, so
-	// the drain sees every entry they queued.
-	if err := dbruntime.WaitTables(); err != nil {
-		return err
-	}
-
 	// Mark success only after every phase finished: a failed Bootstrap must
 	// keep returning its error instead of turning into a silent nil on a
 	// retry. Bootstrap is single-shot; callers exit on failure (RunOrDie).
@@ -165,10 +160,10 @@ func Bootstrap() error {
 var routerAndModulesInitialized atomic.Bool
 
 // InitRouterAndModules initializes the middleware registry and the router that
-// routes and middleware mount on, then releases the modules' registration, and
-// returns once every module has registered. It needs the configuration loaded.
-// It runs once per process: a second call reports an error instead of building
-// the router again under the routes already registered on it.
+// routes and middleware mount on, then mounts the routes of the registered
+// modules. It needs the configuration loaded. It runs once per process: a
+// second call reports an error instead of building the router again under the
+// routes already registered on it.
 //
 // Bootstrap runs it as the last step of its setup. A program that only reads
 // what the project and its modules registered, without serving it — the one gg
@@ -185,13 +180,7 @@ func InitRouterAndModules() error {
 	}
 	// The modules come last: releasing their registration mounts routes and
 	// middleware on what the calls above built.
-	if err := module.Init(); err != nil {
-		return err
-	}
-	// Modules register models and queue tables as they register, so a
-	// database drain after this returns sees all of them.
-	module.Wait()
-	return nil
+	return module.Init()
 }
 
 // Run starts the listeners and the components that run alongside them, then
@@ -232,15 +221,6 @@ func Run() (err error) {
 	// in-flight jobs finish while the connections they may be using are
 	// still open, and the providers close after their last user.
 	registerCleanup(stopLifecycle)
-
-	// Final pre-server drain for modules registered after Bootstrap but before
-	// Run. Keep module.Wait before dbruntime.WaitTables: late modules may
-	// enqueue tables, and dbruntime.WaitTables can only process entries that
-	// already exist.
-	module.Wait()
-	if err = dbruntime.WaitTables(); err != nil {
-		return err
-	}
 
 	// The routes-ready hooks run right after the last barrier and before
 	// anything that could use what they seed: the components below — a

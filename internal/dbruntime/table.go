@@ -5,8 +5,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -19,18 +17,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// tablePreparationStarted marks that InitDatabase has started the goroutine
-// that prepares tables, so a second call does not start a second one and
-// WaitTables can tell a queue being drained from one nothing is draining.
-var tablePreparationStarted atomic.Int32
-
-// prepareTable creates the table backing one queued model in the default
-// database, and reports the model done only once the table is there. WaitTables
-// counts on that ordering: a model still counts as pending for the whole of
-// ensureTable, not just for the time it sits on the queue.
-func prepareTable(db *gorm.DB, m gst.Model) {
-	defer model.TableDone()
-
+// prepareTable prepares the table backing one registered model in the default
+// database, and reports the model whose table it could not get.
+func prepareTable(db *gorm.DB, m gst.Model) error {
 	// Touching the version metadata here makes a defective model.Version
 	// declaration (embedded, or missing its required tag) fail at startup
 	// for every registered model, instead of on its first write.
@@ -50,43 +39,10 @@ func prepareTable(db *gorm.DB, m gst.Model) {
 	_ = (&gorm.Statement{DB: db}).Parse(m)
 	_, _ = modelschema.Columns(typ)
 	if err := ensureTable(db, m); err != nil {
-		// Recorded rather than panicked: preparation runs on a goroutine of
-		// its own, where a panic ends the process where it stands — the
-		// buffered log lines never reach the file, the exit code is the
-		// runtime's, and the entries already written can read as a start that
-		// went fine. WaitTables hands the failure to the caller, which leaves
-		// through the one exit every other startup failure leaves through.
-		recordPrepareFailure(errors.Wrapf(err, "failed to prepare table(%s)", typ.String()))
-		return
+		return errors.Wrapf(err, "failed to prepare table(%s)", typ.String())
 	}
 	zap.S().Infow("database table ready", "model", typ.String(), logfield.Duration(time.Since(begin)))
-}
-
-// prepareFailure is the first failure the preparation met, the one WaitTables
-// reports. Later ones are not collected: the first one already ends the
-// start, and the tables behind it were never going to be prepared.
-var prepareFailure struct {
-	mu  sync.Mutex
-	err error
-}
-
-// recordPrepareFailure keeps the first failure and logs every one, so a run
-// that met several says so even though only the first ends the start.
-func recordPrepareFailure(err error) {
-	prepareFailure.mu.Lock()
-	defer prepareFailure.mu.Unlock()
-	zap.S().Errorw("failed to prepare a database table", "error", err)
-	if prepareFailure.err == nil {
-		prepareFailure.err = err
-	}
-}
-
-// preparationFailed returns the failure the preparation met, nil when none
-// did.
-func preparationFailed() error {
-	prepareFailure.mu.Lock()
-	defer prepareFailure.mu.Unlock()
-	return prepareFailure.err
+	return nil
 }
 
 // ensureTable prepares the backing table for a registered model.
@@ -225,86 +181,41 @@ func migrateTable(handler *gorm.DB, m gst.Model, tableName string) error {
 	})
 }
 
-// tableProgressLogInterval is how often WaitTables reports the remaining
-// backlog. It doubles as the upper bound on how long WaitTables sleeps in one
-// go, so a lost or coalesced wakeup delays the next look at the pending count
-// by this much rather than forever.
-const tableProgressLogInterval = 500 * time.Millisecond
-
-// WaitTables blocks until every model registered so far has its table, waking
-// on each table that finishes and reporting the remaining backlog on a fixed
-// cadence. It reads the pending count rather than the registration queue: a
-// model leaves that queue when its preparation starts, not when its table
-// exists.
+// EnsureTables prepares the table of every model of models in the default
+// database, in their order, and returns once each has its table: the start of
+// the process hands it the registered models (see model.CloseRegistration)
+// right after the database is opened, so everything that starts afterwards
+// finds its tables.
 //
-// It returns the first failure the preparation met, if any: preparation runs
-// on a goroutine of its own, so this is where a table the deployment could
-// not get reaches the caller, in time to end the start through its ordinary
-// exit.
+// It returns the first failure the preparation met, having logged every one:
+// a run that met several says so, though the first already ends the start.
 //
-// With no database opened, InitDatabase never called, nothing prepares a table:
-// a model waiting for one fails the start, naming the key that selects the
-// database, and with none waiting it returns straight away, a program that
-// keeps no table needing no database.
-//
-// WaitTables only observes work already queued. If another subsystem, such as
-// module registration, can still call model.Register, drain that subsystem
-// first and then call WaitTables so its tables are visible.
-func WaitTables() error {
-	if tablePreparationStarted.Load() == 0 {
-		if pending := model.TablesPending(); pending > 0 {
+// With no database opened, InitDatabase never called, nothing prepares a
+// table: a model waiting for one fails the start, naming the key that selects
+// the database, and with none waiting it returns straight away, a program
+// that keeps no table needing no database.
+func EnsureTables(models []gst.Model) error {
+	if DB == nil {
+		if len(models) > 0 {
 			return errors.Newf("no database is configured, and the models keep tables (%d waiting): set database.type, or the %s environment variable, to %s, %s, %s or %s",
-				pending, config.DATABASE_TYPE, config.DBSqlite, config.DBPostgres, config.DBMySQL, config.DBClickHouse)
+				len(models), config.DATABASE_TYPE, config.DBSqlite, config.DBPostgres, config.DBMySQL, config.DBClickHouse)
 		}
 		return nil
 	}
 
-	startTime := time.Now()
-	var lastLogTime time.Time
-
-	for {
-		pending := model.TablesPending()
-		if pending == 0 {
-			break
+	begin := time.Now()
+	var failed error
+	for _, m := range models {
+		if err := prepareTable(DB, m); err != nil {
+			zap.S().Errorw("failed to prepare a database table", "error", err)
+			if failed == nil {
+				failed = err
+			}
 		}
-
-		// The zero lastLogTime reports the backlog once up front, before the
-		// cadence takes over, so a run that stalls on its very first table is
-		// visible too.
-		if time.Since(lastLogTime) >= tableProgressLogInterval {
-			zap.S().Infow(
-				"waiting for database initialization",
-				logfield.Duration(time.Since(startTime)),
-				"total_pending", pending,
-			)
-			lastLogTime = time.Now()
-		}
-
-		awaitTableProgress(lastLogTime)
 	}
-
-	if err := preparationFailed(); err != nil {
-		return err
+	if failed != nil {
+		return failed
 	}
-
-	elapsed := time.Since(startTime)
-	zap.S().Infow(
-		"database initialization completed",
-		logfield.Duration(elapsed),
-	)
+	zap.S().Infow("database initialization completed", logfield.Duration(time.Since(begin)))
 	return nil
-}
-
-// awaitTableProgress blocks until a table finishes preparing or the next
-// progress report falls due, whichever comes first. Waiting on the signal
-// rather than polling is what keeps the last table of a drain from adding a
-// poll interval to every startup.
-func awaitTableProgress(lastLogTime time.Time) {
-	timer := time.NewTimer(time.Until(lastLogTime.Add(tableProgressLogInterval)))
-	defer timer.Stop()
-
-	select {
-	case <-model.TablesChanged():
-	case <-timer.C:
-	}
 }
