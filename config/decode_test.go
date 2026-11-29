@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/gst"
 	"github.com/stretchr/testify/require"
 )
 
@@ -197,6 +198,82 @@ func TestValueOutsideItsSetIsRefused(t *testing.T) {
 		require.NoError(t, config.Init())
 		require.Equal(t, config.DBPostgres, config.App.Database.Type)
 	})
+}
+
+// TestOperationOutsideTheOperationsIsRefusedInAList pins the one key naming
+// a list out of a set, audit.exclude_operations: an entry that is no
+// operation, or is left empty, fails Init naming the key and quoting the
+// entry, from the environment and from a file alike, and an entry that is
+// one is read as the framework writes it, whatever its letter case and
+// surrounding space.
+func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
+	for _, tt := range []struct{ list, outside string }{
+		{"list,lst", `"lst"`},
+		{"remove", `"remove"`},
+		{"list,", `""`},
+	} {
+		t.Run(tt.list, func(t *testing.T) {
+			clearConfigEnvForTest(t)
+			filename := filepath.Join(t.TempDir(), "config.ini")
+			requireWriteConfigFile(t, filename, "[app]\nname = \"sample\"\n")
+			config.SetConfigFile(filename)
+
+			t.Setenv(config.AUDIT_EXCLUDE_OPERATIONS, tt.list)
+			err := config.Init()
+			require.Error(t, err, "an entry that is no operation must be refused, not left to exclude nothing")
+			require.ErrorContains(t, err, "audit.exclude_operations", "the refusal names the key")
+			require.ErrorContains(t, err, tt.outside, "the refusal quotes the entry")
+		})
+	}
+
+	t.Run("inside", func(t *testing.T) {
+		clearConfigEnvForTest(t)
+		filename := filepath.Join(t.TempDir(), "config.ini")
+		requireWriteConfigFile(t, filename, "[app]\nname = \"sample\"\n")
+		config.SetConfigFile(filename)
+
+		require.NoError(t, config.Init())
+		require.Equal(t, []gst.Operation{gst.OperationList, gst.OperationGet}, config.App.Audit.ExcludeOperations,
+			"the reads are left out by default")
+
+		t.Setenv(config.AUDIT_EXCLUDE_OPERATIONS, " List , GET,patch_many")
+		require.NoError(t, config.Init())
+		require.Equal(t, []gst.Operation{gst.OperationList, gst.OperationGet, gst.OperationPatchMany},
+			config.App.Audit.ExcludeOperations, "an entry reads as the spelling the framework writes")
+	})
+
+	t.Run("file", func(t *testing.T) {
+		clearConfigEnvForTest(t)
+		filename := filepath.Join(t.TempDir(), "config.yaml")
+		config.SetConfigFile(filename)
+
+		requireWriteConfigFile(t, filename, "audit:\n  exclude_operations: [create, remove]\n")
+		err := config.Init()
+		require.Error(t, err, "a file is held to the operations the same as the environment")
+		require.ErrorContains(t, err, "audit.exclude_operations")
+		require.ErrorContains(t, err, `"remove"`)
+
+		requireWriteConfigFile(t, filename, "audit:\n  exclude_operations: [Create, delete_many]\n")
+		require.NoError(t, config.Init())
+		require.Equal(t, []gst.Operation{gst.OperationCreate, gst.OperationDeleteMany}, config.App.Audit.ExcludeOperations)
+	})
+}
+
+// TestCommaSeparatedTextReadsIntoAListOfNumbers pins the spelling an INI file
+// and an environment variable have for a list whose entries are not strings:
+// the entries separated by commas, the space around each left out.
+func TestCommaSeparatedTextReadsIntoAListOfNumbers(t *testing.T) {
+	clearConfigEnvForTest(t)
+	filename := filepath.Join(t.TempDir(), "config.ini")
+	requireWriteConfigFile(t, filename, "[elasticsearch]\nretry_on_status = 502, 503\n")
+	config.SetConfigFile(filename)
+
+	require.NoError(t, config.Init())
+	require.Equal(t, []int{502, 503}, config.App.Elasticsearch.RetryOnStatus)
+
+	t.Setenv(config.ELASTICSEARCH_RETRY_ON_STATUS, "429,504")
+	require.NoError(t, config.Init())
+	require.Equal(t, []int{429, 504}, config.App.Elasticsearch.RetryOnStatus)
 }
 
 // TestWriteConcernAdmitsNumbersAndTagNames pins the one set open at one end:

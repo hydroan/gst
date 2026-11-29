@@ -65,6 +65,7 @@ func decodeHooks() viper.DecoderConfigOption {
 		numberToDurationHookFunc(),
 		mapstructure.StringToTimeDurationHookFunc(),
 		mapstructure.StringToSliceHookFunc(","),
+		stringToListHookFunc(),
 		// RFC 3339 is the one time format the framework reads from outside,
 		// the same as a URL filter bound: an offset is part of the value, so
 		// the same text means the same instant on every machine.
@@ -129,6 +130,32 @@ func numberToDurationHookFunc() mapstructure.DecodeHookFuncType {
 			return nil, errors.Newf("want a duration with a unit, such as %vs, got %v", data, data)
 		}
 		return data, nil
+	}
+}
+
+// stringToListHookFunc splits comma-separated text into the entries of a
+// list key whose entries are not plain strings, a list of numbers or of a
+// named string type such as audit.exclude_operations, and leaves out the
+// space around each: the one spelling an INI file and an environment
+// variable have for a list. mapstructure's own hooks do not fit:
+// StringToSliceHookFunc reads a []string and nothing else, so such a list
+// would arrive as one entry holding the whole text, and
+// StringToWeakSliceHookFunc splits the text of a []byte key as well. A
+// format with lists of its own never reaches this hook.
+func stringToListHookFunc() mapstructure.DecodeHookFuncType {
+	return func(from, to reflect.Type, data any) (any, error) {
+		if from.Kind() != reflect.String || to.Kind() != reflect.Slice || to.Elem().Kind() == reflect.Uint8 {
+			return data, nil
+		}
+		raw := strings.TrimSpace(reflect.ValueOf(data).String())
+		if raw == "" {
+			return []string{}, nil
+		}
+		entries := strings.Split(raw, ",")
+		for i, entry := range entries {
+			entries[i] = strings.TrimSpace(entry)
+		}
+		return entries, nil
 	}
 }
 
