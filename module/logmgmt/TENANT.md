@@ -13,7 +13,7 @@
 
 正因为读取是跨租户的，这些接口只应授予 root 或平台级管理员，绝不应授予普通 tenant admin：
 
-- `OperationLog` 默认记录请求体与响应体全文（`audit.record_request_body` / `audit.record_response_body` 默认开启），拿到读取权限即可读取全平台所有租户的请求与响应内容。
+- `OperationLog` 记录请求体与响应体全文，拿到读取权限即可读取全平台所有租户的请求与响应内容。
 - 部署方应通过 authz RBAC 把 `log/*` 路由限制在平台管理员角色内；不装 authz 时它们仅受登录态保护，多租户部署必须自行加闸。
 
 ## 与登录链路的关系
