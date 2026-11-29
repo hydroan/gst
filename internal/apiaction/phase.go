@@ -2,7 +2,6 @@ package apiaction
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/stoewer/go-strcase"
 )
@@ -15,94 +14,118 @@ import (
 // keyword declaring the action and the service method serving it.
 type Phase string
 
-// The phases of an action. Generated code refers to a phase by its name
-// (see Phase.Name), service.Create for Create.
+// The phases of an action, each valued by its snake case name. Generated code
+// refers to a phase by its name (see Phase.Name), service.Create for Create.
 const (
-	Create Phase = create
-	Delete Phase = delete_
-	Update Phase = update
-	Patch  Phase = patch
-	List   Phase = list
-	Get    Phase = get
+	Create Phase = "create"
+	Delete Phase = "delete"
+	Update Phase = "update"
+	Patch  Phase = "patch"
+	List   Phase = "list"
+	Get    Phase = "get"
 
-	CreateMany Phase = create_many
-	DeleteMany Phase = delete_many
-	UpdateMany Phase = update_many
-	PatchMany  Phase = patch_many
+	CreateMany Phase = "create_many"
+	DeleteMany Phase = "delete_many"
+	UpdateMany Phase = "update_many"
+	PatchMany  Phase = "patch_many"
 
-	CreateBefore Phase = create_before
-	CreateAfter  Phase = create_after
-	DeleteBefore Phase = delete_before
-	DeleteAfter  Phase = delete_after
-	UpdateBefore Phase = update_before
-	UpdateAfter  Phase = update_after
-	PatchBefore  Phase = patch_before
-	PatchAfter   Phase = patch_after
-	ListBefore   Phase = list_before
-	ListAfter    Phase = list_after
-	GetBefore    Phase = get_before
-	GetAfter     Phase = get_after
+	CreateBefore Phase = "create_before"
+	CreateAfter  Phase = "create_after"
+	DeleteBefore Phase = "delete_before"
+	DeleteAfter  Phase = "delete_after"
+	UpdateBefore Phase = "update_before"
+	UpdateAfter  Phase = "update_after"
+	PatchBefore  Phase = "patch_before"
+	PatchAfter   Phase = "patch_after"
+	ListBefore   Phase = "list_before"
+	ListAfter    Phase = "list_after"
+	GetBefore    Phase = "get_before"
+	GetAfter     Phase = "get_after"
 
-	CreateManyBefore Phase = create_many_before
-	CreateManyAfter  Phase = create_many_after
-	DeleteManyBefore Phase = delete_many_before
-	DeleteManyAfter  Phase = delete_many_after
-	UpdateManyBefore Phase = update_many_before
-	UpdateManyAfter  Phase = update_many_after
-	PatchManyBefore  Phase = patch_many_before
-	PatchManyAfter   Phase = patch_many_after
+	CreateManyBefore Phase = "create_many_before"
+	CreateManyAfter  Phase = "create_many_after"
+	DeleteManyBefore Phase = "delete_many_before"
+	DeleteManyAfter  Phase = "delete_many_after"
+	UpdateManyBefore Phase = "update_many_before"
+	UpdateManyAfter  Phase = "update_many_after"
+	PatchManyBefore  Phase = "patch_many_before"
+	PatchManyAfter   Phase = "patch_many_after"
 
-	Import Phase = import_
-	Export Phase = export
+	Import Phase = "import"
+	Export Phase = "export"
 
-	SSE Phase = sse
+	SSE Phase = "sse"
 
-	Stream Phase = stream
+	Stream Phase = "stream"
 )
 
-// The values of the phases, each the snake case name of its phase.
-const (
-	create  = "create"
-	delete_ = "delete"
-	update  = "update"
-	patch   = "patch"
-	list    = "list"
-	get     = "get"
+// actionRule is what follows from one action.
+type actionRule struct {
+	action Phase
+	// before and after are the hooks run around the action, empty for an
+	// action running none.
+	before, after Phase
+	// single is the action on one record a batch action is the batch of,
+	// empty for every other action.
+	single Phase
+	// role names the service serving the action when its declaration names
+	// none. Stream has none: its declaration always names its service.
+	role string
+	// method is the HTTP method of the route the action is registered under.
+	method string
+}
 
-	create_many = "create_many"
-	delete_many = "delete_many"
-	update_many = "update_many"
-	patch_many  = "patch_many"
+// actionRules holds the rule of every action, in the order the constants
+// declare them. It is the one table of what follows from an action: the
+// methods of Phase and Actions read it, and no other table lists an action's
+// hooks, its role or its method again. Code running a hook still names it,
+// as a flow names the hook it calls and the database layer the hook it
+// traces.
+//
+// Export runs the hooks of List: the export controller reuses the list
+// pipeline before it hands the records to Export.
+var actionRules = []actionRule{
+	{action: Create, before: CreateBefore, after: CreateAfter, role: "Creator", method: http.MethodPost},
+	{action: Delete, before: DeleteBefore, after: DeleteAfter, role: "Deleter", method: http.MethodDelete},
+	{action: Update, before: UpdateBefore, after: UpdateAfter, role: "Updater", method: http.MethodPut},
+	{action: Patch, before: PatchBefore, after: PatchAfter, role: "Patcher", method: http.MethodPatch},
+	{action: List, before: ListBefore, after: ListAfter, role: "Lister", method: http.MethodGet},
+	{action: Get, before: GetBefore, after: GetAfter, role: "Getter", method: http.MethodGet},
 
-	create_before = "create_before"
-	create_after  = "create_after"
-	delete_before = "delete_before"
-	delete_after  = "delete_after"
-	update_before = "update_before"
-	update_after  = "update_after"
-	patch_before  = "patch_before"
-	patch_after   = "patch_after"
-	list_before   = "list_before"
-	list_after    = "list_after"
-	get_before    = "get_before"
-	get_after     = "get_after"
+	{action: CreateMany, before: CreateManyBefore, after: CreateManyAfter, single: Create, role: "ManyCreator", method: http.MethodPost},
+	{action: DeleteMany, before: DeleteManyBefore, after: DeleteManyAfter, single: Delete, role: "ManyDeleter", method: http.MethodDelete},
+	{action: UpdateMany, before: UpdateManyBefore, after: UpdateManyAfter, single: Update, role: "ManyUpdater", method: http.MethodPut},
+	{action: PatchMany, before: PatchManyBefore, after: PatchManyAfter, single: Patch, role: "ManyPatcher", method: http.MethodPatch},
 
-	create_many_before = "create_many_before"
-	create_many_after  = "create_many_after"
-	delete_many_before = "delete_many_before"
-	delete_many_after  = "delete_many_after"
-	update_many_before = "update_many_before"
-	update_many_after  = "update_many_after"
-	patch_many_before  = "patch_many_before"
-	patch_many_after   = "patch_many_after"
+	{action: Import, role: "Importer", method: http.MethodPost},
+	{action: Export, before: ListBefore, after: ListAfter, role: "Exporter", method: http.MethodGet},
 
-	import_ = "import"
-	export  = "export"
+	{action: SSE, role: "Streamer", method: http.MethodGet},
 
-	sse = "sse"
+	{action: Stream, method: http.MethodGet},
+}
 
-	stream = "stream"
-)
+// rule returns the rule of the action p, and false for a hook phase and for
+// a value that is no phase.
+func (p Phase) rule() (actionRule, bool) {
+	for _, rule := range actionRules {
+		if rule.action == p {
+			return rule, true
+		}
+	}
+	return actionRule{}, false
+}
+
+// Actions returns the actions, in the order their constants are declared:
+// Create and its kind, the batch actions, Import, Export, SSE and Stream,
+// and no hook phase.
+func Actions() []Phase {
+	actions := make([]Phase, len(actionRules))
+	for i, rule := range actionRules {
+		actions[i] = rule.action
+	}
+	return actions
+}
 
 // Name returns the name of the phase, the identifier its constant is
 // declared with, which is the DSL keyword declaring the action and the
@@ -128,28 +151,42 @@ func (p Phase) Name() string {
 //	CreateBefore -> "create.go"
 //	UpdateMany   -> "update_many.go"
 func (p Phase) Filename() string {
-	return string(p.action()) + ".go"
+	return string(p.Action()) + ".go"
 }
 
-// action returns the phase of the action p belongs to: p itself for an
-// action phase, the action of a hook phase, Create for CreateBefore and
-// CreateMany for CreateManyAfter.
-func (p Phase) action() Phase {
-	s := strings.TrimSuffix(string(p), "_before")
-	return Phase(strings.TrimSuffix(s, "_after"))
+// Action returns the action p belongs to: p itself for an action, and for a
+// hook phase the action it is named after, Create for CreateBefore and
+// CreateMany for CreateManyAfter. ListBefore and ListAfter belong to List,
+// though Export runs them too. A value that is no phase is returned as it
+// is.
+func (p Phase) Action() Phase {
+	for _, rule := range actionRules {
+		if rule.action == p {
+			return p
+		}
+		// A rule of no hooks leaves them empty, which names no phase: only a
+		// hook a rule has is matched, so an empty value belongs to no action.
+		if rule.before != "" && (rule.before == p || rule.after == p) {
+			return rule.action
+		}
+	}
+	return p
 }
 
-// hook reports whether p is a hook phase, one run before or after its
-// action.
-func (p Phase) hook() bool {
-	return p.action() != p
+// Single returns the action on one record a batch action is the batch of,
+// Create for CreateMany, and p itself for every other phase.
+func (p Phase) Single() Phase {
+	if rule, ok := p.rule(); ok && rule.single != "" {
+		return rule.single
+	}
+	return p
 }
 
-// RoleName returns the associated role name for the Phase in human-readable
-// form. It maps CRUD and ManyCRUD phases (including "_before" and "_after") to
-// specific role names. Hook phases map to the role that hosts them: the
-// list_before and list_after hooks are generated as methods on the Lister, so
-// both map to "Lister". Unrecognized phases return an empty string.
+// RoleName returns the name of the service serving the phase's action when
+// its declaration names none. A hook phase maps to the role hosting it: the
+// list_before and list_after hooks are methods of the Lister, so both map to
+// "Lister". Stream maps to "": a Stream action always names its service, so
+// it has no role of its own. A value that is no phase maps to "" as well.
 //
 // Examples:
 //
@@ -158,92 +195,30 @@ func (p Phase) hook() bool {
 //	UpdateMany      -> "ManyUpdater"
 //	UpdateManyAfter -> "ManyUpdater"
 func (p Phase) RoleName() string {
-	s := string(p.action())
-	isMany := strings.HasSuffix(s, "_many")
-	s = strings.TrimSuffix(s, "_many")
-
-	var role string
-	switch s {
-	case create:
-		role = "Creator"
-	case update:
-		role = "Updater"
-	case delete_:
-		role = "Deleter"
-	case patch:
-		role = "Patcher"
-	case list:
-		role = "Lister"
-	case get:
-		role = "Getter"
-	case import_:
-		role = "Importer"
-	case export:
-		role = "Exporter"
-	case sse:
-		role = "Streamer"
-	default:
-		return ""
-	}
-
-	if isMany {
-		role = "Many" + role
-	}
-	return role
+	rule, _ := p.Action().rule()
+	return rule.role
 }
 
-// Before returns the corresponding "_before" Phase for CRUD or ManyCRUD
-// operations. If the current Phase already contains "_before" or "_after", or
-// is not CRUD/MANYCRUD, it returns itself without modification.
+// Before returns the hook phase run before the action p: CreateBefore for
+// Create, CreateManyBefore for CreateMany, and ListBefore for Export, which
+// runs the hooks of List. A phase with no such hook is returned as it is:
+// an action running none, Import, SSE and Stream, and a hook phase.
 func (p Phase) Before() Phase {
-	if p.hook() {
-		return p
+	if rule, ok := p.rule(); ok && rule.before != "" {
+		return rule.before
 	}
-	s := string(p)
-
-	// Only handle standard CRUD actions
-	parts := strings.Split(s, "_")
-	if len(parts) == 0 {
-		return p
-	}
-
-	switch parts[0] {
-	case create, update, delete_, patch, list, get:
-		// Keep "_many" before "_before"
-		if strings.Contains(s, "_many") {
-			return Phase(strings.TrimSuffix(s, "_many") + "_many_before")
-		}
-		return Phase(s + "_before")
-	default:
-		return p
-	}
+	return p
 }
 
-// After returns the corresponding "_after" Phase for CRUD or ManyCRUD
-// operations. If the current Phase already contains "_before" or "_after", or
-// is not CRUD/MANYCRUD, it returns itself without modification.
+// After returns the hook phase run after the action p: CreateAfter for
+// Create, CreateManyAfter for CreateMany, and ListAfter for Export, which
+// runs the hooks of List. A phase with no such hook is returned as it is:
+// an action running none, Import, SSE and Stream, and a hook phase.
 func (p Phase) After() Phase {
-	if p.hook() {
-		return p
+	if rule, ok := p.rule(); ok && rule.after != "" {
+		return rule.after
 	}
-	s := string(p)
-
-	// Only handle standard CRUD actions
-	parts := strings.Split(s, "_")
-	if len(parts) == 0 {
-		return p
-	}
-
-	switch parts[0] {
-	case create, update, delete_, patch, list, get:
-		// Keep "_many" before "_after"
-		if strings.Contains(s, "_many") {
-			return Phase(strings.TrimSuffix(s, "_many") + "_many_after")
-		}
-		return Phase(s + "_after")
-	default:
-		return p
-	}
+	return p
 }
 
 // HTTPMethod returns the HTTP method of the route the phase is registered
@@ -252,23 +227,12 @@ func (p Phase) After() Phase {
 // "PATCH", and List, Get, Export, SSE and Stream to "GET", the request that
 // opens the WebSocket connection of a Stream being a GET. A hook phase, run
 // inside its action rather than under a route of its own, and any other
-// phase map to "", which is how the router tells the phases it can serve. It
-// is the one table of methods: the framework router registers routes by it,
+// value map to "", which is how the router and the service registry tell
+// the phases they can serve. The framework router registers routes by it,
 // and gg reads route methods from it.
 func (p Phase) HTTPMethod() string {
-	switch p {
-	case Create, CreateMany, Import:
-		return http.MethodPost
-	case Delete, DeleteMany:
-		return http.MethodDelete
-	case Update, UpdateMany:
-		return http.MethodPut
-	case Patch, PatchMany:
-		return http.MethodPatch
-	case List, Get, Export, SSE, Stream:
-		return http.MethodGet
-	}
-	return ""
+	rule, _ := p.rule()
+	return rule.method
 }
 
 // MethodStream is the word a Stream action is listed and authorized by in

@@ -17,27 +17,10 @@ import (
 	"github.com/hydroan/gst/internal/goast"
 )
 
-// actionMethodNames is the action keyword set: the DSL method declaring an
-// action of each phase.
-var actionMethodNames = map[string]bool{
-	apiaction.Create.Name():     true,
-	apiaction.Delete.Name():     true,
-	apiaction.Update.Name():     true,
-	apiaction.Patch.Name():      true,
-	apiaction.List.Name():       true,
-	apiaction.Get.Name():        true,
-	apiaction.CreateMany.Name(): true,
-	apiaction.DeleteMany.Name(): true,
-	apiaction.UpdateMany.Name(): true,
-	apiaction.PatchMany.Name():  true,
-	apiaction.Import.Name():     true,
-	apiaction.Export.Name():     true,
-	apiaction.SSE.Name():        true,
-	apiaction.Stream.Name():     true,
-}
-
+// isActionMethod reports whether name is an action keyword: the DSL method
+// declaring an action, named as its phase is.
 func isActionMethod(name string) bool {
-	return actionMethodNames[name]
+	return slices.ContainsFunc(apiaction.Actions(), func(action apiaction.Phase) bool { return action.Name() == name })
 }
 
 // routeIDActionMethodNames are the actions on one row, whose built-in

@@ -28,15 +28,14 @@ func serviceActionLogQuoted(modelName string, phase apiaction.Phase, action *dsl
 	phaseSnake := strings.ReplaceAll(strcase.SnakeCase(phase.Name()), "_", " ")
 	if action != nil && action.ServiceName != "" {
 		label := strings.ReplaceAll(action.ServiceName, "_", " ")
-		ps := string(phase)
-		var msg string
-		switch {
-		case strings.HasSuffix(ps, "_before"):
-			msg = fmt.Sprintf("%s: %s before", modelLower, label)
-		case strings.HasSuffix(ps, "_after"):
-			msg = fmt.Sprintf("%s: %s after", modelLower, label)
-		default:
-			msg = fmt.Sprintf("%s: %s", modelLower, label)
+		msg := fmt.Sprintf("%s: %s", modelLower, label)
+		// A hook phase says which side of its action it runs on.
+		if hooked := phase.Action(); hooked != phase {
+			if phase == hooked.Before() {
+				msg += " before"
+			} else {
+				msg += " after"
+			}
 		}
 		return strconv.Quote(msg)
 	}
@@ -449,9 +448,9 @@ func generateService(info *modelsource.Model, action *dsl.Action, phase apiactio
 		// building the query, then invokes ListAfter, so the hooks are
 		// scaffolded in that order.
 		if hooks {
-			decls = append(decls, genServiceMethod2(info, qualifier, action, apiaction.ListBefore, roleName)) // generate list before hook
-			decls = append(decls, genServiceMethod8(info, qualifier, action, phase, roleName))                // generate filter hook
-			decls = append(decls, genServiceMethod2(info, qualifier, action, apiaction.ListAfter, roleName))  // generate list after hook
+			decls = append(decls, genServiceMethod2(info, qualifier, action, phase.Before(), roleName)) // generate list before hook
+			decls = append(decls, genServiceMethod8(info, qualifier, action, phase, roleName))          // generate filter hook
+			decls = append(decls, genServiceMethod2(info, qualifier, action, phase.After(), roleName))  // generate list after hook
 		}
 		decls = append(decls, genServiceMethod6(info, qualifier, action, phase, roleName))
 	}

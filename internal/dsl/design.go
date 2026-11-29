@@ -264,36 +264,27 @@ func (a *Action) ServiceFilename() string {
 	return a.Phase.Filename()
 }
 
-var methodList = []string{
-	"Endpoint",
-	"Param",
-	"Route",
-	"Migrate",
-	"GRPC",
-	"Service",
-	"Public", //gst:literal the DSL keyword
-	"Exact",
-	"Payload",
-	"Result",
-	"Flatten",
-	"StreamingPayload",
-	"StreamingResult",
-
-	apiaction.Create.Name(),
-	apiaction.Delete.Name(),
-	apiaction.Update.Name(),
-	apiaction.Patch.Name(),
-	apiaction.List.Name(),
-	apiaction.Get.Name(),
-
-	apiaction.CreateMany.Name(),
-	apiaction.DeleteMany.Name(),
-	apiaction.UpdateMany.Name(),
-	apiaction.PatchMany.Name(),
-
-	apiaction.Import.Name(),
-	apiaction.Export.Name(),
-
-	apiaction.SSE.Name(),
-	apiaction.Stream.Name(),
-}
+// methodList lists the DSL keywords: the ones declaring what a model or an
+// action is, followed by the one declaring each action, named as its phase
+// is.
+var methodList = func() []string {
+	keywords := []string{
+		"Endpoint",
+		"Param",
+		"Route",
+		"Migrate",
+		"GRPC",
+		"Service",
+		"Public", //gst:literal the DSL keyword
+		"Exact",
+		"Payload",
+		"Result",
+		"Flatten",
+		"StreamingPayload",
+		"StreamingResult",
+	}
+	for _, action := range apiaction.Actions() {
+		keywords = append(keywords, action.Name())
+	}
+	return keywords
+}()

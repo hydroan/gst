@@ -82,23 +82,16 @@ func isManagedServiceFile(path string) bool {
 }
 
 // phaseFileNames returns the names of the standard phase files, create.go
-// through sse.go.
+// through sse.go: the service file of every action but Stream, whose service
+// is always named and so has no standard file.
 func phaseFileNames() map[string]bool {
-	return map[string]bool{
-		apiaction.Create.Filename():     true,
-		apiaction.Delete.Filename():     true,
-		apiaction.Update.Filename():     true,
-		apiaction.Patch.Filename():      true,
-		apiaction.List.Filename():       true,
-		apiaction.Get.Filename():        true,
-		apiaction.CreateMany.Filename(): true,
-		apiaction.DeleteMany.Filename(): true,
-		apiaction.UpdateMany.Filename(): true,
-		apiaction.PatchMany.Filename():  true,
-		apiaction.Import.Filename():     true,
-		apiaction.Export.Filename():     true,
-		apiaction.SSE.Filename():        true,
+	names := make(map[string]bool)
+	for _, action := range apiaction.Actions() {
+		if action != apiaction.Stream {
+			names[action.Filename()] = true
+		}
 	}
+	return names
 }
 
 // FilePlan is what prune intends for one kind of file it manages: the

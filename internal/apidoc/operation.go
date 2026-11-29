@@ -161,8 +161,8 @@ func phaseDisplay(phase apiaction.Phase) string {
 	if phase == apiaction.SSE {
 		return phase.Name()
 	}
-	if base, ok := strings.CutSuffix(string(phase), "_many"); ok {
-		return "Batch " + titleToken(base)
+	if single := phase.Single(); single != phase {
+		return "Batch " + titleToken(string(single))
 	}
 	return titleToken(string(phase))
 }

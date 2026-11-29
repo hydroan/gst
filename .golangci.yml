@@ -561,14 +561,13 @@ linters:
       - linters:
           - forbidigo
         path: internal/middleware/cors\.go
-      # Constants in these packages are named after the string each one
-      # stands for: environment variables in config, and the snake case
-      # values of the phases in internal/apiaction. The ALL_CAPS and underscored
-      # spellings are deliberate and have to match those strings exactly,
-      # and an explicit staticcheck checks list turns off golangci's own
-      # ST1003 exclusion. The paths are anchored so that packages merely
-      # named config elsewhere in the tree stay checked.
-      - path: ^(config|internal/apiaction)/
+      # Constants in config are named after the environment variable each
+      # one stands for. The ALL_CAPS spellings are deliberate and have to
+      # match those strings exactly, and an explicit staticcheck checks list
+      # turns off golangci's own ST1003 exclusion. The path is anchored so
+      # that packages merely named config elsewhere in the tree stay
+      # checked.
+      - path: ^config/
         linters:
           - staticcheck
         text: "ST1003"

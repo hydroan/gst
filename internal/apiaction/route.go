@@ -59,12 +59,11 @@ func RouteSuffix(phase Phase, item string) string {
 	switch phase {
 	case Delete, Update, Patch, Get:
 		return item
-	case CreateMany, DeleteMany, UpdateMany, PatchMany:
+	case Import, Export:
+		return string(phase)
+	}
+	if phase.Single() != phase {
 		return batch
-	case Import:
-		return import_
-	case Export:
-		return export
 	}
 	return ""
 }

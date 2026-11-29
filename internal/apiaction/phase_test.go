@@ -2,6 +2,7 @@ package apiaction_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/hydroan/gst/internal/apiaction"
@@ -111,6 +112,14 @@ func TestPhase_RoleName(t *testing.T) {
 		// non-CRUD operations
 		{"import", apiaction.Import, "Importer"},
 		{"export", apiaction.Export, "Exporter"},
+		{"sse", apiaction.SSE, "Streamer"},
+
+		// A Stream always names its service and has no role of its own.
+		{"stream", apiaction.Stream, ""},
+
+		// A value that is no phase has no role.
+		{"unknown", apiaction.Phase("unknown"), ""},
+		{"empty", apiaction.Phase(""), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -149,9 +158,13 @@ func TestPhase_BeforeAfter(t *testing.T) {
 		{"many_delete_before", apiaction.DeleteManyBefore, apiaction.DeleteManyBefore, apiaction.DeleteManyBefore},
 		{"many_patch_after", apiaction.PatchManyAfter, apiaction.PatchManyAfter, apiaction.PatchManyAfter},
 
-		// Non CRUD → no change
+		// No hooks → no change
 		{"import", apiaction.Import, apiaction.Import, apiaction.Import},
-		{"export", apiaction.Export, apiaction.Export, apiaction.Export},
+		{"sse", apiaction.SSE, apiaction.SSE, apiaction.SSE},
+		{"stream", apiaction.Stream, apiaction.Stream, apiaction.Stream},
+
+		// Export runs the hooks of List
+		{"export", apiaction.Export, apiaction.ListBefore, apiaction.ListAfter},
 	}
 
 	for _, tt := range tests {
@@ -163,6 +176,82 @@ func TestPhase_BeforeAfter(t *testing.T) {
 				t.Errorf("After() = %v, want %v", got, tt.wantAfter)
 			}
 		})
+	}
+}
+
+// TestPhase_Action pins which action a phase belongs to: an action to itself,
+// a hook phase to the action it is named after, which for the hooks of List
+// is List though Export runs them too, and a value that is no phase to
+// itself.
+func TestPhase_Action(t *testing.T) {
+	tests := []struct {
+		phase apiaction.Phase
+		want  apiaction.Phase
+	}{
+		{apiaction.Create, apiaction.Create},
+		{apiaction.CreateBefore, apiaction.Create},
+		{apiaction.DeleteAfter, apiaction.Delete},
+		{apiaction.CreateManyBefore, apiaction.CreateMany},
+		{apiaction.PatchManyAfter, apiaction.PatchMany},
+		{apiaction.ListBefore, apiaction.List},
+		{apiaction.ListAfter, apiaction.List},
+		{apiaction.Export, apiaction.Export},
+		{apiaction.Stream, apiaction.Stream},
+		{apiaction.Phase("unknown_before"), apiaction.Phase("unknown_before")},
+		{apiaction.Phase(""), apiaction.Phase("")},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.phase), func(t *testing.T) {
+			if got := tt.phase.Action(); got != tt.want {
+				t.Errorf("Action() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestPhase_Single pins the action on one record a batch action is the batch
+// of, and that every other phase, a hook of a batch action among them, is
+// returned as it is.
+func TestPhase_Single(t *testing.T) {
+	tests := []struct {
+		phase apiaction.Phase
+		want  apiaction.Phase
+	}{
+		{apiaction.CreateMany, apiaction.Create},
+		{apiaction.DeleteMany, apiaction.Delete},
+		{apiaction.UpdateMany, apiaction.Update},
+		{apiaction.PatchMany, apiaction.Patch},
+		{apiaction.Create, apiaction.Create},
+		{apiaction.List, apiaction.List},
+		{apiaction.Export, apiaction.Export},
+		{apiaction.CreateManyBefore, apiaction.CreateManyBefore},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.phase), func(t *testing.T) {
+			if got := tt.phase.Single(); got != tt.want {
+				t.Errorf("Single() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestActions pins the list of the actions: every action once, in the order
+// the constants declare them, no hook phase among them, and a list of the
+// caller's own, so that changing it changes no later answer.
+func TestActions(t *testing.T) {
+	want := []apiaction.Phase{
+		apiaction.Create, apiaction.Delete, apiaction.Update, apiaction.Patch, apiaction.List, apiaction.Get,
+		apiaction.CreateMany, apiaction.DeleteMany, apiaction.UpdateMany, apiaction.PatchMany,
+		apiaction.Import, apiaction.Export, apiaction.SSE, apiaction.Stream,
+	}
+	got := apiaction.Actions()
+	if !slices.Equal(got, want) {
+		t.Fatalf("Actions() = %v, want %v", got, want)
+	}
+
+	got[0] = apiaction.CreateBefore
+	if again := apiaction.Actions(); !slices.Equal(again, want) {
+		t.Errorf("Actions() after the caller changed its list = %v, want %v", again, want)
 	}
 }
 
@@ -267,6 +356,9 @@ func TestPhase_Filename(t *testing.T) {
 		// other phases
 		{"import", apiaction.Import, "import.go"},
 		{"export", apiaction.Export, "export.go"},
+
+		// A value that is no phase belongs to no action's file.
+		{"empty", apiaction.Phase(""), ".go"},
 	}
 
 	for _, tt := range tests {
