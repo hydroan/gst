@@ -63,7 +63,7 @@ gst 的入门示例：一个用 `gg new` 生成、按框架推荐写法补齐的
 - 常驻组件：`component/notice_watch.go` 是订阅 Redis 频道 `demo:notices` 的消费循环，`component/runtime_report.go` 定期记录本进程的运行指标；每个副本各跑一份，直到进程退出。
 - 中间件：`middleware/no_store.go` 挂在所有接口上，`middleware/actor.go` 只挂在需要认证的接口上；框架自带的 `RequestSizeLimit`、`SecurityHeaders` 在 `middleware.go` 里直接挂；iam 模块的会话检查也在那里挂，排在读用户的中间件之前。
 - 拦截器：`interceptor/` 是中间件在 gRPC 上的对应物，`served_by.go` 和 `actor.go`，会话检查同样挂在这里。
-- 模块：`module/module.go` 注册内置的 iam（登录、注册、会话）和示例模块 helloworld；`module/login_audit.go` 是登录观察者，登录成功、失败和登出各写一条 Audit。
+- 模块：`module/module.go` 注册内置的 iam（登录、注册、会话）和示例模块 helloworld；`module/login_audit.go` 是登录观察者，登录成功、失败和登出各写一条 Audit。`module/operation_audit.go` 是操作日志的出口：配置里 `[audit] enabled = true` 之后，框架自己处理的新建、修改、删除（请求和响应就是模型本身的动作）每做完一次就交给它一条事件，它写一条 Audit；声明了自己请求类型的动作框架不记，像新建工单那样由 service 自己写。
 - provider：`service/archive/document/attachment/` 用 MinIO 存文件，`config.ini` 的 `[minio]` 节配置连接。
 - 数据库：service 里用 `database.Database[T](ctx)` 链式查询，见 `service/ticket/search.go`、`service/ticket/trash.go`（`WithDeleted`）、`service/preference/set.go`（`Upsert`）和 `cronjob/purge_audits.go`；聚合用 `database.Select`，见 `service/ticket/summary.go`（分组）和 `service/ticket/comment/summary.go`（连接）。
 
