@@ -81,7 +81,7 @@ func (a *action[M, REQ, RSP]) updateFlow(ctx context.Context, newServiceContext 
 	// 4.record the operation in the operation log. Record, Request, and
 	// Response carry the same serialized payload on this action, so one marshal
 	// feeds all three fields.
-	if err := auditLog.RecordOperation(ctx, req, gst.OperationUpdate,
+	if err := auditLog.RecordOperation(ctx, req, a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(req)
 			event := operationEvent(ctx, a.name)

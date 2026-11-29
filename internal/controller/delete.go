@@ -46,7 +46,7 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 	// deletes, so a disabled audit costs no query; and from the primary the
 	// delete runs on, since a replica may not have caught up on the record.
 	var copied M
-	if auditLog.Enabled(gst.OperationDelete) {
+	if auditLog.Enabled(a.phase) {
 		copied = a.newModel()
 		copied.SetID(m.GetID())
 		if err := database.Database[M](ctx).WithReplica(false).WithExpand(copied.Expands()).Get(copied, m.GetID()); err != nil {
@@ -73,7 +73,7 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 	}
 
 	// 4.record the operation in the operation log.
-	if err := auditLog.RecordOperation(ctx, a.newModel(), gst.OperationDelete,
+	if err := auditLog.RecordOperation(ctx, a.newModel(), a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(copied)
 			event := operationEvent(ctx, a.name)

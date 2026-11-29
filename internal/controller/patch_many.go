@@ -106,7 +106,7 @@ func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceConte
 	// 4.record the operation in the operation log. Record and Request both
 	// carry the request payload, so one marshal feeds both fields; Response
 	// carries the patched records instead.
-	if err := auditLog.RecordOperation(ctx, a.newModel(), gst.OperationPatchMany,
+	if err := auditLog.RecordOperation(ctx, a.newModel(), a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(req)
 			respData, _ := json.Marshal(rsp)

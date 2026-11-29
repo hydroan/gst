@@ -65,7 +65,7 @@ func (a *action[M, REQ, RSP]) getFlow(ctx context.Context, newServiceContext ser
 	}
 
 	// 4.record the operation in the operation log.
-	if err := auditLog.RecordOperation(ctx, m, gst.OperationGet,
+	if err := auditLog.RecordOperation(ctx, m, a.phase,
 		func() audit.Event {
 			return operationEvent(ctx, a.name)
 		}); err != nil {

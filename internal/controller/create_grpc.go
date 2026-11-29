@@ -15,7 +15,7 @@ import (
 // runs the create flow (see createFlow) and answers with the model created,
 // or with the status the failure maps to (see call).
 func CreateCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, m M) (M, error) {
-	a := newAction[M, M, M](route, apiaction.Create, apiaction.CreateBefore, apiaction.CreateAfter)
+	a := newAction[M, M, M](route, apiaction.Create)
 	return func(ctx context.Context, params map[string]string, m M) (M, error) {
 		var zero M
 		c, err := a.beginCall(ctx, params, nil)

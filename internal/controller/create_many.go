@@ -50,7 +50,7 @@ func (a *action[M, REQ, RSP]) createManyFlow(ctx context.Context, newServiceCont
 	// 4.record the operation in the operation log. Record, Request, and
 	// Response carry the same serialized payload on this action, so one marshal
 	// feeds all three fields.
-	if err := auditLog.RecordOperation(ctx, val, gst.OperationCreateMany,
+	if err := auditLog.RecordOperation(ctx, val, a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(req)
 			event := operationEvent(ctx, a.name)

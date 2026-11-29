@@ -14,6 +14,7 @@ import (
 	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	internalmiddleware "github.com/hydroan/gst/internal/middleware"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
@@ -194,7 +195,7 @@ func TestOperationLogList(t *testing.T) {
 		l := list.Items[0]
 		require.NotNil(t, l)
 		require.Equal(t, rootUsername, l.User)
-		require.Equal(t, gst.OperationCreate, l.OP)
+		require.Equal(t, apiaction.Create, l.OP)
 		require.Equal(t, "roles", l.Table)
 		require.Equal(t, "Role", l.Model)
 		require.Equal(t, "/api/authz/roles", l.URI)

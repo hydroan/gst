@@ -80,14 +80,13 @@ type action[M gst.Model, REQ gst.Request, RSP gst.Response] struct {
 // handler or call is registered under, whose served path keys the service
 // registry lookup together with the phase (see service.Key); an
 // empty route resolves no service, degrading to the no-op default service.
-// hookPhases lists the additional service hook phases the action traces
-// (for example the before/after phases of a CRUD operation), so their span
-// names are precomputed as well. It panics, naming route, when REQ is an
-// interface with methods or a pointer to one, a request type no request
-// body decodes into, and when the action is the framework's own update of a
-// model declaring every column of its own read-only, an update with nothing
-// to write.
-func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, phase apiaction.Phase, hookPhases ...apiaction.Phase) *action[M, REQ, RSP] {
+// The hooks the action runs (see Phase.Before and Phase.After) are traced as
+// phases of their own, so their span names are precomputed as well. It
+// panics, naming route, when REQ is an interface with methods or a pointer
+// to one, a request type no request body decodes into, and when the action
+// is the framework's own update of a model declaring every column of its own
+// read-only, an update with nothing to write.
+func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, phase apiaction.Phase) *action[M, REQ, RSP] {
 	typ := reflect.TypeOf(*new(M)).Elem()
 	name := typ.Name()
 
@@ -104,10 +103,11 @@ func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, pha
 		panic(fmt.Sprintf("controller: route %q: request type %s is an interface with methods or a pointer to one, which no request body decodes into; declare a concrete type, or any", route, reflect.TypeFor[REQ]()))
 	}
 
-	serviceSpans := make(map[apiaction.Phase]phaseSpan, len(hookPhases)+1)
-	serviceSpans[phase] = newPhaseSpan("service", name, phase)
-	for _, hookPhase := range hookPhases {
-		serviceSpans[hookPhase] = newPhaseSpan("service", name, hookPhase)
+	// An action running no hooks answers itself for both, the phase the map
+	// holds already.
+	serviceSpans := make(map[apiaction.Phase]phaseSpan)
+	for _, served := range []apiaction.Phase{phase, phase.Before(), phase.After()} {
+		serviceSpans[served] = newPhaseSpan("service", name, served)
 	}
 	typesEqual := model.AreTypesEqual[M, REQ, RSP]()
 	itemParam := ""

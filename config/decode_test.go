@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/stretchr/testify/require"
 )
 
@@ -202,15 +202,19 @@ func TestValueOutsideItsSetIsRefused(t *testing.T) {
 
 // TestOperationOutsideTheOperationsIsRefusedInAList pins the one key naming
 // a list out of a set, audit.exclude_operations: an entry that is no
-// operation, or is left empty, fails Init naming the key and quoting the
-// entry, from the environment and from a file alike, and an entry that is
-// one is read as the framework writes it, whatever its letter case and
-// surrounding space.
+// operation the log records, an action it never records among them, or is
+// left empty, fails Init naming the key and quoting the entry, from the
+// environment and from a file alike, and an entry that is one is read as the
+// framework writes it, whatever its letter case and surrounding space.
 func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
 	for _, tt := range []struct{ list, outside string }{
 		{"list,lst", `"lst"`},
 		{"remove", `"remove"`},
 		{"list,", `""`},
+		{"export", `"export"`},
+		{"list,import", `"import"`},
+		{"stream", `"stream"`},
+		{"create_before", `"create_before"`},
 	} {
 		t.Run(tt.list, func(t *testing.T) {
 			clearConfigEnvForTest(t)
@@ -233,12 +237,12 @@ func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
 		config.SetConfigFile(filename)
 
 		require.NoError(t, config.Init())
-		require.Equal(t, []gst.Operation{gst.OperationList, gst.OperationGet}, config.App.Audit.ExcludeOperations,
+		require.Equal(t, []apiaction.Phase{apiaction.List, apiaction.Get}, config.App.Audit.ExcludeOperations,
 			"the reads are left out by default")
 
 		t.Setenv(config.AUDIT_EXCLUDE_OPERATIONS, " List , GET,patch_many")
 		require.NoError(t, config.Init())
-		require.Equal(t, []gst.Operation{gst.OperationList, gst.OperationGet, gst.OperationPatchMany},
+		require.Equal(t, []apiaction.Phase{apiaction.List, apiaction.Get, apiaction.PatchMany},
 			config.App.Audit.ExcludeOperations, "an entry reads as the spelling the framework writes")
 	})
 
@@ -255,7 +259,7 @@ func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
 
 		requireWriteConfigFile(t, filename, "audit:\n  exclude_operations: [Create, delete_many]\n")
 		require.NoError(t, config.Init())
-		require.Equal(t, []gst.Operation{gst.OperationCreate, gst.OperationDeleteMany}, config.App.Audit.ExcludeOperations)
+		require.Equal(t, []apiaction.Phase{apiaction.Create, apiaction.DeleteMany}, config.App.Audit.ExcludeOperations)
 	})
 }
 

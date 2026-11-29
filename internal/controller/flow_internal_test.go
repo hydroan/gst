@@ -115,7 +115,7 @@ func plainServiceContext(ctx context.Context, phase apiaction.Phase) *gst.Servic
 // request: the create flow runs on a context carrying the request metadata
 // alone, and takes the audit identity of the record from that metadata.
 func TestCreateFlowRunsOnRequestMetadataAlone(t *testing.T) {
-	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Create, apiaction.CreateBefore, apiaction.CreateAfter)
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Create)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
 	record := &flowSample{Name: "created by the flow"}
 
@@ -147,7 +147,7 @@ func TestUpdateFlowsAnswerTheColumnsAnUpdateLeavesAsStored(t *testing.T) {
 
 	t.Run("Update", func(t *testing.T) {
 		sealedAfter.seen = ""
-		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.Update, apiaction.UpdateBefore, apiaction.UpdateAfter)
+		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.Update)
 		record := stored(t)
 		req := &sealedFlowSample{Name: "updated", Code: "forged"}
 
@@ -159,7 +159,7 @@ func TestUpdateFlowsAnswerTheColumnsAnUpdateLeavesAsStored(t *testing.T) {
 	})
 
 	t.Run("UpdateMany", func(t *testing.T) {
-		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.UpdateMany, apiaction.UpdateManyBefore, apiaction.UpdateManyAfter)
+		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.UpdateMany)
 		record := stored(t)
 		req := batch[*sealedFlowSample]{Items: []*sealedFlowSample{forged(record.GetID(), "updated")}}
 
@@ -169,7 +169,7 @@ func TestUpdateFlowsAnswerTheColumnsAnUpdateLeavesAsStored(t *testing.T) {
 	})
 
 	t.Run("Patch", func(t *testing.T) {
-		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
+		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.Patch)
 		record := stored(t)
 
 		patched, err := a.patchFlow(ctx, plainServiceContext, record.GetID(), forged("", "patched"), patchFieldSet{"Name": {}, "Code": {}})
@@ -179,7 +179,7 @@ func TestUpdateFlowsAnswerTheColumnsAnUpdateLeavesAsStored(t *testing.T) {
 	})
 
 	t.Run("PatchMany", func(t *testing.T) {
-		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.PatchMany, apiaction.PatchManyBefore, apiaction.PatchManyAfter)
+		a := newAction[*sealedFlowSample, *sealedFlowSample, *sealedFlowSample]("sealed-flow-samples", apiaction.PatchMany)
 		record := stored(t)
 		req := batch[*sealedFlowSample]{Items: []*sealedFlowSample{forged(record.GetID(), "patched")}}
 
@@ -239,7 +239,7 @@ func TestWriteFieldsOfReadsWhatTheWriteFlowsGoBy(t *testing.T) {
 // answers with, 404 with the not-found message here for an id naming no
 // record.
 func TestGetFlowAnswersNotFoundAsAServiceError(t *testing.T) {
-	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Get, apiaction.GetBefore, apiaction.GetAfter)
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Get)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{}))
 
 	_, err := a.getFlow(ctx, plainServiceContext, "missing")
@@ -259,7 +259,7 @@ func TestGetFlowAnswersNotFoundAsAServiceError(t *testing.T) {
 func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 
-	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{
 		Username: "flow-user", Method: http.MethodPatch, RequestURI: "/app.FlowSampleService/PatchFlowSample",
 	}))
@@ -270,7 +270,7 @@ func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
 	_, err := a.patchFlow(ctx, plainServiceContext, record.GetID(), &flowSample{Name: name}, patchFieldSet{"Name": {}})
 	require.NoError(t, err)
 
-	events := operationLogEvents(a.name, gst.OperationPatch, name)
+	events := operationLogEvents(a.name, apiaction.Patch, name)
 	require.Len(t, events, 1)
 	require.Equal(t, http.MethodPatch, events[0].Method)
 	require.Equal(t, "/app.FlowSampleService/PatchFlowSample", events[0].RequestURI)
@@ -283,7 +283,7 @@ func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
 func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 
-	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
 	record := &flowSample{Name: "before the patch"}
 	require.NoError(t, database.Database[*flowSample](ctx).Create(record))
@@ -293,7 +293,7 @@ func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, name, patched.Name)
 
-	events := operationLogEvents(a.name, gst.OperationPatch, name)
+	events := operationLogEvents(a.name, apiaction.Patch, name)
 	require.Len(t, events, 1)
 	require.Equal(t, record.GetID(), events[0].RecordID)
 }

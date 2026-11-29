@@ -15,7 +15,7 @@ import (
 // and answers with the items as stored, or with the status the failure maps
 // to (see call).
 func UpdateManyCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, items []M) ([]M, error) {
-	a := newAction[M, M, M](route, apiaction.UpdateMany, apiaction.UpdateManyBefore, apiaction.UpdateManyAfter)
+	a := newAction[M, M, M](route, apiaction.UpdateMany)
 	return func(ctx context.Context, params map[string]string, items []M) ([]M, error) {
 		c, err := a.beginCall(ctx, params, nil)
 		defer c.end()

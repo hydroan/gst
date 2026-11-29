@@ -24,7 +24,7 @@ import (
 // When REQ or RSP differs from M, the handler is the phase service's (see
 // serviceHandler): its Patch method runs on the bound payload.
 func PatchHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
-	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
+	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Patch)
 	if !a.typesEqual {
 		return a.serviceHandler()
 	}

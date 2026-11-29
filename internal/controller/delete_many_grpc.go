@@ -14,7 +14,7 @@ import (
 // validates a bound body, runs the batch delete flow (see deleteManyFlow)
 // and answers nothing, or the status the failure maps to (see call).
 func DeleteManyCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, ids []string) error {
-	a := newAction[M, M, M](route, apiaction.DeleteMany, apiaction.DeleteManyBefore, apiaction.DeleteManyAfter)
+	a := newAction[M, M, M](route, apiaction.DeleteMany)
 	return func(ctx context.Context, params map[string]string, ids []string) error {
 		c, err := a.beginCall(ctx, params, nil)
 		defer c.end()

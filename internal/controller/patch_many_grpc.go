@@ -21,7 +21,7 @@ import (
 // patchManyFlow) and answers with the records patched, or with the status
 // the failure maps to (see call).
 func PatchManyCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, items []M, paths [][]string) ([]M, error) {
-	a := newAction[M, M, M](route, apiaction.PatchMany, apiaction.PatchManyBefore, apiaction.PatchManyAfter)
+	a := newAction[M, M, M](route, apiaction.PatchMany)
 	return func(ctx context.Context, params map[string]string, items []M, paths [][]string) ([]M, error) {
 		c, err := a.beginCall(ctx, params, nil)
 		defer c.end()

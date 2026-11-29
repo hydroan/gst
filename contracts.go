@@ -109,23 +109,3 @@ type RBAC = gst.RBAC
 // values (the "z" methods); With attaches string key/value fields and
 // WithContext derives a logger carrying request metadata fields.
 type Logger = gst.Logger
-
-// Operation is the operation an operation log records, one per action.
-type Operation = gst.Operation
-
-// The operations an operation log records.
-const (
-	OperationCreate = gst.OperationCreate
-	OperationDelete = gst.OperationDelete
-	OperationUpdate = gst.OperationUpdate
-	OperationPatch  = gst.OperationPatch
-	OperationList   = gst.OperationList
-	OperationGet    = gst.OperationGet
-	OperationExport = gst.OperationExport
-	OperationImport = gst.OperationImport
-
-	OperationCreateMany = gst.OperationCreateMany
-	OperationDeleteMany = gst.OperationDeleteMany
-	OperationUpdateMany = gst.OperationUpdateMany
-	OperationPatchMany  = gst.OperationPatchMany
-)

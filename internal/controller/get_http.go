@@ -18,7 +18,7 @@ import (
 // serviceHandler): its Get method runs on a zero-value REQ, the GET request
 // carrying no body; the service reads ServiceContext.Query() and Param().
 func GetHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
-	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Get, apiaction.GetBefore, apiaction.GetAfter)
+	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Get)
 	if !a.typesEqual {
 		return a.serviceHandler()
 	}

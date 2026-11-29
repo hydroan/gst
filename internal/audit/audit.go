@@ -16,7 +16,7 @@ import (
 	"context"
 	"sync"
 
-	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/apiaction"
 )
 
 // Event is one operation a framework handler performed, as the operation log
@@ -26,8 +26,9 @@ import (
 // operation has none: a read records no document, and a delete records the
 // record as it was and neither a request nor a response.
 type Event struct {
-	// Operation is the operation performed, such as create or patch_many.
-	Operation gst.Operation
+	// Operation is the operation performed: the action of the flow, such as
+	// Create or PatchMany.
+	Operation apiaction.Phase
 	// Model is the type name of the model operated on.
 	Model string
 	// Table is the table of that model.

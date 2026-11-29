@@ -65,7 +65,7 @@ func exportAttachment(format string) (filename, contentType string) {
 // limit and query options, delegates byte generation to the phase service's
 // Export method, and writes the result as an attachment.
 func ExportHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
-	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Export, apiaction.ListBefore, apiaction.ListAfter)
+	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Export)
 	return func(c *gin.Context) {
 		ctrlSpanCtx, span, ok := a.beginRequest(c)
 		defer span.End()

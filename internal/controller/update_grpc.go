@@ -16,7 +16,7 @@ import (
 // updateFlow) and answers with the replacement as stored, or with the
 // status the failure maps to (see call).
 func UpdateCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, id string, m M) (M, error) {
-	a := newAction[M, M, M](route, apiaction.Update, apiaction.UpdateBefore, apiaction.UpdateAfter)
+	a := newAction[M, M, M](route, apiaction.Update)
 	return func(ctx context.Context, params map[string]string, id string, m M) (M, error) {
 		var zero M
 		c, err := a.beginCall(ctx, params, nil)

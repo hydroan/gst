@@ -22,7 +22,7 @@ import (
 // handler does, runs the patch flow (see patchFlow) and answers with the
 // record patched, or with the status the failure maps to (see call).
 func PatchCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, id string, m M, paths []string) (M, error) {
-	a := newAction[M, M, M](route, apiaction.Patch, apiaction.PatchBefore, apiaction.PatchAfter)
+	a := newAction[M, M, M](route, apiaction.Patch)
 	return func(ctx context.Context, params map[string]string, id string, m M, paths []string) (M, error) {
 		var zero M
 		c, err := a.beginCall(ctx, params, nil)

@@ -15,7 +15,7 @@ import (
 // and answers with the items created, or with the status the failure maps
 // to (see call).
 func CreateManyCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, items []M) ([]M, error) {
-	a := newAction[M, M, M](route, apiaction.CreateMany, apiaction.CreateManyBefore, apiaction.CreateManyAfter)
+	a := newAction[M, M, M](route, apiaction.CreateMany)
 	return func(ctx context.Context, params map[string]string, items []M) ([]M, error) {
 		c, err := a.beginCall(ctx, params, nil)
 		defer c.end()

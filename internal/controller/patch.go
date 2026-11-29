@@ -85,7 +85,7 @@ func (a *action[M, REQ, RSP]) patchFlow(ctx context.Context, newServiceContext s
 	// carry the request payload, so one marshal feeds both fields; Response
 	// carries the resulting row instead. The event names the patched record by
 	// its own id: the body need not carry one, the route named the record.
-	if err := auditLog.RecordOperation(ctx, req, gst.OperationPatch,
+	if err := auditLog.RecordOperation(ctx, req, a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(req)
 			respData, _ := json.Marshal(cur)

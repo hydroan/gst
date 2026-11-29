@@ -6,8 +6,8 @@ import (
 	"uuid"
 
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
-	"github.com/hydroan/gst/internal/gst"
 	servicelogmgmt "github.com/hydroan/gst/internal/moduleservice/logmgmt"
 	"github.com/hydroan/gst/module/logmgmt"
 	"github.com/stretchr/testify/require"
@@ -18,7 +18,7 @@ import (
 // column of one row.
 func TestRecordOperation(t *testing.T) {
 	event := audit.Event{
-		Operation:  gst.OperationPatchMany,
+		Operation:  apiaction.PatchMany,
 		Model:      "Sample",
 		Table:      "samples",
 		RecordID:   uuid.NewV7().String(),
@@ -42,7 +42,7 @@ func TestRecordOperation(t *testing.T) {
 	require.Equal(t, logmgmt.OperationLog{
 		User:      "operator",
 		IP:        "192.0.2.7",
-		OP:        gst.OperationPatchMany,
+		OP:        apiaction.PatchMany,
 		Table:     "samples",
 		Model:     "Sample",
 		RecordID:  event.RecordID,

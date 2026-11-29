@@ -133,7 +133,7 @@ func (a *action[M, REQ, RSP]) listFlow(ctx context.Context, newServiceContext se
 	}
 
 	// 5.record the operation in the operation log.
-	if err = auditLog.RecordOperation(ctx, m, gst.OperationList,
+	if err = auditLog.RecordOperation(ctx, m, a.phase,
 		func() audit.Event {
 			return operationEvent(ctx, a.name)
 		}); err != nil {

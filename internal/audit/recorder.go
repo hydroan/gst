@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	prommetrics "github.com/hydroan/gst/internal/metrics"
 )
@@ -49,7 +50,7 @@ func New(auditConfig *config.Audit, sink Sink) (*Recorder, error) {
 // Enabled reports whether the log records op: the audit is on and op is not
 // excluded. A flow asks it before reading what only the event needs, so a
 // disabled audit costs no query.
-func (r *Recorder) Enabled(op gst.Operation) bool {
+func (r *Recorder) Enabled(op apiaction.Phase) bool {
 	return r.config.Enabled && !slices.Contains(r.config.ExcludeOperations, op)
 }
 
@@ -75,7 +76,7 @@ func (r *Recorder) Enabled(op gst.Operation) bool {
 // carries and leaves its cancellation behind, as Sink describes; writeTimeout
 // bounds it instead. A failure is counted and returned to the caller, which
 // logs it beside the request.
-func (r *Recorder) RecordOperation(ctx context.Context, m gst.Model, op gst.Operation, build func() Event) error {
+func (r *Recorder) RecordOperation(ctx context.Context, m gst.Model, op apiaction.Phase, build func() Event) error {
 	// A missing build is the caller failing to say what to record, not a
 	// request to record nothing. It is refused before the configuration is
 	// consulted, so that turning the audit on is not what first surfaces it.

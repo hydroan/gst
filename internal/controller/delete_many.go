@@ -64,7 +64,7 @@ func (a *action[M, REQ, RSP]) deleteManyFlow(ctx context.Context, newServiceCont
 	// audit costs no query; and from the primary the delete runs on, since
 	// a replica may not have caught up on the records.
 	var deleted []M
-	if auditLog.Enabled(gst.OperationDeleteMany) {
+	if auditLog.Enabled(a.phase) {
 		stored, err := a.recordsByID(database.Database[M](ctx).WithReplica(false).WithExpand(a.newModel().Expands()), req.itemIDs())
 		if err != nil {
 			log.Errorz("database operation failed", zap.Error(err))
@@ -90,7 +90,7 @@ func (a *action[M, REQ, RSP]) deleteManyFlow(ctx context.Context, newServiceCont
 	}
 
 	// 4.record the operation in the operation log.
-	if err := auditLog.RecordOperation(ctx, a.newModel(), gst.OperationDeleteMany,
+	if err := auditLog.RecordOperation(ctx, a.newModel(), a.phase,
 		func() audit.Event {
 			record, _ := json.Marshal(batch[M]{IDs: req.IDs, Items: deleted})
 			event := operationEvent(ctx, a.name)

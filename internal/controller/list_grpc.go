@@ -14,7 +14,7 @@ import (
 // Query) and answers with the items, the total and whether records lie past
 // the page, or with the status the failure maps to (see call).
 func ListCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, query Query) ([]M, int, bool, error) {
-	a := newAction[M, M, M](route, apiaction.List, apiaction.ListBefore, apiaction.ListAfter)
+	a := newAction[M, M, M](route, apiaction.List)
 	return func(ctx context.Context, params map[string]string, query Query) ([]M, int, bool, error) {
 		c, err := a.beginQueryCall(ctx, params, query)
 		defer c.end()

@@ -1,15 +1,15 @@
 package modellogmgmt
 
 import (
-	"github.com/hydroan/gst"
 	. "github.com/hydroan/gst/dsl"
 	"github.com/hydroan/gst/model"
+	"github.com/hydroan/gst/service"
 )
 
 type OperationLog struct {
 	User       string        `json:"user,omitempty" query:"user"`   // the operator's username, empty for an anonymous request
 	IP         string        `json:"ip,omitempty" query:"ip"`       // the operator's ip
-	OP         gst.Operation `json:"op,omitempty" query:"op"`       // the action, one of the gst.Operation values such as create or patch_many
+	OP         service.Phase `json:"op,omitempty" query:"op"`       // the action performed, one of the service.Phase values such as create or patch_many
 	Table      string        `json:"table,omitempty" query:"table"` // the table that was operated on
 	Model      string        `json:"model,omitempty" query:"model"`
 	RecordID   string        `json:"record_id,omitempty" query:"record_id"`     // id of the table record

@@ -13,7 +13,7 @@ import (
 // record by, it runs the delete flow (see deleteFlow) and answers nothing,
 // or the status the failure maps to (see call).
 func DeleteCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, id string) error {
-	a := newAction[M, M, M](route, apiaction.Delete, apiaction.DeleteBefore, apiaction.DeleteAfter)
+	a := newAction[M, M, M](route, apiaction.Delete)
 	return func(ctx context.Context, params map[string]string, id string) error {
 		c, err := a.beginCall(ctx, params, nil)
 		defer c.end()

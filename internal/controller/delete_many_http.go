@@ -18,7 +18,7 @@ import (
 // When REQ or RSP differs from M, the handler is the phase service's (see
 // serviceHandler): its DeleteMany method runs on the bound payload.
 func DeleteManyHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
-	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.DeleteMany, apiaction.DeleteManyBefore, apiaction.DeleteManyAfter)
+	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.DeleteMany)
 	if !a.typesEqual {
 		return a.serviceHandler()
 	}

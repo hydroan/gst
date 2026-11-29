@@ -15,7 +15,7 @@ import (
 // naming no record is refused the way a request missing its route parameter
 // is.
 func GetCall[M gst.Model](route string) func(ctx context.Context, params map[string]string, id string, query Query) (M, error) {
-	a := newAction[M, M, M](route, apiaction.Get, apiaction.GetBefore, apiaction.GetAfter)
+	a := newAction[M, M, M](route, apiaction.Get)
 	return func(ctx context.Context, params map[string]string, id string, query Query) (M, error) {
 		var zero M
 		c, err := a.beginQueryCall(ctx, params, query)

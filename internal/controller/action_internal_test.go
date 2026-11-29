@@ -94,6 +94,29 @@ func (*handlerListBeforeService) ListBefore(*gst.ServiceContext, *[]*handlerRout
 	return nil
 }
 
+// TestNewActionPrecomputesTheSpansOfThePhasesItsActionRuns pins which spans
+// an action builds once, as its route registers, instead of once a request:
+// the action's own and those of the hooks it runs, which for Export are the
+// hooks of List, and for an action running none, the action's alone.
+func TestNewActionPrecomputesTheSpansOfThePhasesItsActionRuns(t *testing.T) {
+	for _, tt := range []struct {
+		action apiaction.Phase
+		want   []apiaction.Phase
+	}{
+		{apiaction.Create, []apiaction.Phase{apiaction.Create, apiaction.CreateBefore, apiaction.CreateAfter}},
+		{apiaction.PatchMany, []apiaction.Phase{apiaction.PatchMany, apiaction.PatchManyBefore, apiaction.PatchManyAfter}},
+		{apiaction.Export, []apiaction.Phase{apiaction.Export, apiaction.ListBefore, apiaction.ListAfter}},
+		{apiaction.Import, []apiaction.Phase{apiaction.Import}},
+	} {
+		a := newAction[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples", tt.action)
+
+		require.Len(t, a.serviceSpans, len(tt.want), tt.action)
+		for _, phase := range tt.want {
+			require.Contains(t, a.serviceSpans, phase, tt.action)
+		}
+	}
+}
+
 // TestTraceServiceHookSpansOnlyOverriddenHooks verifies that a service hook
 // gets a span of its own only when the service overrides it: the framework
 // base's no-op still runs, but there is nothing to time, so it must not
@@ -101,7 +124,7 @@ func (*handlerListBeforeService) ListBefore(*gst.ServiceContext, *[]*handlerRout
 func TestTraceServiceHookSpansOnlyOverriddenHooks(t *testing.T) {
 	tracingtest.Enable(t)
 	recorder := tracingtest.Record(t)
-	a := newAction[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples", apiaction.List, apiaction.ListBefore, apiaction.ListAfter)
+	a := newAction[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples", apiaction.List)
 
 	t.Run("the_default_service_exports_no_hook_span", func(t *testing.T) {
 		svc := service.Resolve[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples/unregistered")
@@ -136,7 +159,7 @@ func TestTraceServiceHookSpansOnlyOverriddenHooks(t *testing.T) {
 func TestServiceSpanIsMarkedFailedForTheServersFailuresAlone(t *testing.T) {
 	tracingtest.Enable(t)
 	recorder := tracingtest.Record(t)
-	a := newAction[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples", apiaction.List, apiaction.ListBefore, apiaction.ListAfter)
+	a := newAction[*handlerRouteModel, *handlerRouteModel, *handlerRouteModel]("samples", apiaction.List)
 	unsuccessful := func(span trace.ReadOnlySpan) bool {
 		for _, attr := range span.Attributes() {
 			if attr.Key == "hook.success" {
