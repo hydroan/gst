@@ -11,6 +11,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/sse"
 	"github.com/hydroan/gst/internal/websocket"
@@ -44,7 +45,7 @@ func TestShutdownEndsOpenStreams(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.GET("/", func(c *gin.Context) {
-		returned <- sse.Serve(gst.NewServiceContext(c, c.Request.Context(), ""), func(conn *sse.Conn) error {
+		returned <- sse.Serve(gst.NewServiceContext(c, c.Request.Context(), apiaction.SSE), func(conn *sse.Conn) error {
 			<-conn.Context().Done()
 			return nil
 		})

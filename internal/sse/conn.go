@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/streamctx"
 )
@@ -110,7 +111,11 @@ func (c *Conn) markClosed() {
 }
 
 // Serve turns the response of the request ctx serves into a Server-Sent
-// Events stream and runs fn with the live connection.
+// Events stream and runs fn with the live connection. Only the service of an
+// SSE action opens a stream: the route of an SSE action is the one the server
+// treats as a stream, every other request being answered once and held to
+// server.write_timeout, so in the context of another action Serve reports an
+// error naming the phase and leaves the response to the action.
 //
 // The framework owns the connection lifecycle: it clears the server's
 // per-request deadlines so the stream outlives the global WriteTimeout,
@@ -144,6 +149,9 @@ func Serve(ctx *gst.ServiceContext, fn func(conn *Conn) error, opts ...ServeOpti
 	w, r, ok := gst.HTTPResponse(ctx)
 	if !ok {
 		return errors.New("service context carries no HTTP response to stream on")
+	}
+	if phase := ctx.Phase(); phase != apiaction.SSE {
+		return errors.Newf("sse: Serve is called in the %s phase; only the service of an SSE action opens an event stream", phase.Name())
 	}
 	return serve(w, r, fn, opts...)
 }

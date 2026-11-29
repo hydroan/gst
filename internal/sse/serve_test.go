@@ -4,22 +4,24 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/sse"
 	"github.com/stretchr/testify/require"
 )
 
-// TestServe_StreamsOnTheResponseTheContextCarries pins the entry a service
-// opens its stream through: the events it sends travel on the response of the
-// request its context serves.
+// TestServe_StreamsOnTheResponseTheContextCarries pins the entry the service
+// of an SSE action opens its stream through: the events it sends travel on
+// the response of the request its context serves.
 func TestServe_StreamsOnTheResponseTheContextCarries(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	engine := gin.New()
 	engine.GET("/events", func(c *gin.Context) {
-		ctx := gst.NewServiceContext(c, c.Request.Context(), "")
+		ctx := gst.NewServiceContext(c, c.Request.Context(), apiaction.SSE)
 		if err := sse.Serve(ctx, func(conn *sse.Conn) error {
 			return conn.Send(sse.Event{Event: "greeting", Data: "hello"})
 		}); err != nil {
@@ -63,4 +65,36 @@ func TestServe_RefusesAContextCarryingNoHTTPResponse(t *testing.T) {
 			require.Equal(t, ctx != nil, gst.HTTPOnlyMethodCalled(ctx))
 		})
 	}
+}
+
+// TestServe_RefusesTheContextOfAnotherAction pins who opens a stream: the
+// service of an SSE action alone, whose route is the one the server treats
+// as a stream. In the context of another action the callback never runs, the
+// error names the phase, and the response is left for the action to answer.
+func TestServe_RefusesTheContextOfAnotherAction(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	var called atomic.Bool
+	served := make(chan error, 1)
+	engine.POST("/records", func(c *gin.Context) {
+		ctx := gst.NewServiceContext(c, c.Request.Context(), apiaction.Create)
+		served <- sse.Serve(ctx, func(*sse.Conn) error {
+			called.Store(true)
+			return nil
+		})
+		c.Status(http.StatusNoContent)
+	})
+	srv := httptest.NewServer(engine)
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+"/records", nil)
+	require.NoError(t, err)
+	rsp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer rsp.Body.Close()
+
+	require.EqualError(t, <-served, "sse: Serve is called in the Create phase; only the service of an SSE action opens an event stream")
+	require.False(t, called.Load())
+	require.Equal(t, http.StatusNoContent, rsp.StatusCode)
+	require.Empty(t, rsp.Header.Get("Content-Type"))
 }
