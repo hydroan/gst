@@ -62,6 +62,7 @@ var projectChecks = []ggcheck.Check{
 	ggcheck.ModuleAssembly,
 	ggcheck.ColumnReferenceMinting,
 	ggcheck.GRPCServiceContext,
+	ggcheck.EventStreams,
 	ggcheck.ProtobufDefinitions,
 	ggcheck.GeneratedFiles,
 }

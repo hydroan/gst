@@ -77,6 +77,7 @@ func TestProjectChecksRunEveryCheckInOrder(t *testing.T) {
 		"Module assembly",
 		"Column reference minting",
 		"gRPC service context",
+		"Event streams",
 		"Protobuf definitions",
 		"Generated files",
 	}

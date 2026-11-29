@@ -68,8 +68,10 @@ type (
 )
 
 // Serve turns the response of the request ctx serves into a Server-Sent
-// Events stream and runs fn with the live connection; a service calls it in
-// its SSE method. The framework owns the connection: it lifts the server's
+// Events stream and runs fn with the live connection. The service of an SSE
+// action calls it, in its SSE method, and no other: in the service of another
+// action Serve reports an error and opens nothing, and gg check reports the
+// call. The framework owns the connection: it lifts the server's
 // per-request deadlines, writes the headers of the stream, sends keep-alive
 // comment frames until fn returns and refuses further sends afterwards. fn
 // blocks until the stream is over, selecting on conn.Context().Done() to

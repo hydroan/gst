@@ -2,9 +2,10 @@
 // gg module copy writes, the struct fields the project's own model files
 // declare and what their tags carry, the models read the way gg gen reads
 // them and what the column inspection finds in them, the explicit DSL Payload
-// and Result calls and the names type expressions end in, and what the checks
-// know about imports and packages, the framework's own and the project's. No
-// check lives here; every check has a file of its own.
+// and Result calls and the names type expressions end in, what the checks
+// know about imports and packages, the framework's own and the project's, and
+// the functions the services of the actions reach. No check lives here; every
+// check has a file of its own.
 
 package ggcheck
 
@@ -14,8 +15,10 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -461,4 +464,134 @@ func serviceContextParams(decl *ast.FuncDecl, gstNames goast.PackageNames) map[v
 		}
 	}
 	return params
+}
+
+// projectFunc is a function or method of the project, with the file
+// declaring it.
+type projectFunc struct {
+	file *errDiscFileCollector
+	decl *ast.FuncDecl
+}
+
+// violationAt is a violation with the position it is reported at, for the
+// report to be ordered by file and line.
+type violationAt struct {
+	pos     token.Position
+	message string
+}
+
+// serviceReachViolations reports what found finds in the functions of the
+// project the services of the actions selected reach, ordered by file and
+// line, for the checks of what a service may call. A call of an action
+// enters the service type the service file of the action declares (see
+// modelsource.ServiceTarget): every method of that type, the hooks in
+// whatever file declares them included, and the functions of that file;
+// from there it reaches every function of the project they call, in the
+// package or another, each call resolved the way the Go compiler reads it
+// (see errDiscFuncScope.calleeOf), so a method of another type sharing a
+// name is not taken for the one called. found is handed the scope of each
+// function an action reaches, with the model and the action, and keeps track
+// itself of what an earlier action had it report. An action without a
+// service of its own enters nothing, nor does one whose service file is yet
+// to be generated or was refused by the parser; a file the parser refuses in
+// the service package of an action selected is reported once, in its place,
+// nothing showing it free of what the check looks for. The actions of an
+// ignored model file are not asked about, and a project without a model
+// directory, or one whose models the scan stops at (see scanModels), reports
+// nothing.
+func serviceReachViolations(
+	ignore gghelper.ProjectIgnore,
+	selected func(m *modelsource.Model, act *dsl.Action) bool,
+	found func(scope *errDiscFuncScope, m *modelsource.Model, act *dsl.Action) []violationAt,
+) []string {
+	if _, err := os.Stat(ggconst.DirModel); os.IsNotExist(err) {
+		return nil
+	}
+	scanned, err := scanModels(ignore)
+	if err != nil {
+		return nil
+	}
+	analysis, err := collectProject(scanned.Module, ignore)
+	if err != nil {
+		return []string{fmt.Sprintf("walking project directory: %v", err)}
+	}
+	// Every function and method of the project by key, and every file by
+	// path, for the calls to be followed.
+	funcs := make(map[errDiscFuncKey]projectFunc)
+	files := make(map[string]*errDiscFileCollector, len(analysis.files))
+	for _, c := range analysis.files {
+		files[c.path] = c
+		for _, decl := range c.file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
+				funcs[errDiscFuncKey{pkgDir: c.pkgDir, recv: errDiscReceiverTypeName(receiverType(fn)), name: fn.Name.Name}] = projectFunc{file: c, decl: fn}
+			}
+		}
+	}
+
+	var violations []violationAt
+	served := make(map[string]bool)
+	for _, m := range scanned.Models {
+		if m.Design == nil || ignore.Ignores(m.ModelFilePath, false) {
+			continue
+		}
+		m.Design.Range(func(_ string, act *dsl.Action) {
+			if !act.Service || !selected(m, act) {
+				return
+			}
+			target := modelsource.ServiceTarget(m, act, ggconst.DirModel, ggconst.DirService)
+			served[filepath.ToSlash(target.Dir)] = true
+			// A service file yet to be generated, or one the parser refused,
+			// holds no function to enter.
+			c, ok := files[filepath.ToSlash(target.FilePath)]
+			if !ok {
+				return
+			}
+			var entries []errDiscFuncKey
+			for key, f := range funcs {
+				if f.file.pkgDir == c.pkgDir && ((key.recv == "" && f.file == c) || slices.Contains(c.serviceTypes, key.recv)) {
+					entries = append(entries, key)
+				}
+			}
+			visited := make(map[errDiscFuncKey]bool)
+			for len(entries) > 0 {
+				key := entries[0]
+				entries = entries[1:]
+				if visited[key] {
+					continue
+				}
+				visited[key] = true
+				f, ok := funcs[key]
+				if !ok {
+					continue
+				}
+				scope := f.file.newScope(f.decl)
+				violations = append(violations, found(scope, m, act)...)
+				ast.Inspect(f.decl.Body, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok {
+						if callee, ok := scope.calleeOf(call); ok && !visited[callee] {
+							entries = append(entries, callee)
+						}
+					}
+					return true
+				})
+			}
+		})
+	}
+	for file, parseErr := range analysis.parseErrors {
+		if served[path.Dir(file)] {
+			violations = append(violations, violationAt{pos: token.Position{Filename: file}, message: parseErr.Error()})
+		}
+	}
+
+	sort.Slice(violations, func(i, j int) bool {
+		if violations[i].pos.Filename != violations[j].pos.Filename {
+			return violations[i].pos.Filename < violations[j].pos.Filename
+		}
+		return violations[i].pos.Line < violations[j].pos.Line
+	})
+	messages := make([]string, 0, len(violations))
+	for _, v := range violations {
+		messages = append(messages, v.message)
+	}
+	return messages
 }

@@ -172,14 +172,14 @@ type errDiscAnalysis struct {
 	parseErrors map[string]error
 }
 
-// collectProject parses every Go file of the project but the tests, under
-// the ignore rules, into the analysis of the project of module path
-// modulePath: the files with the service struct types and the package-level
-// variable types they declare (see errDiscFileCollector), from which the
-// error discipline check summarizes the error exits and the gRPC service
-// context check follows the calls. The function bodies are read once every
-// file is collected, so that cross-file knowledge is complete regardless of
-// walk order.
+// collectProject parses every Go file of the project but the tests, under the
+// ignore rules, into the analysis of the project of module path modulePath: the
+// files with the service struct types and the package-level variable types they
+// declare (see errDiscFileCollector), from which the error discipline check
+// summarizes the error exits and the checks of what a service may call follow
+// the calls (see serviceReachViolations). The function bodies are read once
+// every file is collected, so that cross-file knowledge is complete regardless
+// of walk order.
 func collectProject(modulePath string, ignore gghelper.ProjectIgnore) (*errDiscAnalysis, error) {
 	analysis := &errDiscAnalysis{
 		modulePath:   modulePath,
@@ -502,8 +502,9 @@ type errDiscFuncScope struct {
 	recvType   string
 	resultObj  varObj // named error result, for naked returns
 	numResults int
-	// ctxParams holds the function's *gst.ServiceContext parameters, whose
-	// SSE method is a sanctioned error exit.
+	// ctxParams holds the function's *gst.ServiceContext parameters, the
+	// ones a call of a method only HTTP serves is told by (see
+	// httpOnlyCalls).
 	ctxParams map[varObj]bool
 	// assigns maps a declared variable to every expression assigned to it,
 	// closures included. Keying by the parser-resolved declaration object

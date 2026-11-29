@@ -150,14 +150,16 @@ func (c *Creator) Create(ctx *gst.ServiceContext, entry *model.Entry) (*model.En
 	sends := `package entry
 
 import (
+	"net/http"
+
 	"github.com/hydroan/gst"
-	"github.com/hydroan/gst/sse"
 )
 
 func (c *Creator) send(ctx *gst.ServiceContext) { _ = ctx.Param("id") }
 
 func (s *Streamer) send(ctx *gst.ServiceContext) error {
-	return sse.Serve(ctx, func(conn *sse.Conn) error { return nil })
+	ctx.SetCookie(&http.Cookie{Name: "sent"})
+	return nil
 }
 `
 	createSending := `package entry
@@ -333,9 +335,9 @@ func writeGRPCCheckProject(t *testing.T, projectDir string) {
 	writeCheckFile(t, filepath.Join(projectDir, "model", "entry.go"), grpcCheckModel)
 	writeCheckFile(t, filepath.Join(projectDir, "service", "entry", "create.go"), grpcCheckCreate)
 	writeCheckFile(t, filepath.Join(projectDir, "service", "entry", "helper.go"), grpcCheckHelper)
-	// The SSE action of the model is HTTP only, so its service may call
-	// sse.Serve, and so may a helper only the SSE service reaches: no gRPC
-	// call gets there.
+	// The SSE action of the model is HTTP only, so its service may call what
+	// only HTTP serves, and so may a helper only the SSE service reaches: no
+	// gRPC call gets there.
 	writeCheckFile(t, filepath.Join(projectDir, "service", "entry", "sse.go"), `package entry
 
 import (
@@ -355,12 +357,14 @@ func (s *Streamer) SSE(ctx *gst.ServiceContext, entry *model.Entry) error {
 	writeCheckFile(t, filepath.Join(projectDir, "service", "entry", "render.go"), `package entry
 
 import (
+	"net/http"
+
 	"github.com/hydroan/gst"
-	"github.com/hydroan/gst/sse"
 )
 
 func render(ctx *gst.ServiceContext) error {
-	return sse.Serve(ctx, func(conn *sse.Conn) error { return nil })
+	ctx.SetCookie(&http.Cookie{Name: "stream"})
+	return nil
 }
 `)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "plain.go"), `package model
@@ -460,7 +464,6 @@ func (s *ItemSealer) Create(ctx *gst.ServiceContext, item *pkg.Item) (*pkg.Item,
 import (
 	"github.com/hydroan/gst"
 	"github.com/hydroan/gst/service"
-	"github.com/hydroan/gst/sse"
 	"tmpapp/model/pkg"
 )
 
@@ -470,7 +473,6 @@ type RecordSealer struct {
 
 func (s *RecordSealer) Create(ctx *gst.ServiceContext, record *pkg.Record) (*pkg.Record, error) {
 	ctx.Data(200, "text/plain", nil)
-	_ = sse.Serve(ctx, func(conn *sse.Conn) error { return nil })
 	return record, nil
 }
 `
@@ -479,10 +481,7 @@ func (s *RecordSealer) Create(ctx *gst.ServiceContext, record *pkg.Record) (*pkg
 	violations := runCheck(ggcheck.GRPCServiceContext)
 
 	const message = "service/pkg/sealrecord.go:%d: calls %s, which only HTTP serves; the model Record is served over gRPC as well, so keep its services to what both transports provide"
-	want := []string{
-		fmt.Sprintf(message, sourceLine(t, sealRecord, "ctx.Data"), "ctx.Data"),
-		fmt.Sprintf(message, sourceLine(t, sealRecord, "sse.Serve"), "sse.Serve"),
-	}
+	want := []string{fmt.Sprintf(message, sourceLine(t, sealRecord, "ctx.Data"), "ctx.Data")}
 	if !slices.Equal(violations, want) {
 		t.Fatalf("violations = %#v, want %#v", violations, want)
 	}

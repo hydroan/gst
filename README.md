@@ -1257,7 +1257,8 @@ system root、网关头、gRPC、请求之外、工具链。
 `gg check` 会检查依赖边界、model/service 文件边界、命名规范、`json` tag、
 REQ/RSP 命名、业务项目根目录结构、框架字段的列名，以及声明了 `GRPC()` 的 model 的 protobuf
 定义（pb tag、撞名、与 `pb/` 下已提交契约的兼容）和它们的 service 有没有调用
-只有 HTTP 才有的 ServiceContext 方法或 `sse.Serve`。它还会核对 `gg gen` 每次都重写的文件
+只有 HTTP 才有的 ServiceContext 方法，还有 SSE 动作以外的 service 有没有调用 `sse.Serve`：
+事件流只在 SSE 动作的 service 里打开，别处调用它运行时会返回错误。它还会核对 `gg gen` 每次都重写的文件
 （`main.go`、各 `.gen.go` 登记文件与列引用文件、`pb/` 下的文件）是不是当前模型该有的内容，
 不是就点名文件并提示运行 `gg gen`：把 `gg check` 放进 CI，就能拦住「改了模型没重新生成」。
 `gg gen` 生成前也会执行这些检查（protobuf 定义和生成文件这两条由生成本身完成，不重复跑；

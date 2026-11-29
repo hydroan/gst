@@ -143,7 +143,9 @@ func (sc *ServiceContext) IsHTTPS() bool     { return requestctx.FromContext(sc)
 // reaches one at run time records it for HTTPOnlyMethodCalled, which the
 // transport answers as a failure once the hook or the service method
 // returns. An entry built on HTTPResponse, the stream sse.Serve opens for
-// one, is held to the same.
+// one, records its call the same way at run time; gg check keeps sse.Serve
+// to the services of SSE actions, whatever the transports of the model (its
+// check named Event streams).
 var HTTPOnlyMethods = []string{"Cookie", "Data", "FormFile", "PostForm", "SetCookie"}
 
 // Data writes data as the response body with the given status and content
