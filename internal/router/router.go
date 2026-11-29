@@ -48,8 +48,6 @@ var (
 
 	server *http.Server
 
-	started atomic.Uint32
-
 	registerMu sync.Mutex
 	routeMu    sync.RWMutex
 	routes     = make(map[string][]string)
@@ -62,6 +60,9 @@ var (
 
 	routesReadyMu    sync.Mutex
 	routesReadyHooks []func(ctx context.Context, routes map[string][]string) error
+	// routesReadyRan is set as RunRoutesReadyHooks takes the hooks: one
+	// registering afterwards would never run.
+	routesReadyRan bool
 
 	ginParamPattern = regexp.MustCompile(`:([a-zA-Z0-9_]+)`)
 )
@@ -195,30 +196,14 @@ func Init() error {
 	auth = root.Group("")
 	auth.Use(middleware.AuthMarker())
 	public = root.Group("")
-	// A middleware registered once a route is would miss every route before
-	// it: gin fixes the chain of a route as the route registers. The handlers
-	// report it at once, before the server runs as well as after, the way
-	// grpcserver.Use reports an interceptor registered once the server runs.
-	// The routes mounted above count for nothing, since no registered
-	// middleware runs on them; whatever the groups below carry is a route a
-	// late middleware would miss, however it was registered.
-	frameworkRoutes := len(root.Routes())
-	refuseLate := func(register string) {
-		if started.Load() != 0 {
-			panic("router: middleware." + register + " after the server started; register middleware at package initialization")
-		}
-		if len(root.Routes()) > frameworkRoutes {
-			panic("router: middleware." + register + " after a route was registered; register middleware at package initialization")
-		}
-	}
-	middleware.SetApplyHandlers(
+	// The middleware the project registered goes on the groups before any
+	// route does: gin fixes the chain of a route as the route registers.
+	middleware.Attach(
 		func(mid gin.HandlerFunc) {
-			refuseLate("Register")
 			auth.Use(mid)
 			public.Use(mid)
 		},
 		func(mid gin.HandlerFunc) {
-			refuseLate("RegisterAuth")
 			auth.Use(mid)
 			authGuarded.Store(true)
 		},
@@ -490,8 +475,9 @@ func httpMethodRank(method string) (int, bool) {
 }
 
 // OnRoutesReady registers fn to run by RunRoutesReadyHooks; a nil fn is
-// ignored. The public router.OnRoutesReady forwards to it and documents the
-// contract a hook runs under.
+// ignored. A package init function calls it: once the hooks have run it
+// panics, nothing being left to run fn. The public router.OnRoutesReady
+// forwards to it and documents the contract a hook runs under.
 func OnRoutesReady(fn func(ctx context.Context, routes map[string][]string) error) {
 	if fn == nil {
 		return
@@ -499,6 +485,9 @@ func OnRoutesReady(fn func(ctx context.Context, routes map[string][]string) erro
 
 	routesReadyMu.Lock()
 	defer routesReadyMu.Unlock()
+	if routesReadyRan {
+		panic("router: OnRoutesReady after the hooks ran; register hooks in package init functions")
+	}
 	routesReadyHooks = append(routesReadyHooks, fn)
 }
 
@@ -512,6 +501,7 @@ func OnRoutesReady(fn func(ctx context.Context, routes map[string][]string) erro
 func RunRoutesReadyHooks(ctx context.Context) error {
 	routesReadyMu.Lock()
 	hooks := append([]func(context.Context, map[string][]string) error(nil), routesReadyHooks...)
+	routesReadyRan = true
 	routesReadyMu.Unlock()
 
 	for _, hook := range hooks {
@@ -545,8 +535,6 @@ func Run() error {
 	server = newServer(addr, root)
 	warnUnguardedRoutes(log)
 
-	// From here on a middleware registration panics (see Init).
-	started.Store(1)
 	log.Infow("backend server started", "addr", addr, "mode", config.App.Mode, "domain", config.App.Domain)
 
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

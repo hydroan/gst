@@ -21,6 +21,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The translation registers from an init function, the way a package's own do:
+// the registration is closed once a language is set.
+func init() {
+	i18n.Register(i18n.Chinese, map[string]string{"the sample is sealed": "样本已封存"})
+}
+
 // TestJSONEncodesWithStandardLibrary pins the success envelope — msg, data
 // and trace_id, its three fields — and its encoding through encoding/json
 // whatever JSON codec gin was built with. The codecs the jsoniter and go_json
@@ -137,7 +143,6 @@ func TestErrorAnswersServiceErrorsAndHidesTheRest(t *testing.T) {
 // sentence as it is written.
 func TestErrorAnswersInTheLanguageOfTheProcess(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	i18n.Register(i18n.Chinese, map[string]string{"the sample is sealed": "样本已封存"})
 	require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 	t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
 	sealed := gst.NewError(http.StatusConflict, "the sample is sealed")

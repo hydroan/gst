@@ -42,6 +42,9 @@ func Language() string {
 // A tag that is not well-formed is refused, and so is one naming a language
 // the framework does not speak: a process answering its users in a language
 // other than the one configured for them is told so as it boots.
+//
+// It closes the registration of translations (see Register): the process
+// answers from the translations registered by now.
 func SetLanguage(tag string) error {
 	asked, err := language.Parse(tag)
 	if err != nil {
@@ -56,6 +59,7 @@ func SetLanguage(tag string) error {
 	spoken := languages[index]
 	mu.Lock()
 	defer mu.Unlock()
+	closed = true
 	inUse.Store(&dictionary{language: spoken, translations: registered[spoken]})
 	return nil
 }

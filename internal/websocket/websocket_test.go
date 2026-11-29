@@ -21,6 +21,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// The translation registers from an init function, the way a package's own do:
+// the registration is closed once a language is set.
+func init() {
+	i18n.Register(i18n.Chinese, map[string]string{"the sample is far too long": strings.Repeat("样", 100)})
+}
+
 // TestConnsExchangeMessagesUntilEachSideFinishes proves the two ends of a
 // connection carry messages both ways and tell each other when they are
 // through: the client's CloseSend ends the server's Recv with io.EOF, the
@@ -334,7 +340,6 @@ func TestCloseAnswersWithTheStatusOfTheEnding(t *testing.T) {
 // translation is cut to what a close frame holds without splitting a
 // character the way the sentence itself is.
 func TestCloseAnswersInTheLanguageOfTheProcess(t *testing.T) {
-	i18n.Register(i18n.Chinese, map[string]string{"the sample is far too long": strings.Repeat("样", 100)})
 	require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 	t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
 

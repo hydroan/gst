@@ -98,6 +98,9 @@ func Public() *gin.RouterGroup {
 // context ends once the hooks have run, so nothing started on it outlives
 // them. The hook also receives a route snapshot; mutating it does not
 // change the router registry.
+//
+// Call it from an init function: once the hooks have run, a registration
+// panics rather than be dropped.
 func OnRoutesReady(fn func(ctx context.Context, routes map[string][]string) error) {
 	router.OnRoutesReady(fn)
 }

@@ -25,86 +25,87 @@ var (
 	cb              *gobreaker.CircuitBreaker
 	RouteParamNames *RouteParamsManager
 
-	middlewareMu       sync.Mutex
-	commonMiddlewares  []gin.HandlerFunc
-	authMiddlewares    []gin.HandlerFunc
-	applyCommonHandler func(gin.HandlerFunc)
-	applyAuthHandler   func(gin.HandlerFunc)
+	// middlewareMu guards the three below: the middleware Register and
+	// RegisterAuth keep for Attach, and whether Attach has run.
+	middlewareMu      sync.Mutex
+	commonMiddlewares []gin.HandlerFunc
+	authMiddlewares   []gin.HandlerFunc
+	attached          bool
 )
 
 // Register wraps each middleware for tracing, under the name of the function
-// that built it, and keeps it for every API route: SetApplyHandlers mounts the
-// ones kept before it, and the handlers it installs mount each later one as it
-// arrives, panicking once a route is registered or the server runs (see
-// router), so a middleware registered late is reported rather than left off
-// the routes, and nothing is kept of it. The public middleware.Register
-// forwards to it and documents the contract.
+// that built it, and keeps it for every API route, for Attach to mount as
+// the router is built. A package init function calls it: once the router is
+// built it panics, since gin fixes the chain of a route as the route
+// registers and a middleware arriving later would be left off the routes.
+// The public middleware.Register forwards to it and documents the contract.
 func Register(middlewares ...gin.HandlerFunc) {
 	middlewareMu.Lock()
 	defer middlewareMu.Unlock()
+	if attached {
+		panic("middleware: Register after the router was built; register middleware in package init functions")
+	}
 
 	for _, middleware := range middlewares {
 		if middleware == nil {
 			continue
 		}
+
 		// Automatically extract function name for tracing
 		name := getFunctionName(middleware)
+
 		// Automatically wrap middleware with tracing for performance monitoring
 		wrapped := middlewareWrapper(name, middleware)
+
 		zap.S().Infow("register common middleware", "name", name)
-		if applyCommonHandler != nil {
-			applyCommonHandler(wrapped)
-		}
+
 		commonMiddlewares = append(commonMiddlewares, wrapped)
 	}
 }
 
 // RegisterAuth wraps each middleware for tracing, under the name of the
 // function that built it, and keeps it for the routes of the authenticated
-// group: SetApplyHandlers mounts the ones kept before it, and the handlers it
-// installs mount each later one as it arrives, panicking when it comes late
-// like Register's. The public middleware.RegisterAuth forwards to it and
+// group, for Attach to mount as the router is built; it panics when it comes
+// late like Register. The public middleware.RegisterAuth forwards to it and
 // documents the contract.
 func RegisterAuth(middlewares ...gin.HandlerFunc) {
 	middlewareMu.Lock()
 	defer middlewareMu.Unlock()
+	if attached {
+		panic("middleware: RegisterAuth after the router was built; register middleware in package init functions")
+	}
 
 	for _, middleware := range middlewares {
 		if middleware == nil {
 			continue
 		}
+
 		// Automatically extract function name for tracing
 		name := getFunctionName(middleware)
+
 		// Automatically wrap middleware with tracing for performance monitoring
 		wrapped := middlewareWrapper(name, middleware)
+
 		zap.S().Infow("register auth middleware", "name", name)
-		if applyAuthHandler != nil {
-			applyAuthHandler(wrapped)
-		}
+
 		authMiddlewares = append(authMiddlewares, wrapped)
 	}
 }
 
-// SetApplyHandlers installs the handlers used to attach registered middlewares
-// to router groups. Existing registered middlewares are applied immediately in
-// registration order.
-func SetApplyHandlers(commonHandler, authHandler func(gin.HandlerFunc)) {
+// Attach hands the registered middlewares to the router being built, in
+// registration order: common attaches one to every API route, auth one to the
+// routes of the authenticated group. It closes the registration: the groups
+// take their routes next.
+func Attach(common, auth func(gin.HandlerFunc)) {
 	middlewareMu.Lock()
 	defer middlewareMu.Unlock()
-
-	applyCommonHandler = commonHandler
-	applyAuthHandler = authHandler
-
-	if applyCommonHandler != nil {
-		for _, middleware := range commonMiddlewares {
-			applyCommonHandler(middleware)
-		}
+	for _, middleware := range commonMiddlewares {
+		common(middleware)
 	}
-	if applyAuthHandler != nil {
-		for _, middleware := range authMiddlewares {
-			applyAuthHandler(middleware)
-		}
+	for _, middleware := range authMiddlewares {
+		auth(middleware)
 	}
+	attached = true
 }
 
 // Init builds the circuit breaker from server.circuit_breaker, refusing a

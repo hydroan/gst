@@ -9,18 +9,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// withRoutesReadyHooks gives the test a hook registry of its own and restores
-// the process's afterwards.
+// withRoutesReadyHooks gives the test a hook registry of its own, one whose
+// hooks have not run, and restores the process's afterwards.
 func withRoutesReadyHooks(t *testing.T) {
 	t.Helper()
 
 	routesReadyMu.Lock()
-	saved := routesReadyHooks
-	routesReadyHooks = nil
+	saved, ran := routesReadyHooks, routesReadyRan
+	routesReadyHooks, routesReadyRan = nil, false
 	routesReadyMu.Unlock()
 	t.Cleanup(func() {
 		routesReadyMu.Lock()
-		routesReadyHooks = saved
+		routesReadyHooks, routesReadyRan = saved, ran
 		routesReadyMu.Unlock()
 	})
 }
@@ -48,4 +48,17 @@ func TestRoutesReadyHooksRunOnTheContextAndStopWithIt(t *testing.T) {
 	err := RunRoutesReadyHooks(ctx)
 	require.ErrorContains(t, err, "sample stop")
 	require.Equal(t, []string{"sample"}, ran, "no hook starts once the context has ended")
+}
+
+// TestOnRoutesReadyOnceTheHooksRanPanics pins that a hook registered once the
+// hooks have run is a programming error reported at once rather than dropped
+// quietly: nothing is left to run it.
+func TestOnRoutesReadyOnceTheHooksRanPanics(t *testing.T) {
+	withRoutesReadyHooks(t)
+
+	require.NoError(t, RunRoutesReadyHooks(context.Background()))
+
+	require.PanicsWithValue(t, "router: OnRoutesReady after the hooks ran; register hooks in package init functions", func() {
+		OnRoutesReady(func(context.Context, map[string][]string) error { return nil })
+	})
 }

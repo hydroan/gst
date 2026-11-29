@@ -49,9 +49,12 @@ type dictionary struct {
 }
 
 var (
-	// mu orders the writes of registered and inUse: a Register against
-	// another and against a SetLanguage.
+	// mu orders the writes of registered, closed and inUse: a Register
+	// against another and against a SetLanguage.
 	mu sync.Mutex
+	// closed is set by SetLanguage: the dictionary in use is the one
+	// registered by then, so a translation registering later is refused.
+	closed bool
 	// registered holds the translations registered so far, by language and
 	// then by sentence. The map of a language is replaced by a Register and
 	// never written once it is there, so the one inUse hands to Translate is
@@ -66,7 +69,8 @@ var (
 // with, each with its wording in language, one of the languages the
 // framework speaks beside English. A package calls it from an init function
 // with the sentences it declares, so that every translation is there before
-// the process answers anything.
+// the process answers anything: once SetLanguage has chosen the language, as
+// the process starts, it panics.
 //
 // It panics on what only a mistake of the calling package brings about: a
 // language sentences are not translated into, English, the one they are
@@ -79,6 +83,9 @@ func Register(language string, translations map[string]string) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
+	if closed {
+		panic("i18n: Register after SetLanguage; register translations in package init functions")
+	}
 	merged := maps.Clone(registered[language])
 	if merged == nil {
 		merged = make(map[string]string, len(translations))
@@ -93,9 +100,6 @@ func Register(language string, translations map[string]string) {
 		merged[sentence] = translation
 	}
 	registered[language] = merged
-	if current := inUse.Load(); current != nil && current.language == language {
-		inUse.Store(&dictionary{language: language, translations: merged})
-	}
 }
 
 // Translate returns sentence in the language the process answers in (see

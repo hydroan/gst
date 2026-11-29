@@ -1145,7 +1145,8 @@ func init() {
 }
 ```
 
-应用入口会空导入 `module`，因此 `init()` 会在启动阶段执行。`Register()` 只注册模型和路由，
+应用入口会空导入 `module`，因此 `init()` 会在启动阶段执行。各类登记（模块、model、service、中间件、译文）都只写在 `init()` 里，
+框架启动之后再登记会 panic。`Register()` 只注册模型和路由，
 会话检查由项目自己挂：`middleware/middleware.go` 里 `middleware.RegisterAuth(middleware.IAMSession())`，
 声明了 `GRPC()` 的项目再在 `interceptor/interceptor.go` 里 `interceptor.RegisterAuth(interceptor.IAMSession())`；
 用 authz 模块时 `middleware.Authz()`、`interceptor.Authz()` 挂在它们之后（认证链按注册顺序跑）；策略对象按路由清单的写法写，

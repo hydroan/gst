@@ -15,6 +15,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// The translation registers from an init function, the way a package's own do:
+// the registration is closed once a language is set.
+func init() {
+	i18n.Register(i18n.Chinese, map[string]string{"the sample is sealed": "样本已封存"})
+}
+
 // TestStatusErrorMapsTheStatusToTheCode pins the code a failure answers
 // with over gRPC, from the HTTP status the service or the flow chose: the
 // standard mapping of the HTTP statuses that have a gRPC code, the 499 of a
@@ -121,7 +127,6 @@ func TestStatusErrorAnswersServiceErrorsAndHidesTheRest(t *testing.T) {
 // where no translation of it is registered. The fields a request was refused
 // on are described as the error carries them.
 func TestStatusErrorAnswersInTheLanguageOfTheProcess(t *testing.T) {
-	i18n.Register(i18n.Chinese, map[string]string{"the sample is sealed": "样本已封存"})
 	require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 	t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
 
