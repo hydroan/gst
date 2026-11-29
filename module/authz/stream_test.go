@@ -24,6 +24,13 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+// The service registers in init and the route after the bootstrap, the split
+// generated code has; TestMain hands registerProbeStream to the server as its
+// Routes.
+func init() {
+	service.RegisterInstance[*model.Empty, *model.Empty, *probeTail](apiaction.Stream, "probe-things/:thing/tail", &probeTailer{})
+}
+
 // TestAuthorizationGrantsAStreamAlikeOnBothListeners pins that a Stream
 // action is one thing to grant, however it is reached: the WebSocket
 // connection it is over HTTP and the streaming rpc it is over gRPC are both
@@ -92,13 +99,6 @@ type probeTailer struct {
 
 func (s *probeTailer) Stream(ctx *gst.ServiceContext, _ *model.Empty, stream *gst.ServerStream[*probeTail]) error {
 	return stream.Send(&probeTail{Thing: ctx.Param("thing")})
-}
-
-// The service registers in init and the route after the bootstrap, the split
-// generated code has; TestMain hands registerProbeStream to the server as its
-// Routes.
-func init() {
-	service.RegisterInstance[*model.Empty, *model.Empty, *probeTail](apiaction.Stream, "probe-things/:thing/tail", &probeTailer{})
 }
 
 // registerProbeStream serves the probe's Stream action over HTTP at

@@ -8,6 +8,11 @@ import (
 	"github.com/hydroan/gst/internal/apidoc"
 )
 
+func init() {
+	registerFixtureDoc("summarySentenceModel",
+		"summarySentenceModel is the human readable summary\nsentence. The second sentence must not leak into the summary.", nil)
+}
+
 func TestOperationIDDerivesFromPath(t *testing.T) {
 	tests := []struct {
 		path string
@@ -35,11 +40,6 @@ func TestTagsSkipPathParameters(t *testing.T) {
 
 type summarySentenceModel struct {
 	Name string `json:"name"`
-}
-
-func init() {
-	registerFixtureDoc("summarySentenceModel",
-		"summarySentenceModel is the human readable summary\nsentence. The second sentence must not leak into the summary.", nil)
 }
 
 func TestSummaryCombinesPhaseAndStructCommentFirstSentence(t *testing.T) {

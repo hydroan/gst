@@ -10,6 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// nestedDefaults is registered the way a project registers a section: from an
+// init function, before any Init.
+func init() {
+	config.Register[nestedDefaults]()
+}
+
 // TestEnvironmentCarriesATimeAndAMap pins the two kinds of value an
 // environment variable could not carry: the framework's own build time, and
 // the tag map of the metrics client. Both are ordinary configuration keys, so
@@ -61,12 +67,6 @@ type nestedTLS struct {
 type nestedRetry struct {
 	Attempts int           `json:"attempts" mapstructure:"attempts" default:"3"`
 	Interval time.Duration `json:"interval" mapstructure:"interval" default:"2s"`
-}
-
-// nestedDefaults is registered the way a project registers a section: from an
-// init function, before any Init.
-func init() {
-	config.Register[nestedDefaults]()
 }
 
 // TestSectionDefaultsReachBehindNilPointers pins that a default tag means the

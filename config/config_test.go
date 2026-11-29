@@ -11,6 +11,13 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+// The sections the tests of this package read are registered the way a
+// project registers its own: from an init function, before any Init.
+func init() {
+	config.Register[Sample]()
+	config.Register[Relay]()
+}
+
 var configData = `
 [sample]
 app_id = "wx123456789"
@@ -204,7 +211,7 @@ mode = "prod"
 
 // TestInitSelectsNoDatabaseWithoutConfigFile pins what a missing config file
 // leaves the database at: no dialect selected, for the start to refuse a
-// program whose models keep tables (see dbruntime.WaitTables) rather than run
+// program whose models keep tables (see dbruntime.EnsureTables) rather than run
 // them on a database nobody named, and a SQLite one, once selected, the file
 // and not a database held in memory.
 func TestInitSelectsNoDatabaseWithoutConfigFile(t *testing.T) {
@@ -292,13 +299,6 @@ type Relay struct {
 	Password string        `json:"password" mapstructure:"password" default:"relay"`
 	Timeout  time.Duration `json:"timeout" mapstructure:"timeout" default:"5s"`
 	Enabled  bool          `json:"enabled" mapstructure:"enabled"`
-}
-
-// The sections the tests of this package read are registered the way a
-// project registers its own: from an init function, before any Init.
-func init() {
-	config.Register[Sample]()
-	config.Register[Relay]()
 }
 
 func requireWriteConfigFile(t *testing.T, filename, content string) {
