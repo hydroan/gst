@@ -1648,10 +1648,24 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | 端点 | 暴露什么 |
 | --- | --- |
 | `/-/healthz`、`/-/readyz` | 进程是否存活、是否正在停机，此外没有别的 |
-| `/metrics` | 已被访问过的路由（gin 路由模式）及其请求数与延迟分布、缓存计数器上的数据库表名、进程内存与 CPU、构建信息；框架自己的指标名以 `gst_backend_` 开头、进程指标以 `gst_process_` 开头，gRPC 的是 grpc-go 生态默认的 `grpc_server_` |
+| `/metrics` | 已被访问过的路由（gin 路由模式）和 gRPC 方法及其请求数与延迟分布、权限判定的结果分布、数据库连接池、进程内存与 CPU、构建信息；清单见下面「指标」一节 |
 | `/openapi.json` | 本服务注册的全部路由，以及每个路由的请求模型、成功响应与会答的失败状态 |
 | `/docs` | 同一份文档的 Swagger UI 渲染；页面资源编译进二进制，不从任何 CDN 加载脚本，离线可用 |
 | gRPC 的 `grpc.health.v1.Health` 与反射服务 | 进程和每个服务是否在服务，以及注册了哪些服务和消息；不经过项目挂的任何拦截器，`Register` 的通用拦截器和 `RegisterAuth` 的认证拦截器都不经过 |
+
+### 指标
+
+`/metrics` 按 Prometheus 的格式给出下面这些指标。请求一类的名字和标签照 OpenTelemetry 语义约定，写成 Prometheus 的写法（点换成下划线，名字后带单位）；框架特有的以 `gst_` 开头。项目自己的指标直接用 Prometheus 官方客户端登记到默认注册表，会出现在同一个端点上。
+
+| 指标 | 说明 | 标签 |
+| --- | --- | --- |
+| `http_server_request_duration_seconds` | 每个 HTTP 请求的耗时（直方图，次数即请求数）；事件流与 WebSocket 连接记整段时长 | `http_request_method`（约定之外的方法记 `_OTHER`）、`url_scheme`、`http_route`（路由模式，没匹配到路由时为空）、`http_response_status_code`、`error_type`（状态码 500 及以上时填状态码，其余为空）、`network_protocol_version` |
+| `rpc_server_call_duration_seconds` | 每次 gRPC 调用的耗时（直方图，次数即调用数）；流式调用记整段时长 | `rpc_system_name`（固定 `grpc`）、`rpc_method`（`包.服务/方法`）、`rpc_status_code`（`OK`、`NOT_FOUND` 这种写法）、`error_type`（`UNKNOWN`、`DEADLINE_EXCEEDED`、`UNIMPLEMENTED`、`INTERNAL`、`UNAVAILABLE`、`DATA_LOSS` 这六种状态时填状态名，其余为空） |
+| `gst_authz_decisions_total` | 权限判定次数 | `effect`、`allowed_by`、`denied_by` |
+| `gst_authz_policy_diverged` | 本进程内存里的权限策略是否已与存储不一致，1 为不一致 | 无 |
+| `gst_audit_write_failures_total` | 没能交给出口的审计事件数 | 无 |
+| `go_sql_*` | 数据库连接池，Prometheus 官方客户端的标准采集器 | `db_name` |
+| `go_*`、`process_*`、`go_build_info` | Go 运行时、进程、构建信息，同上 | 各自的 |
 
 ### 为什么 `gg gen` 之后 `go test` 是红的？
 
