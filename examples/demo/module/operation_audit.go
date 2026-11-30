@@ -23,14 +23,15 @@ import (
 //
 // The event names the action, which the row keeps, and tells the rest of the
 // row as well: the route, the record, how the operation ended, the record as
-// stored before it and as it left it, what the service told of it beside,
-// the user, the address the request came from and its trace. The framework's
-// own operations on a model tell the record and its documents themselves; of
-// an action with types of its own the event holds what its service told (see
-// the services of ticket and of preference). The event tells more than the
-// row keeps: the table, when the operation began and how long it ran, the
-// user's id and tenant, whether the request acted across tenants, and the
-// method, the URI and the user agent of the request.
+// stored before it and as it left it, or that the two were left out for their
+// size, what the service told of it beside, the user, the address the request
+// came from and its trace. The framework's own operations on a model tell the
+// record and its documents themselves; of an action with types of its own the
+// event holds what its service told (see the services of ticket and of
+// preference). The event tells more than the row keeps: the table, when the
+// operation began and how long it ran, the user's id and tenant, whether the
+// request acted across tenants, and the method, the URI and the user agent of
+// the request.
 func auditOperation(ctx context.Context, event audit.Event) error {
 	return database.Database[*model.Audit](ctx).Create(&model.Audit{
 		Action:      string(event.Operation),
@@ -40,6 +41,7 @@ func auditOperation(ctx context.Context, event audit.Event) error {
 		Message:     event.Message,
 		Before:      string(event.Before),
 		After:       string(event.After),
+		Truncated:   event.Truncated,
 		Annotations: datatypes.NewJSON(event.Annotations),
 		Actor:       event.Username,
 		ClientIP:    event.ClientIP,

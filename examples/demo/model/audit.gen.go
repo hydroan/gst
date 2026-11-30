@@ -24,6 +24,7 @@ var AuditCols = struct {
 	Route       gst.Column[string]
 	Status      gst.NumericColumn[int]
 	TraceID     gst.Column[string]
+	Truncated   gst.Column[bool]
 	UpdatedAt   gst.TimeColumn
 	UpdatedBy   gst.Column[string]
 }{
@@ -42,6 +43,7 @@ var AuditCols = struct {
 	Route:       gst.NewColumn[*Audit, string]("route"),
 	Status:      gst.NewNumericColumn[*Audit, int]("status"),
 	TraceID:     gst.NewColumn[*Audit, string]("trace_id"),
+	Truncated:   gst.NewColumn[*Audit, bool]("truncated"),
 	UpdatedAt:   gst.NewTimeColumn[*Audit]("updated_at"),
 	UpdatedBy:   gst.NewColumn[*Audit, string]("updated_by"),
 }

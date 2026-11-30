@@ -18,8 +18,8 @@ import (
 // request carry. A row of an operation says what the framework's event
 // tells of it: the route of the action, the status and the message a failed
 // operation answered with, the record as it was stored before the operation
-// and as the operation left it, and what the service serving the operation
-// told of it beside.
+// and as the operation left it, unless the two were left out for their size,
+// and what the service serving the operation told of it beside.
 type Audit struct {
 	Action      string                            `json:"action"`              // the action of an operation, create or export, or the moment of a login, login_succeeded
 	Route       string                            `json:"route,omitempty"`     // the route of the action, its parameters unfilled: /api/meetings/:id
@@ -28,8 +28,9 @@ type Audit struct {
 	Message     string                            `json:"message,omitempty"`   // the message a failed operation answered with
 	Before      string                            `json:"before,omitempty" gorm:"type:text"`
 	After       string                            `json:"after,omitempty" gorm:"type:text"`
-	Annotations datatypes.JSON[map[string]string] `json:"annotations"` // what the service told of the operation beside the rest, by key
-	Actor       string                            `json:"actor"`       // the user's name: the one logging in for a login, empty for an operation of an anonymous request
+	Truncated   bool                              `json:"truncated,omitempty"` // Before and After were left out for their size, past what an event holds
+	Annotations datatypes.JSON[map[string]string] `json:"annotations"`         // what the service told of the operation beside the rest, by key
+	Actor       string                            `json:"actor"`               // the user's name: the one logging in for a login, empty for an operation of an anonymous request
 	ClientIP    string                            `json:"client_ip"`
 	TraceID     string                            `json:"trace_id"`
 
