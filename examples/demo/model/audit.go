@@ -13,12 +13,21 @@ import (
 // action, and no route is generated for it. The job in cronjob purges the
 // old rows.
 //
-// A row says what was done, to which record, by whom, from where, and in
-// which trace, the id the logs and the spans of the same request carry.
+// A row says what was done, to which record, how it ended, by whom, from
+// where, and in which trace, the id the logs and the spans of the same
+// request carry. A row the operation log sink writes says more of the
+// operation, what the framework's event tells: the route of the action, the
+// status and the message a failed operation answered with, and the record as
+// it was stored before the operation and as the operation left it.
 type Audit struct {
 	Action   string `json:"action"`
-	RecordID string `json:"record_id,omitempty"` // the record the action was about, empty for a login, a read and an operation on a batch
-	Actor    string `json:"actor"`               // the user's name: the one logging in for a login, empty for an operation of an anonymous request
+	Route    string `json:"route,omitempty"`     // the route of the action, its parameters unfilled: /api/meetings/:id
+	RecordID string `json:"record_id,omitempty"` // the record the action was about, empty for a login, a list and an operation on a batch
+	Status   int    `json:"status,omitempty"`    // the HTTP status an operation answered with, 200 for a success
+	Message  string `json:"message,omitempty"`   // the message a failed operation answered with
+	Before   string `json:"before,omitempty" gorm:"type:text"`
+	After    string `json:"after,omitempty" gorm:"type:text"`
+	Actor    string `json:"actor"` // the user's name: the one logging in for a login, empty for an operation of an anonymous request
 	ClientIP string `json:"client_ip"`
 	TraceID  string `json:"trace_id"`
 

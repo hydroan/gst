@@ -11,24 +11,34 @@ import (
 var AuditCols = struct {
 	Action    gst.Column[string]
 	Actor     gst.Column[string]
+	After     gst.Column[string]
+	Before    gst.Column[string]
 	ClientIP  gst.Column[string]
 	CreatedAt gst.TimeColumn
 	CreatedBy gst.Column[string]
 	DeletedAt gst.TimeColumn
 	ID        gst.Column[string]
+	Message   gst.Column[string]
 	RecordID  gst.Column[string]
+	Route     gst.Column[string]
+	Status    gst.NumericColumn[int]
 	TraceID   gst.Column[string]
 	UpdatedAt gst.TimeColumn
 	UpdatedBy gst.Column[string]
 }{
 	Action:    gst.NewColumn[*Audit, string]("action"),
 	Actor:     gst.NewColumn[*Audit, string]("actor"),
+	After:     gst.NewColumn[*Audit, string]("after"),
+	Before:    gst.NewColumn[*Audit, string]("before"),
 	ClientIP:  gst.NewColumn[*Audit, string]("client_ip"),
 	CreatedAt: gst.NewTimeColumn[*Audit]("created_at"),
 	CreatedBy: gst.NewColumn[*Audit, string]("created_by"),
 	DeletedAt: gst.NewTimeColumn[*Audit]("deleted_at"),
 	ID:        gst.NewColumn[*Audit, string]("id"),
+	Message:   gst.NewColumn[*Audit, string]("message"),
 	RecordID:  gst.NewColumn[*Audit, string]("record_id"),
+	Route:     gst.NewColumn[*Audit, string]("route"),
+	Status:    gst.NewNumericColumn[*Audit, int]("status"),
 	TraceID:   gst.NewColumn[*Audit, string]("trace_id"),
 	UpdatedAt: gst.NewTimeColumn[*Audit]("updated_at"),
 	UpdatedBy: gst.NewColumn[*Audit, string]("updated_by"),
