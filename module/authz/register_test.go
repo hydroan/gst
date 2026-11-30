@@ -1041,7 +1041,7 @@ func authzCreateTenantRole(t *testing.T, tenantID, name string, menuIDs ...strin
 
 	// The tenant comes from the context, which is what a request would supply;
 	// setting the column here would be overwritten by the stamp anyway.
-	ctx := tenant.In(context.Background(), tenantID)
+	ctx := tenant.NewContext(context.Background(), tenantID)
 	role := &authz.Role{
 		ID:      uuid.NewV7().String(),
 		Name:    name,
@@ -1054,7 +1054,7 @@ func authzCreateTenantRole(t *testing.T, tenantID, name string, menuIDs ...strin
 func authzBindTenantRole(t *testing.T, tenantID, subjectID, roleID string) {
 	t.Helper()
 
-	ctx := tenant.In(context.Background(), tenantID)
+	ctx := tenant.NewContext(context.Background(), tenantID)
 	roleBinding := &authz.RoleBinding{
 		SubjectID: subjectID,
 		RoleID:    roleID,

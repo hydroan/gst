@@ -559,8 +559,8 @@ func TestSelectJoinKeepsTheJoinedModelsTenant(t *testing.T) {
 	// item.
 	mine := &TestTenantSoftDeleteItem{Name: "mine"}
 	theirs := &TestTenantSoftDeleteItem{Name: "theirs"}
-	require.NoError(t, database.Database[*TestTenantSoftDeleteItem](tenant.In(ctx, "tenant-a")).Create(mine))
-	require.NoError(t, database.Database[*TestTenantSoftDeleteItem](tenant.In(ctx, "tenant-b")).Create(theirs))
+	require.NoError(t, database.Database[*TestTenantSoftDeleteItem](tenant.NewContext(ctx, "tenant-a")).Create(mine))
+	require.NoError(t, database.Database[*TestTenantSoftDeleteItem](tenant.NewContext(ctx, "tenant-b")).Create(theirs))
 	require.NoError(t, database.Database[*TestRecordTag](ctx).Create(
 		&TestRecordTag{ID: "tg1", RecordID: mine.ID, Label: "a"},
 		&TestRecordTag{ID: "tg2", RecordID: theirs.ID, Label: "b"},
@@ -583,7 +583,7 @@ func TestSelectJoinKeepsTheJoinedModelsTenant(t *testing.T) {
 		return rows, statements
 	}
 
-	rows, statements := read(tenant.In(ctx, "tenant-a"))
+	rows, statements := read(tenant.NewContext(ctx, "tenant-a"))
 	require.Equal(t, []taggedItem{{ID: "tg1", Name: new("mine")}, {ID: "tg2", Name: nil}}, rows)
 	on, _, found := strings.Cut(statements[0].Query, " WHERE ")
 	require.True(t, found, statements[0].Query)
@@ -592,7 +592,7 @@ func TestSelectJoinKeepsTheJoinedModelsTenant(t *testing.T) {
 	require.Contains(t, on, qualified("test_tenant_soft_delete_items", "deleted_at")+" IS NULL")
 	require.Equal(t, []any{"tenant-a"}, statements[0].Args)
 
-	rows, statements = read(tenant.Across(ctx))
+	rows, statements = read(tenant.NewCrossTenantContext(ctx))
 	require.Equal(t, []taggedItem{{ID: "tg1", Name: new("mine")}, {ID: "tg2", Name: new("theirs")}}, rows, "a cross-tenant context reads every tenant's rows")
 	require.NotContains(t, statements[0].Query, "tenant_id")
 }

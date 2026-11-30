@@ -48,7 +48,7 @@ message Ticket {
 
   // Key names the ticket across tenants, the tenant and the code joined:
   // derived in service/ticket from the tenant the row will carry, which
-  // tenant.From reports, since the stamp is written after the hooks.
+  // tenant.FromContext reports, since the stamp is written after the hooks.
   string key = 14;
 }
 

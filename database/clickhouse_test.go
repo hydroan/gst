@@ -242,7 +242,7 @@ func TestClickhouse(t *testing.T) {
 			name       String,
 			tenant_id  String
 		) ENGINE = MergeTree ORDER BY (tenant_id, id)`).Error)
-		a, b := tenant.In(ctx, "tenant-a"), tenant.In(ctx, "tenant-b")
+		a, b := tenant.NewContext(ctx, "tenant-a"), tenant.NewContext(ctx, "tenant-b")
 		shared := func() *TestTenantSoftDeleteItem {
 			item := &TestTenantSoftDeleteItem{Name: "shared"}
 			item.ID = "shared-id"
@@ -270,7 +270,7 @@ func TestClickhouse(t *testing.T) {
 		require.Len(t, stmts, 1)
 		require.Equal(t, "DELETE FROM `test_tenant_soft_delete_items` WHERE `id` = 'shared-id' AND `tenant_id` = 'tenant-a'", stmts[0].RenderedSQL)
 
-		require.NoError(t, database.DatabaseOn[*TestTenantSoftDeleteItem](tenant.Across(ctx), ins).Delete(shared()))
+		require.NoError(t, database.DatabaseOn[*TestTenantSoftDeleteItem](tenant.NewCrossTenantContext(ctx), ins).Delete(shared()))
 		require.Equal(t, 0, count(b), "a cross-tenant delete reaches every tenant's row")
 	})
 

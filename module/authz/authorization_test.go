@@ -63,7 +63,7 @@ func newAuthorizationRole(t *testing.T, subject authorizationSubject, name strin
 	roleID := authzCreateTenantRole(t, tenant.Default, authzTestUsername(name))
 	authzBindTenantRole(t, tenant.Default, subject.userID, roleID)
 	t.Cleanup(func() {
-		ctx := tenant.In(context.Background(), tenant.Default)
+		ctx := tenant.NewContext(context.Background(), tenant.Default)
 		role := &authz.Role{ID: roleID}
 		require.NoError(t, database.Database[*authz.Role](ctx).Delete(role))
 	})

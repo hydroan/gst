@@ -1688,8 +1688,8 @@ func TestDatabaseWithDeleted(t *testing.T) {
 			_ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error
 		}()
 
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		ctxB := tenant.In(context.Background(), "tenant-b")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		ctxB := tenant.NewContext(context.Background(), "tenant-b")
 		mine := &TestTenantSoftDeleteItem{Name: "mine"}
 		theirs := &TestTenantSoftDeleteItem{Name: "theirs"}
 		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](ctxA).Create(mine))

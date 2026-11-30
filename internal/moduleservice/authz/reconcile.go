@@ -79,7 +79,7 @@ func ReconcilePolicies(ctx context.Context) (PolicyReport, error) {
 	// against have to as well. Left scoped, the comparison would read one
 	// tenant's records against every tenant's rules and report the rest as
 	// orphaned — a report that is wrong in the direction of deleting access.
-	ctx = tenant.Across(ctx)
+	ctx = tenant.NewCrossTenantContext(ctx)
 
 	report := PolicyReport{Drifts: make([]PolicyDrift, 0)}
 

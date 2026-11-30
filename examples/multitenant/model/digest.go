@@ -8,8 +8,8 @@ import (
 	"github.com/hydroan/gst/tenant"
 )
 
-// Digest is a tenant's count of its tickets at one moment, written by the
-// job in cronjob, which acts in each tenant in turn through tenant.In: a
+// Digest is a tenant's count of its tickets at one moment, written by the job
+// in cronjob, which acts in each tenant in turn through tenant.NewContext: a
 // row the stamp files under the tenant the job acted in, read back by that
 // tenant alone. GET /api/digests and /api/digests/:id.
 type Digest struct {

@@ -436,8 +436,8 @@ func TestDatabaseDelete(t *testing.T) {
 			_ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error
 		}()
 
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		ctxB := tenant.In(context.Background(), "tenant-b")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		ctxB := tenant.NewContext(context.Background(), "tenant-b")
 		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](ctxA).Create(&TestTenantSoftDeleteItem{Name: "mine"}, &TestTenantSoftDeleteItem{Name: "mine too"}))
 		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](ctxB).Create(&TestTenantSoftDeleteItem{Name: "theirs"}))
 
@@ -881,8 +881,8 @@ func TestDatabaseUpsert(t *testing.T) {
 		defer func() {
 			_ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error
 		}()
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		ctxB := tenant.In(context.Background(), "tenant-b")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		ctxB := tenant.NewContext(context.Background(), "tenant-b")
 
 		// Tenant b holds the row; a caller acting in tenant a names the same
 		// id. An Upsert that merged would rewrite b's row and answer success,
@@ -957,8 +957,8 @@ func TestDatabaseUpsert(t *testing.T) {
 		defer func() {
 			_ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error
 		}()
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		across := tenant.Across(context.Background())
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		crossTenant := tenant.NewCrossTenantContext(context.Background())
 
 		row := &TestTenantSoftDeleteItem{Name: "written-in-a"}
 		row.ID = "cross-tenant-merge"
@@ -969,10 +969,10 @@ func TestDatabaseUpsert(t *testing.T) {
 		moved := &TestTenantSoftDeleteItem{Name: "merged"}
 		moved.ID = row.ID
 		moved.TenantID = "tenant-b"
-		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](across).Upsert(moved))
+		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](crossTenant).Upsert(moved))
 
 		got := new(TestTenantSoftDeleteItem)
-		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](across).Get(got, row.ID))
+		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](crossTenant).Get(got, row.ID))
 		require.Equal(t, "merged", got.Name)
 		require.Equal(t, "tenant-a", got.GetTenantID(), "the row stays with its tenant")
 	})
@@ -1179,7 +1179,7 @@ func TestDatabaseUpsert(t *testing.T) {
 	t.Run("a new row of a tenant model keyed by an auto-increment id", func(t *testing.T) {
 		require.NoError(t, database.DB().AutoMigrate(&TestTenantAutoItem{}))
 		defer func() { _ = database.DB().Migrator().DropTable(&TestTenantAutoItem{}) }()
-		ctxA := tenant.In(context.Background(), "tenant-a")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
 
 		item := &TestTenantAutoItem{Name: "auto"}
 		require.NoError(t, database.Database[*TestTenantAutoItem](ctxA).Upsert(item))
@@ -1210,8 +1210,8 @@ func TestDatabaseUpsert(t *testing.T) {
 	t.Run("a full batch on a tenant model with a unique key", func(t *testing.T) {
 		require.NoError(t, database.DB().AutoMigrate(&TestTenantUniqueItem{}))
 		defer func() { _ = database.DB().Migrator().DropTable(&TestTenantUniqueItem{}) }()
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		ctxB := tenant.In(context.Background(), "tenant-b")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		ctxB := tenant.NewContext(context.Background(), "tenant-b")
 
 		require.NoError(t, database.Database[*TestTenantUniqueItem](ctxB).Create(&TestTenantUniqueItem{Code: "bulk-0999"}))
 
@@ -1236,7 +1236,7 @@ func TestDatabaseUpsert(t *testing.T) {
 		defer func() {
 			_ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error
 		}()
-		ctxA := tenant.In(context.Background(), "tenant-a")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
 
 		items := make([]*TestTenantSoftDeleteItem, 0, 32767)
 		for range 32767 {
@@ -1254,8 +1254,8 @@ func TestDatabaseUpsert(t *testing.T) {
 	t.Run("a tenant model keyed by a pair reads the pairs of the batch", func(t *testing.T) {
 		require.NoError(t, database.DB().AutoMigrate(&TestTenantCompositeItem{}))
 		defer func() { _ = database.DB().Migrator().DropTable(&TestTenantCompositeItem{}) }()
-		ctxA := tenant.In(context.Background(), "tenant-a")
-		ctxB := tenant.In(context.Background(), "tenant-b")
+		ctxA := tenant.NewContext(context.Background(), "tenant-a")
+		ctxB := tenant.NewContext(context.Background(), "tenant-b")
 
 		theirs := &TestTenantCompositeItem{Kind: "k", Name: "theirs"}
 		theirs.ID = "pair-b"

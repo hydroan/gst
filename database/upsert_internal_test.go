@@ -173,7 +173,7 @@ func TestRefuseForeignTenantRowsReadsEachKeyOverTheRowsItHolds(t *testing.T) {
 	db := &database[*syncCollectTenantItem]{
 		ins: gormDB,
 		m:   &syncCollectTenantItem{},
-		ctx: tenant.In(context.Background(), "tenant-a"),
+		ctx: tenant.NewContext(context.Background(), "tenant-a"),
 	}
 
 	item := &syncCollectTenantItem{Code: "c-1", Ref: "r-1", TenantID: "tenant-a"}

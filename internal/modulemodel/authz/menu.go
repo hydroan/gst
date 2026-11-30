@@ -167,7 +167,7 @@ func (m *Menu) UpdateAfter(ctx context.Context) error {
 	// A menu belongs to no tenant, so what it implies has to be recomputed for
 	// the roles of every tenant. Left scoped, this would refresh one tenant's
 	// roles and leave the rest holding permissions the menu no longer grants.
-	ctx = tenant.Across(ctx)
+	ctx = tenant.NewCrossTenantContext(ctx)
 
 	roles, err := rolesToRefresh(ctx)
 	if err != nil {
@@ -222,7 +222,7 @@ func (m *Menu) DeleteBefore(ctx context.Context) error {
 
 	// Same reach as UpdateAfter: the menu is global, so its removal has to
 	// reach every tenant's roles.
-	ctx = tenant.Across(ctx)
+	ctx = tenant.NewCrossTenantContext(ctx)
 
 	roles, err := rolesToRefresh(ctx)
 	if err != nil {

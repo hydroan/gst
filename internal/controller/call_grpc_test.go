@@ -379,9 +379,9 @@ var (
 	errSampleServer  error
 )
 
-// sampleCredential is the authorization a call presents to be named alice,
-// and sampleAcrossCredential the one presenting alice acting across tenants
-// (see tenant.Across).
+// sampleCredential is the authorization a call presents to be named alice, and
+// sampleAcrossCredential the one presenting alice acting across tenants (see
+// tenant.NewCrossTenantContext).
 const (
 	sampleCredential       = "Bearer alice"
 	sampleAcrossCredential = "Bearer alice across tenants"
@@ -405,7 +405,7 @@ func sampleServer(t *testing.T) *grpc.ClientConn {
 				case sampleCredential:
 					return alice, nil
 				case sampleAcrossCredential:
-					return tenant.Across(alice), nil
+					return tenant.NewCrossTenantContext(alice), nil
 				}
 			}
 			return nil, status.Error(codes.Unauthenticated, "who are you")

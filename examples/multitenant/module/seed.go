@@ -36,11 +36,11 @@ const (
 // initialized the authorization and before the server serves, and finds the
 // registry filled on every later start, so it writes once.
 //
-// What the hook acts in is what a job acts in: no request decided a tenant,
-// so the context acts in the default tenant until tenant.In names another.
-// The registry, the accounts and the menus are global and written as they
-// are; a tenant's roles and bindings are written on a context acting in that
-// tenant, and the stamp files them under it.
+// What the hook acts in is what a job acts in: no request decided a tenant, so
+// the context acts in the default tenant until tenant.NewContext names another.
+// The registry, the accounts and the menus are global and written as they are;
+// a tenant's roles and bindings are written on a context acting in that tenant,
+// and the stamp files them under it.
 func seed(ctx context.Context, _ map[string][]string) error {
 	err := database.Database[*model.Tenant](ctx).Get(new(model.Tenant), tenantAlpha)
 	if err == nil {
@@ -98,8 +98,8 @@ func seed(ctx context.Context, _ map[string][]string) error {
 		// its permissions from the menus it selects, in the tenant the row
 		// carries. The built-in administrator role is nobody's to create; a
 		// binding names it by its constant id.
-		alpha := tenant.In(ctx, tenantAlpha)
-		beta := tenant.In(ctx, tenantBeta)
+		alpha := tenant.NewContext(ctx, tenantAlpha)
+		beta := tenant.NewContext(ctx, tenantBeta)
 		agentAlpha, err := seedRole(alpha, "agent", menuTickets, menuDigests)
 		if err != nil {
 			return err

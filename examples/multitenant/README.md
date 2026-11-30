@@ -1,14 +1,14 @@
 # multitenant：多租户示例
 
-一个用 `gg` 生成的最小项目，演示框架的租户能力怎么用：模型嵌入 `tenant.Scope` 就按租户隔离行；登录时选租户；authz 模块在租户内授权；内置的 system root 跨全部租户；定时任务用 `tenant.In` 逐个租户干活；租户也可以从可信网关的请求头来；gRPC 上同样生效；最后是工具链对租户模型的检查和产物。每个场景都给了命令和它答什么，可以照着敲核对。这里只讲租户：其余能力看 `examples/demo`，多副本看 `examples/cluster`。
+一个用 `gg` 生成的最小项目，演示框架的租户能力怎么用：模型嵌入 `tenant.Scope` 就按租户隔离行；登录时选租户；authz 模块在租户内授权；内置的 system root 跨全部租户；定时任务用 `tenant.NewContext` 逐个租户干活；租户也可以从可信网关的请求头来；gRPC 上同样生效；最后是工具链对租户模型的检查和产物。每个场景都给了命令和它答什么，可以照着敲核对。这里只讲租户：其余能力看 `examples/demo`，多副本看 `examples/cluster`。
 
 ## 里面有什么
 
 | 文件 | 演示什么 |
 | --- | --- |
 | `model/tenant.go` | 租户登记表 `tenants`：全局表，一行一个租户，id 就是登录时选的、行上盖的租户名。它不嵌 `tenant.Scope`，谁都能读；写只有 system root 能做，由模型钩子守住。`/api/tenants` 的 Create、Patch、Delete、List、Get |
-| `model/ticket.go`、`service/ticket/create.go` | 租户资源 `tickets`：嵌入 `tenant.Scope` 就是全部声明，建行时盖上调用者的租户，之后每条语句都只到这个租户；`code` 在租户内唯一，索引写 `TenantID` 加 `Code`；声明了 `GRPC()`，六个标准动作同时是 `/api/tickets` 和 `TicketService` 的 rpc。只有 Create 有 service 文件：钩子用 `tenant.From` 拿到行将要盖上的租户，算出跨租户唯一的 `key` |
-| `model/digest.go`、`cronjob/digest.go` | 定时任务 `digest_tickets` 每分钟给每个租户写一行 `digests`：任务在请求之外、没有授权来定租户，默认在 `default` 租户里，用 `tenant.In` 轮流进每个租户数票、写行，行就盖上那个租户 |
+| `model/ticket.go`、`service/ticket/create.go` | 租户资源 `tickets`：嵌入 `tenant.Scope` 就是全部声明，建行时盖上调用者的租户，之后每条语句都只到这个租户；`code` 在租户内唯一，索引写 `TenantID` 加 `Code`；声明了 `GRPC()`，六个标准动作同时是 `/api/tickets` 和 `TicketService` 的 rpc。只有 Create 有 service 文件：钩子用 `tenant.FromContext` 拿到行将要盖上的租户，算出跨租户唯一的 `key` |
+| `model/digest.go`、`cronjob/digest.go` | 定时任务 `digest_tickets` 每分钟给每个租户写一行 `digests`：任务在请求之外、没有授权来定租户，默认在 `default` 租户里，用 `tenant.NewContext` 轮流进每个租户数票、写行，行就盖上那个租户 |
 | `cronjob/reconcile.go` | 定时任务 `reconcile_policies` 每五分钟跨全部租户核对 authz 的策略和角色、菜单、绑定是否一致，结果写日志 |
 | `model/membership.go`、`service/membership/list.go` | `GET /api/memberships`：当前用户是哪些租户的成员（`rbac.TenantsForSubject`）、这次请求在哪个租户里 |
 | `module/module.go`、`module/seed.go` | 注册内置的 iam（登录、会话）和 authz（角色、绑定、菜单、授权判定）；启动钩子播种两个租户、五个账号、三个菜单和每个租户的角色、绑定，见下表 |
@@ -32,7 +32,7 @@
 
 请求里的租户只有一个来源：请求上下文里的租户键 `requestctx.KeyTenantID`。登录时 `tenant_id` 选了哪个租户，会话就记住它，iam 的会话检查在每个请求上把它写进去；项目可以在会话检查之后、授权之前改写它，本例用可信网关的请求头；authz 的授权在这个租户里判定，放行后把同一个租户交给行级隔离，这次请求读写的租户资源行全部只在这个租户里。所以数据能到的范围不会比授权放行的范围大。登录时没选租户就是默认租户 `default`，单租户项目什么都不用配。
 
-root 持有系统角色，它的授权不在任何一个租户里判定，于是它的请求跨全部租户。请求之外的代码（定时任务、启动钩子）没有授权来定租户，上下文默认在 `default` 租户里，要去别处自己说：`tenant.In` 进某一个租户，`tenant.Across` 跨全部。
+root 持有系统角色，它的授权不在任何一个租户里判定，于是它的请求跨全部租户。请求之外的代码（定时任务、启动钩子）没有授权来定租户，上下文默认在 `default` 租户里，要去别处自己说：`tenant.NewContext` 进某一个租户，`tenant.NewCrossTenantContext` 跨全部。
 
 ## 起来
 
@@ -239,7 +239,7 @@ grpcurl -plaintext -d '{}' localhost:8093 multitenant.TicketService/ListTicket
 定时任务和启动钩子在请求之外跑，没有授权来定租户，上下文默认在 `default` 租户里，要进哪个租户代码自己说：
 
 ```bash
-# digest_tickets 每分钟一轮，用 tenant.In 轮流进每个租户数票、写一行汇总；行盖的是任务进的那个租户，
+# digest_tickets 每分钟一轮，用 tenant.NewContext 轮流进每个租户数票、写一行汇总；行盖的是任务进的那个租户，
 # 各租户只读到自己的。等过一个整分钟再看。
 as "$ALICE" GET '/api/digests?_sort_by=at%20desc&_size=1' | jq -c '[.data.items[] | {tenant_id, open, closed, at}]'
 as "$CAROL" GET '/api/digests?_sort_by=at%20desc&_size=1' | jq -c '[.data.items[] | {tenant_id, open, closed, at}]'
@@ -253,7 +253,7 @@ alice 读到 `[{"tenant_id":"alpha","open":5,"closed":0,"at":"...:00.0..Z"}]`，
 {"level":"INFO","ts":"2026-10-29T14:55:00.020074Z","logger":"app","caller":"cronjob/reconcile.go:27","msg":"authorization rules in sync","instance":"...","checked":21,"skipped":5}
 ```
 
-启动钩子 `module/seed.go` 也是这样写的：登记表、账号、菜单是全局的，照原样写；每个租户的角色和绑定在 `tenant.In` 进的那个租户里写，行就盖上它。
+启动钩子 `module/seed.go` 也是这样写的：登记表、账号、菜单是全局的，照原样写；每个租户的角色和绑定在 `tenant.NewContext` 进的那个租户里写，行就盖上它。
 
 ### 八、工具链
 

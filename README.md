@@ -1163,7 +1163,7 @@ service 和 hook 不写租户条件，也到不了别的租户。请求所在的
 项目可以在它之后、`middleware.Authz()` 之前改写（可信网关的请求头、子域名），authz 在这个租户里判定，放行后把同一个租户交给行级隔离；
 没选租户就是默认租户 `default`，单租户项目什么都不用配。持系统角色 `system_root` 的调用者不在任何一个租户里判定，请求跨全部租户，
 建行时在 HTTP 请求体里点名租户（gRPC 消息里的 `tenant_id` 只出不进，点不了）。请求之外的代码（定时任务、启动钩子）没有授权来定租户，上下文默认在 `default` 租户里，
-`tenant.In(ctx, id)` 进一个租户，`tenant.Across(ctx)` 跨全部；建行钩子要知道行会盖上哪个租户时用 `tenant.From(ctx)`。
+`tenant.NewContext(ctx, id)` 进一个租户，`tenant.NewCrossTenantContext(ctx)` 跨全部；建行钩子要知道行会盖上哪个租户时用 `tenant.FromContext(ctx)`。
 
 写租户模型守住两条，`gg check` 和启动期都会拦：嵌入 `tenant.Scope` 不加前缀，列名固定是 `tenant_id`；唯一索引的字段里要有 `TenantID`，
 唯一性在租户内。这一列只在建行时写：整条更新（含批量）带了别的租户答 400，补丁跳过这个键。

@@ -51,7 +51,7 @@ func newDB(t *testing.T) *gorm.DB {
 func seed(t *testing.T, db *gorm.DB, rows map[string]string) {
 	t.Helper()
 	for id, tenantID := range rows {
-		require.NoError(t, db.WithContext(tenant.In(context.Background(), tenantID)).
+		require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), tenantID)).
 			Create(&Record{ID: id, Name: id}).Error)
 	}
 }
@@ -63,7 +63,7 @@ func TestScopeNarrowsReads(t *testing.T) {
 	seed(t, db, map[string]string{"a1": "alpha", "a2": "alpha", "b1": "beta"})
 
 	var rows []Record
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).Find(&rows).Error)
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).Find(&rows).Error)
 
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -72,7 +72,7 @@ func TestScopeNarrowsReads(t *testing.T) {
 	assert.ElementsMatch(t, []string{"a1", "a2"}, ids, "a read must not reach another tenant's rows")
 
 	var count int64
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).
 		Model(&Record{}).Count(&count).Error)
 	assert.EqualValues(t, 2, count, "the count has to agree with the rows, or paging reports a total nobody can reach")
 }
@@ -85,10 +85,10 @@ func TestScopeStampsInsertsOverWhateverTheClientSent(t *testing.T) {
 
 	forged := &Record{ID: "r1", Name: "r1"}
 	forged.TenantID = "beta"
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).Create(forged).Error)
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).Create(forged).Error)
 
 	var stored Record
-	require.NoError(t, db.WithContext(tenant.Across(context.Background())).
+	require.NoError(t, db.WithContext(tenant.NewCrossTenantContext(context.Background())).
 		First(&stored, "id = ?", "r1").Error)
 	assert.EqualValues(t, "alpha", stored.TenantID, "the insert must carry the caller's tenant, not the one it asked for")
 }
@@ -100,10 +100,10 @@ func TestScopeStampsEveryRowOfABatch(t *testing.T) {
 
 	batch := []*Record{{ID: "r1", Name: "r1"}, {ID: "r2", Name: "r2"}}
 	batch[1].TenantID = "beta"
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).Create(batch).Error)
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).Create(batch).Error)
 
 	var rows []Record
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).Find(&rows).Error)
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).Find(&rows).Error)
 	assert.Len(t, rows, 2, "every row of the batch has to be stamped, not just the first")
 }
 
@@ -114,13 +114,13 @@ func TestScopeNarrowsUpdatesWithoutReadingFirst(t *testing.T) {
 	db := newDB(t)
 	seed(t, db, map[string]string{"b1": "beta"})
 
-	result := db.WithContext(tenant.In(context.Background(), "alpha")).
+	result := db.WithContext(tenant.NewContext(context.Background(), "alpha")).
 		Model(&Record{}).Where("id = ?", "b1").Update("name", "taken")
 	require.NoError(t, result.Error)
 	assert.Zero(t, result.RowsAffected, "an update must not reach a row in another tenant")
 
 	var stored Record
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "beta")).
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "beta")).
 		First(&stored, "id = ?", "b1").Error)
 	assert.Equal(t, "b1", stored.Name)
 }
@@ -135,7 +135,7 @@ func TestScopeNarrowsUpdatesWithoutReadingFirst(t *testing.T) {
 func TestScopeRefusesAnUpdateThatNamesAnotherTenant(t *testing.T) {
 	db := newDB(t)
 	seed(t, db, map[string]string{"a1": "alpha"})
-	ctx := tenant.In(context.Background(), "alpha")
+	ctx := tenant.NewContext(context.Background(), "alpha")
 
 	err := db.WithContext(ctx).Save(&Record{ID: "a1", Name: "moved", TenantID: "beta"}).Error
 	require.ErrorIs(t, err, tenant.ErrImmutable)
@@ -149,7 +149,7 @@ func TestScopeRefusesAnUpdateThatNamesAnotherTenant(t *testing.T) {
 		Update("name", "renamed twice").Error)
 
 	var stored Record
-	require.NoError(t, db.WithContext(tenant.Across(context.Background())).
+	require.NoError(t, db.WithContext(tenant.NewCrossTenantContext(context.Background())).
 		First(&stored, "id = ?", "a1").Error)
 	assert.EqualValues(t, "alpha", stored.TenantID, "the tenant column has to be unreachable after the insert")
 	assert.Equal(t, "renamed twice", stored.Name, "the writes that were allowed have to have landed")
@@ -167,31 +167,31 @@ func TestScopeNarrowsDeletes(t *testing.T) {
 		"hard": func(tx *gorm.DB) *gorm.DB { return tx.Unscoped().Where("id = ?", "b1").Delete(&Record{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			result := del(db.WithContext(tenant.In(context.Background(), "alpha")))
+			result := del(db.WithContext(tenant.NewContext(context.Background(), "alpha")))
 			require.NoError(t, result.Error)
 			assert.Zero(t, result.RowsAffected, "a delete must not reach a row in another tenant")
 		})
 	}
 }
 
-// TestAcrossSpansEveryTenant covers the one deliberate way out, which framework
-// work reaching every tenant's rows has to have.
-func TestAcrossSpansEveryTenant(t *testing.T) {
+// TestNewCrossTenantContextSpansEveryTenant covers the one deliberate way out,
+// which framework work reaching every tenant's rows has to have.
+func TestNewCrossTenantContextSpansEveryTenant(t *testing.T) {
 	db := newDB(t)
 	seed(t, db, map[string]string{"a1": "alpha", "b1": "beta"})
 
 	var rows []Record
-	require.NoError(t, db.WithContext(tenant.Across(context.Background())).Find(&rows).Error)
+	require.NoError(t, db.WithContext(tenant.NewCrossTenantContext(context.Background())).Find(&rows).Error)
 	assert.Len(t, rows, 2)
 }
 
-// TestAcrossRefusesAnInsertThatNamesNoTenant covers the one caller the
-// framework cannot stamp for. Defaulting would file the row under whichever
-// tenant the framework picked, in the one situation where the caller had the
-// reach to mean any of them.
-func TestAcrossRefusesAnInsertThatNamesNoTenant(t *testing.T) {
+// TestNewCrossTenantContextRefusesAnInsertThatNamesNoTenant covers the one
+// caller the framework cannot stamp for. Defaulting would file the row under
+// whichever tenant the framework picked, in the one situation where the
+// caller had the reach to mean any of them.
+func TestNewCrossTenantContextRefusesAnInsertThatNamesNoTenant(t *testing.T) {
 	db := newDB(t)
-	ctx := tenant.Across(context.Background())
+	ctx := tenant.NewCrossTenantContext(context.Background())
 
 	err := db.WithContext(ctx).Create(&Record{ID: "r1", Name: "r1"}).Error
 	require.ErrorIs(t, err, tenant.ErrRequired)
@@ -220,11 +220,11 @@ func TestContextWithoutAScopeActsInTheDefaultTenant(t *testing.T) {
 // from: a model that did not embed Scope carries no predicate at all.
 func TestScopeLeavesUndeclaredModelsAlone(t *testing.T) {
 	db := newDB(t)
-	ctx := tenant.In(context.Background(), "alpha")
+	ctx := tenant.NewContext(context.Background(), "alpha")
 	require.NoError(t, db.WithContext(ctx).Create(&Unscoped{ID: "u1", Name: "u1"}).Error)
 
 	var rows []Unscoped
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "beta")).Find(&rows).Error)
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "beta")).Find(&rows).Error)
 	assert.Len(t, rows, 1, "a model without the embedding must be reachable from any tenant")
 }
 
@@ -236,9 +236,9 @@ func TestScopeSurvivesASubqueryAndAPreload(t *testing.T) {
 	seed(t, db, map[string]string{"a1": "alpha", "b1": "beta"})
 
 	var names []string
-	require.NoError(t, db.WithContext(tenant.In(context.Background(), "alpha")).
+	require.NoError(t, db.WithContext(tenant.NewContext(context.Background(), "alpha")).
 		Model(&Record{}).
-		Where("id IN (?)", db.WithContext(tenant.In(context.Background(), "alpha")).
+		Where("id IN (?)", db.WithContext(tenant.NewContext(context.Background(), "alpha")).
 			Model(&Record{}).Select("id")).
 		Pluck("name", &names).Error)
 	assert.ElementsMatch(t, []string{"a1"}, names, "a subquery has to carry the predicate too")

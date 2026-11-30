@@ -16,8 +16,8 @@
 //
 // The tenant comes from the context and from nowhere else. Inside a request it
 // is the tenant the authorization was decided in, so the rows a request reaches
-// can never be wider than what it was allowed. Outside a request, In supplies
-// it and Across drops it.
+// can never be wider than what it was allowed. Outside a request, NewContext
+// supplies it and NewCrossTenantContext drops it.
 //
 // # What it does not cover
 //
@@ -78,16 +78,16 @@ var (
 // prefix; the start and gg check refuse a model renaming the column.
 type Scope = tenant.Scope
 
-// In returns a context acting inside one tenant.
+// NewContext returns a context acting inside one tenant.
 //
 // It is how code running outside a request — a scheduled job, a startup seed, a
 // command — supplies what a request gets from its authorization. It is not a
 // way to widen a request: a request already carries the tenant it was
-// authorized in, and calling In with another one inside a request hands that
-// request data it was never authorized for.
-func In(ctx context.Context, id string) context.Context { return tenant.In(ctx, id) }
+// authorized in, and calling NewContext with another one inside a request
+// hands that request data it was never authorized for.
+func NewContext(ctx context.Context, id string) context.Context { return tenant.NewContext(ctx, id) }
 
-// Across returns a context spanning every tenant.
+// NewCrossTenantContext returns a context spanning every tenant.
 //
 // Reserved for work that is genuinely platform-wide: a subject whose
 // authorization was not decided in any one tenant, or framework work that has
@@ -98,14 +98,16 @@ func In(ctx context.Context, id string) context.Context { return tenant.In(ctx, 
 // one tenant, so forgetting this call yields too little data rather than too
 // much, and the mistake shows up as something missing rather than as something
 // leaked.
-func Across(ctx context.Context) context.Context { return tenant.Across(ctx) }
+func NewCrossTenantContext(ctx context.Context) context.Context {
+	return tenant.NewCrossTenantContext(ctx)
+}
 
-// From reports the tenant a context acts in, and whether it acts in exactly
-// one. A cross-tenant context acts in none, so ok is false and the caller has
-// to get the tenant from somewhere it names explicitly.
+// FromContext reports the tenant a context acts in, and whether it acts in
+// exactly one. A cross-tenant context acts in none, so ok is false and the
+// caller has to get the tenant from somewhere it names explicitly.
 //
 // It exists for the one thing the stamp cannot do for a model: derive something
 // from the tenant before the row is written. A model computing its own key from
 // the tenant has to use the tenant the row will end up carrying, and the value
 // it arrived with is not that.
-func From(ctx context.Context) (string, bool) { return tenant.From(ctx) }
+func FromContext(ctx context.Context) (string, bool) { return tenant.FromContext(ctx) }

@@ -26,14 +26,14 @@ type scope struct {
 
 type scopeKey struct{}
 
-// In returns a context acting inside one tenant.
+// NewContext returns a context acting inside one tenant.
 //
 // It is how code running outside a request — a scheduled job, a startup seed, a
 // command — supplies what a request gets from its authorization. It is not a
 // way to widen a request: a request already carries the tenant it was
-// authorized in, and calling In with another one inside a request hands that
-// request data it was never authorized for.
-func In(ctx context.Context, id string) context.Context {
+// authorized in, and calling NewContext with another one inside a request
+// hands that request data it was never authorized for.
+func NewContext(ctx context.Context, id string) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -44,7 +44,7 @@ func In(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, scopeKey{}, scope{id: id})
 }
 
-// Across returns a context spanning every tenant.
+// NewCrossTenantContext returns a context spanning every tenant.
 //
 // Reserved for work that is genuinely platform-wide: a subject whose
 // authorization was not decided in any one tenant, or framework work that has
@@ -55,7 +55,7 @@ func In(ctx context.Context, id string) context.Context {
 // one tenant, so forgetting this call yields too little data rather than too
 // much, and the mistake shows up as something missing rather than as something
 // leaked.
-func Across(ctx context.Context) context.Context {
+func NewCrossTenantContext(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -95,15 +95,15 @@ func requestTenant(ctx context.Context) string {
 	return strings.TrimSpace(requestctx.FromContext(ctx).TenantID())
 }
 
-// From reports the tenant a context acts in, and whether it acts in exactly
-// one. A cross-tenant context acts in none, so ok is false and the caller has
-// to get the tenant from somewhere it names explicitly.
+// FromContext reports the tenant a context acts in, and whether it acts in
+// exactly one. A cross-tenant context acts in none, so ok is false and the
+// caller has to get the tenant from somewhere it names explicitly.
 //
 // It exists for the one thing the stamp cannot do for a model: derive something
 // from the tenant before the row is written. A model computing its own key from
 // the tenant has to use the tenant the row will end up carrying, and the value
 // it arrived with is not that.
-func From(ctx context.Context) (string, bool) {
+func FromContext(ctx context.Context) (string, bool) {
 	s := resolve(ctx)
 	if s.across {
 		return "", false

@@ -148,7 +148,7 @@ func TestAWriteRefusedOverItsDataIsNoFailureOfTheDatabase(t *testing.T) {
 	t.Run("a tenant the record cannot have", func(t *testing.T) {
 		require.NoError(t, database.DB().AutoMigrate(&TestTenantSoftDeleteItem{}))
 		t.Cleanup(func() { _ = database.DB().Exec("DELETE FROM test_tenant_soft_delete_items").Error })
-		inA := tenant.In(ctx, "tenant-a")
+		inA := tenant.NewContext(ctx, "tenant-a")
 		row := &TestTenantSoftDeleteItem{Name: "written-in-a"}
 		require.NoError(t, database.Database[*TestTenantSoftDeleteItem](inA).Create(row))
 
@@ -163,7 +163,7 @@ func TestAWriteRefusedOverItsDataIsNoFailureOfTheDatabase(t *testing.T) {
 
 		t.Run("none from a caller acting in every tenant", func(t *testing.T) {
 			requireRefusal(t, tenant.ErrRequired, "", func(session *gorm.DB) error {
-				return database.DatabaseOn[*TestTenantSoftDeleteItem](tenant.Across(ctx), session).Create(&TestTenantSoftDeleteItem{Name: "no-tenant"})
+				return database.DatabaseOn[*TestTenantSoftDeleteItem](tenant.NewCrossTenantContext(ctx), session).Create(&TestTenantSoftDeleteItem{Name: "no-tenant"})
 			})
 		})
 	})

@@ -81,9 +81,9 @@ func seed(ctx context.Context, _ map[string][]string) error {
 			return err
 		}
 		ticketReader := &authz.Role{Name: "ticket_reader", MenuIDs: []string{menuTickets}}
-		if err := database.Database[*authz.Role](tenant.In(ctx, memberTenant)).Create(ticketReader); err != nil {
+		if err := database.Database[*authz.Role](tenant.NewContext(ctx, memberTenant)).Create(ticketReader); err != nil {
 			return err
 		}
-		return database.Database[*authz.RoleBinding](tenant.In(ctx, memberTenant)).Create(&authz.RoleBinding{SubjectID: member.ID, RoleID: ticketReader.ID})
+		return database.Database[*authz.RoleBinding](tenant.NewContext(ctx, memberTenant)).Create(&authz.RoleBinding{SubjectID: member.ID, RoleID: ticketReader.ID})
 	})
 }

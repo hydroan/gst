@@ -6,7 +6,7 @@ import "github.com/hydroan/gst/apidoc"
 
 func init() {
 	apidoc.Register("multitenant/model", "Digest", apidoc.StructDoc{
-		Comment: "Digest is a tenant's count of its tickets at one moment, written by the\njob in cronjob, which acts in each tenant in turn through tenant.In: a\nrow the stamp files under the tenant the job acted in, read back by that\ntenant alone. GET /api/digests and /api/digests/:id.",
+		Comment: "Digest is a tenant's count of its tickets at one moment, written by the job\nin cronjob, which acts in each tenant in turn through tenant.NewContext: a\nrow the stamp files under the tenant the job acted in, read back by that\ntenant alone. GET /api/digests and /api/digests/:id.",
 	})
 	apidoc.Register("multitenant/model", "Membership", apidoc.StructDoc{
 		Comment: "Membership answers which tenants the caller may act in: an action model\nwith no table, GET /api/memberships, served by service/membership from\nthe role bindings the authz module keeps. A client asks it before\nchoosing the tenant to log in to, so the seed grants it to every\nauthenticated subject.",
@@ -20,7 +20,7 @@ func init() {
 	apidoc.Register("multitenant/model", "Ticket", apidoc.StructDoc{
 		Comment: "Ticket is a tenant's resource: embedding tenant.Scope is the whole of the\ndeclaration, and brings the tenant_id column the framework stamps on\ninsert and every statement is narrowed by, so a list, a get, an update or\na delete reaches the caller's tenant alone and the service never names\nthe tenant. The standard actions serve /api/tickets over HTTP and, the\nmodel declaring GRPC(), the TicketService rpcs; only Create declares\nService(), for the hook in service/ticket that derives the key. A code is\nunique within a tenant and free for every other, which the index on the\ntenant and the code declares; one on the code alone would be refused.",
 		Fields: map[string]string{
-			"Key": "Key names the ticket across tenants, the tenant and the code joined:\nderived in service/ticket from the tenant the row will carry, which\ntenant.From reports, since the stamp is written after the hooks.",
+			"Key": "Key names the ticket across tenants, the tenant and the code joined:\nderived in service/ticket from the tenant the row will carry, which\ntenant.FromContext reports, since the stamp is written after the hooks.",
 		},
 	})
 	apidoc.RegisterEnum("multitenant/model", "TicketStatus", apidoc.EnumDoc{

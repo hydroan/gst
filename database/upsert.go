@@ -264,7 +264,7 @@ func (db *database[M]) refuseForeignTenantRows(tableName string, objs []M) error
 	if column == "" {
 		return nil
 	}
-	acting, one := tenant.From(db.ctx)
+	acting, one := tenant.FromContext(db.ctx)
 	if !one {
 		return nil
 	}

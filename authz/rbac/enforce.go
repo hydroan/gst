@@ -22,8 +22,8 @@ type Subject struct {
 	TenantID string
 }
 
-// Enforce decides whether subject may perform act on obj — the HTTP method
-// and the path or route the action is served at — and logs the decision (see
+// Enforce decides whether subject may perform act on obj — the HTTP method and
+// the path or route the action is served at — and logs the decision (see
 // logGrant, logDeny and logFailure) under the trace id ctx carries, the one
 // both listeners stamp on it. An anonymous subject is refused before any
 // decision. The tenant is subject's, tenant.Default when it has none, and comes
@@ -33,8 +33,8 @@ type Subject struct {
 // transport must only ever establish it from something the deployment vouches
 // for, never from client input passed through as it stands. A subject allowed
 // as system_root was not authorized in any one tenant, so the returned context
-// reaches across tenants (see tenant.Across), which keeps the reach of the data
-// equal to the reach of the grant.
+// reaches across tenants (see tenant.NewCrossTenantContext), which keeps the
+// reach of the data equal to the reach of the grant.
 //
 // A refusal is a service error carrying the status and message the client
 // is answered with: 403 "permission denied" for an anonymous subject and a
@@ -77,7 +77,7 @@ func Enforce(ctx context.Context, subject Subject, obj, act string) (context.Con
 	// again, which is what keeps the reach of the data equal to the reach
 	// of the grant.
 	if decision.Source == GrantSourceSystemRoot {
-		ctx = tenant.Across(ctx)
+		ctx = tenant.NewCrossTenantContext(ctx)
 	}
 	logGrant(ctx, subject, tenantID, sub, obj, act, decision.Source, decision.MatchedRule, time.Since(start))
 	return ctx, tenantID, nil

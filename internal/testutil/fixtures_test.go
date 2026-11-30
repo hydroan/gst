@@ -71,9 +71,9 @@ func createZeroValueRecord(t *testing.T, name string) *ZeroValueRecord {
 
 	record := &ZeroValueRecord{Name: name}
 	record.SetID()
-	require.NoError(t, database.Database[*ZeroValueRecord](tenant.In(t.Context(), otherTenant)).Create(record))
+	require.NoError(t, database.Database[*ZeroValueRecord](tenant.NewContext(t.Context(), otherTenant)).Create(record))
 	t.Cleanup(func() {
-		ctx := tenant.In(context.WithoutCancel(t.Context()), otherTenant)
+		ctx := tenant.NewContext(context.WithoutCancel(t.Context()), otherTenant)
 		require.NoError(t, database.Database[*ZeroValueRecord](ctx).WithPurge(true).WithAllowMissing().Delete(record))
 	})
 	return record

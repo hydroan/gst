@@ -82,7 +82,7 @@ func TestRequireSoftDeletedSeesTheKeptRow(t *testing.T) {
 	t.Run("a_zero_value_soft_delete_filed_under_another_tenant", func(t *testing.T) {
 		created := createZeroValueRecord(t, "soft-delete-zero-value-target")
 
-		require.NoError(t, database.Database[*ZeroValueRecord](tenant.In(t.Context(), otherTenant)).Delete(created))
+		require.NoError(t, database.Database[*ZeroValueRecord](tenant.NewContext(t.Context(), otherTenant)).Delete(created))
 		testutil.RequireSoftDeleted[ZeroValueRecord, *ZeroValueRecord](t, created.ID)
 	})
 }
@@ -102,7 +102,7 @@ func TestRequireSoftDeletedRejectsARowThatIsNotSoftDeleted(t *testing.T) {
 	if row := os.Getenv(softDeletedHelper); row != "" {
 		record := createZeroValueRecord(t, "rejected-"+row)
 		if row == "hard_deleted_row" {
-			require.NoError(t, database.Database[*ZeroValueRecord](tenant.In(t.Context(), otherTenant)).WithPurge(true).Delete(record))
+			require.NoError(t, database.Database[*ZeroValueRecord](tenant.NewContext(t.Context(), otherTenant)).WithPurge(true).Delete(record))
 		}
 		testutil.RequireSoftDeleted[ZeroValueRecord, *ZeroValueRecord](t, record.ID)
 		return

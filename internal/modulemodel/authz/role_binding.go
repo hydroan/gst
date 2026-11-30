@@ -66,7 +66,7 @@ func (r *RoleBinding) CreateBefore(ctx context.Context) error {
 	// the binding arrived with is whatever the client sent — and keying the row
 	// by that would file it under a tenant it will not end up in. A
 	// cross-tenant caller acts in no single tenant and has to have named one.
-	scoped, ok := tenant.From(ctx)
+	scoped, ok := tenant.FromContext(ctx)
 	if !ok {
 		scoped = r.tenant()
 	}

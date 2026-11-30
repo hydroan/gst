@@ -18,13 +18,13 @@ type Creator struct {
 }
 
 // CreateBefore derives the key, the tenant and the code joined, from the
-// tenant the row will carry, the way the stamp decides it: tenant.From
+// tenant the row will carry, the way the stamp decides it: tenant.FromContext
 // reports it for a request acting in one tenant; for a cross-tenant caller
 // it reports none, and the row then carries the tenant its body named, or
 // the one the request acts in when it named none. A ticket opens unless
 // the body says otherwise.
 func (c *Creator) CreateBefore(ctx *gst.ServiceContext, ticket *model.Ticket) error {
-	tenantID, ok := tenant.From(ctx)
+	tenantID, ok := tenant.FromContext(ctx)
 	if !ok {
 		tenantID = ticket.GetTenantID()
 		if tenantID == "" {

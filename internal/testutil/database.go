@@ -95,7 +95,7 @@ func RequireSoftDeleted[T any, M interface {
 }](t *testing.T, id string) {
 	t.Helper()
 
-	ctx := tenant.Across(t.Context())
+	ctx := tenant.NewCrossTenantContext(t.Context())
 	require.ErrorIs(t, database.Database[M](ctx).Get(M(new(T)), id), database.ErrRecordNotFound,
 		"the row should be gone from the regular query path of every tenant")
 	require.NoError(t, database.Database[M](ctx).WithDeleted().Get(M(new(T)), id),

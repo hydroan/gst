@@ -55,7 +55,7 @@ type Ticket struct {
 	Status string `protobuf:"bytes,13,opt,name=status,proto3" json:"status,omitempty"`
 	// Key names the ticket across tenants, the tenant and the code joined:
 	// derived in service/ticket from the tenant the row will carry, which
-	// tenant.From reports, since the stamp is written after the hooks.
+	// tenant.FromContext reports, since the stamp is written after the hooks.
 	Key           string `protobuf:"bytes,14,opt,name=key,proto3" json:"key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

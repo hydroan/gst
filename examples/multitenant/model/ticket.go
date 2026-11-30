@@ -29,7 +29,7 @@ type Ticket struct {
 	Status TicketStatus `json:"status" query:"status" gorm:"size:16;not null" binding:"omitempty,oneof=open closed" pb:"13"`
 	// Key names the ticket across tenants, the tenant and the code joined:
 	// derived in service/ticket from the tenant the row will carry, which
-	// tenant.From reports, since the stamp is written after the hooks.
+	// tenant.FromContext reports, since the stamp is written after the hooks.
 	Key string `json:"key" query:"key" gorm:"size:64" pb:"14"`
 
 	tenant.Scope

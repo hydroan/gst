@@ -1998,14 +1998,14 @@ type grpcAnswer struct {
 	msg  string
 }
 
-// contractFixture is a model on a route as both transports serve it: the
-// route of its services, which is the path of its HTTP handlers as well,
-// the handler of each action and the name of each action's rpc on the
-// sample service. An anonymous fixture is sent with no caller: an HTTP
-// request no identity names, a gRPC call presenting no credential to a
-// public rpc. An across fixture is sent by a caller acting across tenants
-// (see tenant.Across): an HTTP request in a context so scoped, a gRPC call
-// presenting the credential the sample service scopes so.
+// contractFixture is a model on a route as both transports serve it: the route
+// of its services, which is the path of its HTTP handlers as well, the handler
+// of each action and the name of each action's rpc on the sample service. An
+// anonymous fixture is sent with no caller: an HTTP request no identity names,
+// a gRPC call presenting no credential to a public rpc. An across fixture is
+// sent by a caller acting across tenants (see tenant.NewCrossTenantContext): an
+// HTTP request in a context so scoped, a gRPC call presenting the credential
+// the sample service scopes so.
 type contractFixture struct {
 	route     string
 	handler   func(phase apiaction.Phase) gin.HandlerFunc
@@ -2131,7 +2131,7 @@ func overHTTP(t *testing.T, f contractFixture, phase apiaction.Phase, in contrac
 		ctx = context.Background()
 	}
 	if f.across {
-		ctx = tenant.Across(ctx)
+		ctx = tenant.NewCrossTenantContext(ctx)
 	}
 	username := "alice"
 	if f.anonymous {
@@ -2491,7 +2491,7 @@ func countValidatedNamed(t *testing.T, name string) int {
 func storedScoped(t *testing.T, id string) *scopedSample {
 	t.Helper()
 	record := new(scopedSample)
-	require.NoError(t, database.Database[*scopedSample](tenant.Across(context.Background())).Get(record, id))
+	require.NoError(t, database.Database[*scopedSample](tenant.NewCrossTenantContext(context.Background())).Get(record, id))
 	return record
 }
 
