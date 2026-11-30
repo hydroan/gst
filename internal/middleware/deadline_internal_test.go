@@ -193,7 +193,6 @@ func TestBuiltinHoldsARequestToTheWriteTimeoutOfTheServer(t *testing.T) {
 	originalLogger := logger.HTTP
 	logger.HTTP = zap.NewNop()
 	t.Cleanup(func() { logger.HTTP = originalLogger })
-	standInRequestMetrics(t)
 	originalNames := RouteParamNames
 	RouteParamNames = NewRouteParamsManager()
 	t.Cleanup(func() { RouteParamNames = originalNames })

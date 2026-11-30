@@ -5,9 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/execctx"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
@@ -20,30 +23,51 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// TestCallsAreCountedInTheMetrics pins that the calls show up in the
-// standard grpc_server_* metrics on the default registry, the one the
-// metrics endpoint serves: the handled counter, labeled with the service,
-// the method, the call type and the code, and the handling-time histogram.
-func TestCallsAreCountedInTheMetrics(t *testing.T) {
+// TestCallsAreTimedInTheCallDuration pins rpc_server_call_duration_seconds,
+// the conventions' rpc.server.call.duration, on the default registry, the
+// one the metrics endpoint serves: every call the server answered is one
+// observation, labeled by the system, by the method the way the conventions
+// write one, and by the status it ended with in the name the protocol gives
+// it. A status that says the server failed — the Internal an error that is
+// no status is answered with among them — is the call's error type as well;
+// a refusal is not. A method's series of calls that ended OK exists before
+// its first call.
+func TestCallsAreTimedInTheCallDuration(t *testing.T) {
 	reset(t)
-	echo(nil, nil)
+	serve(map[string]func(context.Context) error{
+		"Timed":   func(context.Context) error { return nil },
+		"Refused": func(context.Context) error { return status.Error(codes.NotFound, "sample not found") },
+		"Broken":  func(context.Context) error { return errors.New("probe failed") },
+	})
 	conn := dial(t, start(t), nil)
-	handled := func() int {
-		labels := map[string]string{"grpc_service": "gst.test.Echo", "grpc_method": "Ping", "grpc_type": "unary", "grpc_code": "OK"}
-		return int(metricSample(t, "grpc_server_handled_total", labels).GetCounter().GetValue())
+	sample := func(method, statusCode, errorType string) *io_prometheus_client.Metric {
+		return metricSample(t, "rpc_server_call_duration_seconds", map[string]string{
+			labelSystemName: "grpc", labelMethod: "gst.test.Echo/" + method,
+			labelStatusCode: statusCode, metrics.LabelErrorType: errorType,
+		})
 	}
-	timed := func() uint64 {
-		labels := map[string]string{"grpc_service": "gst.test.Echo", "grpc_method": "Ping", "grpc_type": "unary"}
-		return metricSample(t, "grpc_server_handling_seconds", labels).GetHistogram().GetSampleCount()
-	}
-	handledBefore, timedBefore := handled(), timed()
+	require.NotNil(t, sample("Timed", "OK", ""), "a method the server serves has its series before its first call")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	require.NoError(t, call(ctx, conn, "Ping"))
+	for _, tt := range []struct {
+		method, statusCode, errorType string
+		answered                      codes.Code
+	}{
+		{method: "Timed", statusCode: "OK", answered: codes.OK},
+		{method: "Refused", statusCode: "NOT_FOUND", answered: codes.NotFound},
+		{method: "Broken", statusCode: "INTERNAL", errorType: "INTERNAL", answered: codes.Internal},
+	} {
+		before := sample(tt.method, tt.statusCode, tt.errorType).GetHistogram().GetSampleCount()
 
-	require.Equal(t, handledBefore+1, handled())
-	require.Equal(t, timedBefore+1, timed())
+		require.Equal(t, tt.answered, status.Code(call(ctx, conn, tt.method)))
+
+		require.Equal(t, before+1, sample(tt.method, tt.statusCode, tt.errorType).GetHistogram().GetSampleCount(), tt.method)
+	}
+
+	problems, err := testutil.CollectAndLint(callDuration)
+	require.NoError(t, err)
+	require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
 }
 
 // metricSample reads the sample of family carrying labels off the default

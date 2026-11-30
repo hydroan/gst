@@ -39,7 +39,6 @@ import (
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/middleware"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/router"
@@ -87,7 +86,6 @@ func Bootstrap() error {
 		// not speak ends the boot here.
 		func() error { return errors.Wrap(i18n.SetLanguage(config.App.Language), "app.language") },
 		logger.Init,
-		prommetrics.Init,
 
 		// database
 		gstsqlite.Init,

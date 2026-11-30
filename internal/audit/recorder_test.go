@@ -10,6 +10,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -121,16 +122,31 @@ func TestRecordOperationReachesTheSinkOnceTheClientWentAway(t *testing.T) {
 
 // TestRecordOperationReturnsTheFailureOfTheSink pins what becomes of an event
 // the sink could not store: the caller is told, with the sink's own error, so
-// the flow logs the gap beside the request.
+// the flow logs the gap beside the request, and the gap is counted in
+// gst_audit_write_failures_total on the default registry, the one the metrics
+// endpoint serves, which is what an alert watches.
 func TestRecordOperationReturnsTheFailureOfTheSink(t *testing.T) {
 	errStore := errors.New("the store is away")
 	recorder := newRecorder(t, &config.Audit{Enabled: true}, func(context.Context, audit.Event) error { return errStore })
+	counted := func() float64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, family := range families {
+			if family.GetName() == "gst_audit_write_failures_total" {
+				return family.GetMetric()[0].GetCounter().GetValue()
+			}
+		}
+		require.Fail(t, "gst_audit_write_failures_total is not on the default registry")
+		return 0
+	}
+	before := counted()
 
 	ctx, entry := begun(context.Background(), audit.Event{Operation: apiaction.Create})
 	err := recorder.RecordOperation(ctx, entry, 200, "")
 
 	require.ErrorIs(t, err, errStore)
 	require.ErrorContains(t, err, "failed to write audit log")
+	require.InDelta(t, before+1, counted(), 0)
 }
 
 // TestNewRefusesAnEnabledAuditWithoutASink pins the start a recorder refuses:

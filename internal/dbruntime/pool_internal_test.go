@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/dbruntime/dbnode"
 	"github.com/stretchr/testify/require"
 )
 
@@ -45,13 +44,4 @@ func TestConfigurePoolAppliesTheConfiguredLimits(t *testing.T) {
 	stats := pool.Stats()
 	require.Equal(t, 1, stats.Idle, "one idle connection is kept")
 	require.EqualValues(t, 2, stats.MaxIdleClosed, "the connections beyond the idle cap are closed on return")
-}
-
-func TestReplicaPoolMetricNamesNumberTheReplicasAfterThePrimary(t *testing.T) {
-	names := replicaPoolMetricNames("default", []Node{
-		{Role: dbnode.RolePrimary},
-		{Role: dbnode.RoleReplica},
-		{Role: dbnode.RoleReplica},
-	})
-	require.Equal(t, []string{"default", "default_replica_0", "default_replica_1"}, names)
 }

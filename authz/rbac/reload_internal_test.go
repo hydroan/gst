@@ -8,8 +8,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gst"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -258,23 +256,13 @@ func TestPolicyDivergenceIsPublished(t *testing.T) {
 	})
 
 	t.Run("the gauge follows the state", func(t *testing.T) {
-		// The gauge is set directly rather than through prommetrics.Init, which
-		// registers with the default registry and so cannot run twice. Leaving
-		// it nil again afterwards also restores what the other cases exercise:
-		// a process that never ran bootstrap still has to be able to reload.
-		prommetrics.AuthzPolicyDiverged = prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "authz_policy_diverged_probe",
-		})
-		t.Cleanup(func() {
-			prommetrics.AuthzPolicyDiverged = nil
-			publishPolicyDivergence(false)
-		})
+		t.Cleanup(func() { publishPolicyDivergence(false) })
 
 		publishPolicyDivergence(true)
-		assert.InDelta(t, 1.0, gaugeValue(t, prommetrics.AuthzPolicyDiverged), 0,
+		assert.InDelta(t, 1.0, gaugeValue(t, policyDivergence), 0,
 			"a diverged process has to be visible to whoever is watching it")
 
 		publishPolicyDivergence(false)
-		assert.InDelta(t, 0.0, gaugeValue(t, prommetrics.AuthzPolicyDiverged), 0)
+		assert.InDelta(t, 0.0, gaugeValue(t, policyDivergence), 0)
 	})
 }

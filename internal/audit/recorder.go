@@ -8,7 +8,6 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 )
 
 // writeTimeout bounds the call that stores one event. The event is stored
@@ -81,10 +80,8 @@ func (r *Recorder) RecordOperation(ctx context.Context, entry *Entry, status int
 	if err := r.sink(writeCtx, event); err != nil {
 		// Counted as well as returned: an event that never reached the sink
 		// is a gap in a security record, and the count is what an alert can
-		// watch. The metric is nil in a process that never initialized them.
-		if prommetrics.AuditWriteFailuresTotal != nil {
-			prommetrics.AuditWriteFailuresTotal.Inc()
-		}
+		// watch.
+		writeFailuresTotal.Inc()
 		return errors.Wrap(err, "failed to write audit log")
 	}
 	return nil

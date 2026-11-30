@@ -1,15 +1,12 @@
 package middleware
 
 import (
-	"strconv"
 	"time"
-	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/requestctx"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -33,10 +30,9 @@ func accessLogger() gin.HandlerFunc {
 		query := c.Request.URL.RawQuery
 		c.Next()
 
-		route := c.FullPath()
-		labelRoute := sanitizeLabelValue(route)
-		prommetrics.HTTPRequestsTotal.WithLabelValues(c.Request.Method, labelRoute, strconv.Itoa(c.Writer.Status())).Inc()
-		prommetrics.HTTPRequestDuration.WithLabelValues(c.Request.Method, labelRoute, strconv.Itoa(c.Writer.Status())).Observe(time.Since(start).Seconds())
+		// The duration the metric records is the one the entry logs.
+		elapsed := time.Since(start)
+		observeRequest(c, elapsed)
 
 		// Add tracing information to logs.
 		span := requestSpan(c)
@@ -61,12 +57,12 @@ func accessLogger() gin.HandlerFunc {
 			logfield.UserID(c.GetString(requestctx.KeyUserID)),
 			logfield.TenantID(c.GetString(requestctx.KeyTenantID)),
 			logfield.TraceID(traceID),
-			logfield.Route(route),
+			logfield.Route(c.FullPath()),
 			logfield.Path(path),
 			logfield.Query(query),
 			zap.String("ip", requestctx.GinClientIP(c)),
 			zap.String("user_agent", c.Request.UserAgent()),
-			logfield.Duration(time.Since(start)),
+			logfield.Duration(elapsed),
 		)
 		if spanID != "" {
 			fields = append(fields, zap.String("span_id", spanID))
@@ -88,18 +84,4 @@ func accessLogger() gin.HandlerFunc {
 			logger.HTTP.Info(path, fields...)
 		}
 	}
-}
-
-// sanitizeLabelValue ensures we never export non UTF-8 label values to
-// Prometheus.
-func sanitizeLabelValue(value string) string {
-	if value == "" {
-		return "<empty>"
-	}
-
-	if utf8.ValidString(value) {
-		return value
-	}
-
-	return "<invalid>"
 }

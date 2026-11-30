@@ -5,7 +5,6 @@ import (
 	"slices"
 
 	"github.com/hydroan/gst/internal/gst"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 )
 
 // maxRoleHierarchy is how many links a subject may reach a role through,
@@ -216,20 +215,12 @@ func (r *rbac) hasRoleLink(ptype string, subject string, role string, domain ...
 // allow, a missing step for a denial — and leaves the other label empty, so a
 // series always answers the question its effect can answer.
 func countDecision(decision gst.Decision, err error) {
-	// The counter is created by prommetrics.Init, which bootstrap runs long
-	// before the first request. A process that never ran bootstrap, which is
-	// what a test is, still has to be able to decide.
-	if prommetrics.AuthzDecisionsTotal == nil {
-		return
-	}
 	switch {
 	case err != nil:
-		prommetrics.AuthzDecisionsTotal.WithLabelValues("error", "", "").Inc()
+		decisionsTotal.WithLabelValues("error", "", "").Inc()
 	case decision.Allowed:
-		prommetrics.AuthzDecisionsTotal.
-			WithLabelValues(string(EffectAllow), string(decision.Source), "").Inc()
+		decisionsTotal.WithLabelValues(string(EffectAllow), string(decision.Source), "").Inc()
 	default:
-		prommetrics.AuthzDecisionsTotal.
-			WithLabelValues(string(EffectDeny), "", string(decision.Reason)).Inc()
+		decisionsTotal.WithLabelValues(string(EffectDeny), "", string(decision.Reason)).Inc()
 	}
 }

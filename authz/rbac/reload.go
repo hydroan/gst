@@ -8,7 +8,6 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/logger"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 	"go.uber.org/zap"
 )
 
@@ -263,15 +262,9 @@ func (r *rbac) scheduleReloadRetry() {
 func publishPolicyDivergence(diverged bool) {
 	policiesDiverged.Store(diverged)
 
-	// The gauge is created by prommetrics.Init, which bootstrap runs long
-	// before anything can write a policy. A process that never ran bootstrap,
-	// which is what a test is, still has to be able to reload.
-	if prommetrics.AuthzPolicyDiverged == nil {
-		return
-	}
 	if diverged {
-		prommetrics.AuthzPolicyDiverged.Set(1)
+		policyDivergence.Set(1)
 		return
 	}
-	prommetrics.AuthzPolicyDiverged.Set(0)
+	policyDivergence.Set(0)
 }

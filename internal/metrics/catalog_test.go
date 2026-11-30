@@ -1,0 +1,61 @@
+package metrics_test
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	_ "github.com/hydroan/gst/authz/rbac"
+	_ "github.com/hydroan/gst/internal/audit"
+	_ "github.com/hydroan/gst/internal/grpcserver"
+	_ "github.com/hydroan/gst/internal/middleware"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
+)
+
+// described reads the name and the labels of a metric out of what its
+// descriptor prints. A descriptor keeps both to itself, and a metric with
+// labels is gathered only once it has a series, so the descriptors the
+// registry hands out are the one view there is of every metric registered.
+var described = regexp.MustCompile(`fqName: "([^"]+)".*variableLabels: \{([^}]*)\}`)
+
+// TestTheMetricsOfTheFramework pins the metrics the packages imported above
+// register on the default registry, the one the metrics endpoint serves, by
+// name and by label: what the OpenTelemetry semantic conventions name under
+// the conventions' names and attributes, and what only the framework has
+// under gst_. A metric one of them adds, renames or relabels shows up here,
+// beside the list README.md gives. The test sees the packages it imports and
+// no others: a package that begins to register metrics joins the imports.
+func TestTheMetricsOfTheFramework(t *testing.T) {
+	registry, ok := prometheus.DefaultRegisterer.(*prometheus.Registry)
+	require.True(t, ok, "the default registerer is the default registry")
+	descs := make(chan *prometheus.Desc)
+	go func() {
+		registry.Describe(descs)
+		close(descs)
+	}()
+	registered := map[string][]string{}
+	for desc := range descs {
+		found := described.FindStringSubmatch(desc.String())
+		require.NotNil(t, found, desc.String())
+		name := found[1]
+		if !strings.HasPrefix(name, "gst_") && !strings.HasPrefix(name, "http_server_") && !strings.HasPrefix(name, "rpc_server_") {
+			continue
+		}
+		labels := []string{}
+		if found[2] != "" {
+			labels = strings.Split(found[2], ",")
+		}
+		registered[name] = labels
+	}
+
+	require.Equal(t, map[string][]string{
+		"http_server_request_duration_seconds": {
+			"http_request_method", "url_scheme", "http_route", "http_response_status_code", "error_type", "network_protocol_version",
+		},
+		"rpc_server_call_duration_seconds": {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
+		"gst_authz_decisions_total":        {"effect", "allowed_by", "denied_by"},
+		"gst_authz_policy_diverged":        {},
+		"gst_audit_write_failures_total":   {},
+	}, registered)
+}

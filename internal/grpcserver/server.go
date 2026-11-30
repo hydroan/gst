@@ -123,9 +123,6 @@ func Run() error {
 		log.Debugw("grpc server not started: no service registered")
 		return nil
 	}
-	if err = registerServerMetrics(); err != nil {
-		return err
-	}
 	// The streams of the server watch stopping, which Stop ends; a Run
 	// that fails before serving ends it itself.
 	stopping, stop := context.WithCancel(context.Background())
@@ -159,9 +156,7 @@ func Run() error {
 	for name := range srv.GetServiceInfo() {
 		healthServer.SetServingStatus(name, grpc_health_v1.HealthCheckResponse_SERVING)
 	}
-	// Every method's series exist from the start, at zero, so a dashboard
-	// finds them before the first call.
-	serverMetrics.InitializeMetrics(srv)
+	presetCalls(srv)
 
 	addr := net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.Port))
 	lis, err := net.Listen("tcp", addr)

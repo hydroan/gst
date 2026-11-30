@@ -166,24 +166,27 @@ func enterCall(ctx context.Context, fullMethod string) *callScope {
 	return &callScope{ctx: ctx, fullMethod: fullMethod, record: c, meta: meta, traceID: traceID, start: start}
 }
 
-// leave writes the access-log entry of the call, which ended with err, and
-// returns the error the call is answered with: err as it is when the call
-// answers it so (see answeredAsIs), Internal otherwise. The entry's error
-// field carries the status message of a failed call, or err itself when
-// the call answers Internal for it, the way the HTTP access log carries
-// the error of a response the listener could not encode.
+// leave records the call, which ended with err, in the metrics (see
+// observeCall), writes its access-log entry, the duration the one the metric
+// records, and returns the error the call is answered with: err as it is when
+// the call answers it so (see answeredAsIs), Internal otherwise. The entry's
+// error field carries the status message of a failed call, or err itself when
+// the call answers Internal for it, the way the HTTP access log carries the
+// error of a response the listener could not encode.
 func (s *callScope) leave(err error) error {
 	mapped := err != nil && !answeredAsIs(err)
 	answer := err
 	if mapped {
 		answer = StatusError(err)
 	}
+	st := statusOf(answer)
+	elapsed := time.Since(s.start)
+	observeCall(s.fullMethod, st.Code(), elapsed)
 	if logger.GRPC == nil {
 		// A process that never initialized its loggers, which bootstrap
 		// always does before Run; its other loggers drop entries too.
 		return answer
 	}
-	st := statusOf(answer)
 	fields := make([]zapcore.Field, 0, accessLogFieldCap)
 	fields = append(
 		fields,
@@ -197,7 +200,7 @@ func (s *callScope) leave(err error) error {
 		logfield.Path(s.meta.Path()),
 		zap.String("ip", s.meta.ClientIP()),
 		zap.String("user_agent", s.meta.UserAgent()),
-		logfield.Duration(time.Since(s.start)),
+		logfield.Duration(elapsed),
 	)
 	if err != nil {
 		text := st.Message()

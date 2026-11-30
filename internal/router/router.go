@@ -170,10 +170,14 @@ func Init() error {
 	//                          draining. Nothing else; the readiness body is
 	//                          fixed text precisely because this is unguarded.
 	//   /metrics               The routes that have actually been served, as
-	//                          gin route patterns, with their request counts
-	//                          and latencies by status; the database table
-	//                          names behind the cache counters; process memory,
-	//                          CPU, uptime and build info.
+	//                          gin route patterns, and the gRPC methods, with
+	//                          their request counts and latencies by status;
+	//                          the authorization decisions by outcome, and
+	//                          whether the policy in memory still agrees with
+	//                          storage; the audit events that never reached
+	//                          the sink; the database connection pools;
+	//                          process memory and CPU, the Go runtime and
+	//                          build info.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and

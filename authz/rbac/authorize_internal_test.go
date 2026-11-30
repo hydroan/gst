@@ -5,9 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	prommetrics "github.com/hydroan/gst/internal/metrics"
-	"github.com/prometheus/client_golang/prometheus"
-	io_prometheus_client "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 )
 
 // TestAuthorizeNamesTheGrantingRule covers one case per branch a decision can
@@ -375,14 +373,25 @@ func newAuthorizeFixture(t *testing.T) *rbac {
 // is read for. Each carries only the label its effect can fill, so a denial
 // counted by reason cannot be mistaken for one allowed by a rule kind.
 func TestAuthorizeCountsEveryDecision(t *testing.T) {
-	prommetrics.AuthzDecisionsTotal = prometheus.NewCounterVec(
-		prometheus.CounterOpts{Name: "authz_decisions_probe"},
-		[]string{"effect", "allowed_by", "denied_by"},
-	)
-	t.Cleanup(func() { prommetrics.AuthzDecisionsTotal = nil })
-
 	r := newAuthorizeFixture(t)
 	ctx := context.Background()
+
+	counted := []struct {
+		effect    string
+		allowedBy string
+		deniedBy  string
+		want      float64
+	}{
+		{string(EffectAllow), string(GrantSourceRole), "", 1},
+		{string(EffectDeny), "", string(DenyReasonNoRole), 1},
+		{string(EffectDeny), "", string(DenyReasonNoPolicy), 1},
+	}
+	// The counter is the process's own and holds the decisions of every test
+	// that ran before this one: what is pinned is what the three below add.
+	before := make([]float64, len(counted))
+	for i, c := range counted {
+		before[i] = testutil.ToFloat64(decisionsTotal.WithLabelValues(c.effect, c.allowedBy, c.deniedBy))
+	}
 
 	// One of each outcome: a member reaching its role's object, a subject
 	// holding no role at all, and that same member reaching an object no
@@ -399,26 +408,18 @@ func TestAuthorizeCountsEveryDecision(t *testing.T) {
 		}
 	}
 
-	for _, c := range []struct {
-		effect    string
-		allowedBy string
-		deniedBy  string
-		want      float64
-	}{
-		{string(EffectAllow), string(GrantSourceRole), "", 1},
-		{string(EffectDeny), "", string(DenyReasonNoRole), 1},
-		{string(EffectDeny), "", string(DenyReasonNoPolicy), 1},
-	} {
-		var metric io_prometheus_client.Metric
-		counter, err := prommetrics.AuthzDecisionsTotal.GetMetricWithLabelValues(c.effect, c.allowedBy, c.deniedBy)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := counter.Write(&metric); err != nil {
-			t.Fatal(err)
-		}
-		if got := metric.GetCounter().GetValue(); got != c.want {
+	for i, c := range counted {
+		got := testutil.ToFloat64(decisionsTotal.WithLabelValues(c.effect, c.allowedBy, c.deniedBy)) - before[i]
+		if got != c.want {
 			t.Errorf("%s/%s/%s: expected %v, got %v", c.effect, c.allowedBy, c.deniedBy, c.want, got)
 		}
+	}
+
+	problems, err := testutil.CollectAndLint(decisionsTotal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) > 0 {
+		t.Errorf("the counter is not named and described the way Prometheus asks: %v", problems)
 	}
 }

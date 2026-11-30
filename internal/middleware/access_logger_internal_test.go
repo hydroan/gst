@@ -8,9 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/logger"
-	prommetrics "github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/requestctx"
-	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -30,8 +28,6 @@ func TestAccessLoggerFieldsFitTheCapacityInTheWorstCase(t *testing.T) {
 	originalLogger := logger.HTTP
 	logger.HTTP = zap.New(core)
 	t.Cleanup(func() { logger.HTTP = originalLogger })
-
-	standInRequestMetrics(t)
 
 	router := gin.New()
 	router.Use(requestTrace(), accessLogger())
@@ -63,8 +59,6 @@ func TestAccessLoggerCarriesTheTenantTheRequestActsIn(t *testing.T) {
 	originalLogger := logger.HTTP
 	logger.HTTP = zap.New(core)
 	t.Cleanup(func() { logger.HTTP = originalLogger })
-	standInRequestMetrics(t)
-
 	router := gin.New()
 	router.Use(accessLogger())
 	router.GET("/api/records", func(c *gin.Context) {
@@ -83,18 +77,4 @@ func TestAccessLoggerCarriesTheTenantTheRequestActsIn(t *testing.T) {
 	require.Len(t, entries, 2)
 	require.Equal(t, "alpha", entries[0].ContextMap()[requestctx.KeyTenantID])
 	require.Empty(t, entries[1].ContextMap()[requestctx.KeyTenantID], "a request that established no tenant logs the field empty")
-}
-
-// standInRequestMetrics replaces the request metrics for the test, rather
-// than building them with prommetrics.Init, which registers with the default
-// registry and so cannot run twice.
-func standInRequestMetrics(t *testing.T) {
-	t.Helper()
-	labels := []string{"method", "path", "status"}
-	originalTotal, originalDuration := prommetrics.HTTPRequestsTotal, prommetrics.HTTPRequestDuration
-	prommetrics.HTTPRequestsTotal = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "http_requests_probe"}, labels)
-	prommetrics.HTTPRequestDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "http_request_duration_probe"}, labels)
-	t.Cleanup(func() {
-		prommetrics.HTTPRequestsTotal, prommetrics.HTTPRequestDuration = originalTotal, originalDuration
-	})
 }
