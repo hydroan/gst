@@ -93,23 +93,21 @@ func TestUpgradeCopiesTheModulesAgainAndGenerates(t *testing.T) {
 		t.Fatal(err)
 	}
 	var copyErr error
-	if output := captureOutput(t, func() { copyErr = runModuleCopy("logmgmt", moduleCopyOptions{Yes: true}) }); copyErr != nil {
+	if output := captureOutput(t, func() { copyErr = runModuleCopy("mfa", moduleCopyOptions{Yes: true}) }); copyErr != nil {
 		t.Fatalf("runModuleCopy() error = %v:\n%s", copyErr, output)
 	}
-	// The project makes the assembly calls the module declares, which gg gen
+	// The project makes the assembly call the module declares, which gg gen
 	// holds every project with a copy of the module to.
 	writeProjectFile(t, filepath.Join("module", "module.go"), `package module
 
 import (
-	"github.com/hydroan/gst/audit"
 	"github.com/hydroan/gst/authn"
 
-	servicelogmgmt "tmpapp/service/logmgmt"
+	servicemfa "tmpapp/service/mfa"
 )
 
 func init() {
-	authn.AddLoginObserver(servicelogmgmt.RecordLoginEvent)
-	audit.Register(servicelogmgmt.RecordOperation)
+	authn.SetLoginSecondFactorVerifier(servicemfa.LoginSecondFactorVerifier)
 }
 `)
 	goGet := goGetFramework
@@ -119,12 +117,12 @@ func init() {
 	}
 	t.Cleanup(func() { goGetFramework = goGet })
 
-	edited := filepath.Join("model", "logmgmt", "loginlog.go")
-	added := filepath.Join("model", "logmgmt", "extra.go")
-	generated := filepath.Join("model", "logmgmt", "operationlog.gen.go")
+	edited := filepath.Join("model", "mfa", "totp_device.go")
+	added := filepath.Join("model", "mfa", "extra.go")
+	generated := filepath.Join("model", "mfa", "totp_device.gen.go")
 	copiedSource := readProjectFile(t, edited)
 	writeProjectFile(t, edited, copiedSource+"\n// Edited by the project.\n")
-	writeProjectFile(t, added, "package logmgmt\n")
+	writeProjectFile(t, added, "package mfa\n")
 	if err := os.Remove(generated); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +137,7 @@ func init() {
 	}
 	for _, want := range []string{
 		"  ⚠ Copying a module again overwrites what the project changed under model/<module> and service/<module>, and deletes the files there the framework does not have\n",
-		"\n? Copy module logmgmt again from the framework? (y/N): ",
+		"\n? Copy module mfa again from the framework? (y/N): ",
 		"  → Upgrade canceled: nothing was changed\n",
 	} {
 		if !strings.Contains(asked, want) {

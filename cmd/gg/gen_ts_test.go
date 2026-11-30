@@ -278,7 +278,7 @@ func TestGenTypeScriptRunCoversTheRoutesRegisteredAtRunTime(t *testing.T) {
 		"helloworld.ts":  {"export interface Req {", "export interface Helloworld2 {"},
 		"iam/account.ts": {"export interface LoginReq {", "export type LoginRsp = $iam$session.AuthenticatedSessionRsp;"},
 		"iam/session.ts": {"export interface AuthenticatedSessionRsp {"},
-		"logmgmt.ts":     {"export interface LoginLog {", `export type LoginStatus = "success" | "failure" | "logout";`},
+		"iam/user.ts":    {"export interface AdminUserView {", `export type UserStatus = "active" | "inactive" | "locked";`},
 		"mfa.ts":         {"export interface TOTPConfirmReq {"},
 		"version.ts":     {"export interface VersionRsp {"},
 	} {
@@ -312,7 +312,6 @@ import (
 	"github.com/hydroan/gst/module/email"
 	"github.com/hydroan/gst/module/helloworld"
 	"github.com/hydroan/gst/module/iam"
-	"github.com/hydroan/gst/module/logmgmt"
 	"github.com/hydroan/gst/module/mfa"
 	versionmod "github.com/hydroan/gst/module/version"
 	"github.com/hydroan/gst/service"
@@ -342,7 +341,6 @@ func init() {
 	email.Register()
 	helloworld.Register()
 	iam.Register()
-	logmgmt.Register()
 	mfa.Register()
 	versionmod.Register()
 

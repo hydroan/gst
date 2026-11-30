@@ -105,7 +105,6 @@ type Config struct {
 	RocketMQ      `json:"rocketmq" mapstructure:"rocketmq" ini:"rocketmq" yaml:"rocketmq"`
 	Debug         `json:"debug" mapstructure:"debug" ini:"debug" yaml:"debug"`
 	Audit         `json:"audit" mapstructure:"audit" ini:"audit" yaml:"audit"`
-	Logmgmt       `json:"logmgmt" mapstructure:"logmgmt" ini:"logmgmt" yaml:"logmgmt"`
 }
 
 // section is a section of Config setting the defaults of its keys on v:
@@ -130,7 +129,7 @@ func (c *Config) sections() []section {
 		&c.Database, &c.Sqlite, &c.Postgres, &c.MySQL, &c.Clickhouse, &c.Redis, &c.OTEL,
 		&c.Elasticsearch, &c.Mongo, &c.Kafka, &c.Ldap, &c.Influxdb, &c.Minio, &c.Mqtt,
 		&c.Nats, &c.Etcd, &c.Cassandra, &c.Scylla, &c.RethinkDB, &c.RocketMQ, &c.Debug,
-		&c.Audit, &c.Logmgmt,
+		&c.Audit,
 	}
 }
 
