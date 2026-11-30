@@ -1648,7 +1648,7 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | 端点 | 暴露什么 |
 | --- | --- |
 | `/-/healthz`、`/-/readyz` | 进程是否存活、是否正在停机，此外没有别的 |
-| `/metrics` | 已被访问过的路由（gin 路由模式）和 gRPC 方法及其请求数与延迟分布、权限判定的结果分布、数据库连接池、进程内存与 CPU、构建信息；清单见下面「指标」一节 |
+| `/metrics` | 已被访问过的路由（gin 路由模式）和 gRPC 方法及其请求数与延迟分布、正在处理的请求数与打开着的长连接数、接住的 panic 数、权限判定的结果分布、数据库连接池、进程内存与 CPU、构建信息；清单见下面「指标」一节 |
 | `/openapi.json` | 本服务注册的全部路由，以及每个路由的请求模型、成功响应与会答的失败状态 |
 | `/docs` | 同一份文档的 Swagger UI 渲染；页面资源编译进二进制，不从任何 CDN 加载脚本，离线可用 |
 | gRPC 的 `grpc.health.v1.Health` 与反射服务 | 进程和每个服务是否在服务，以及注册了哪些服务和消息；不经过项目挂的任何拦截器，`Register` 的通用拦截器和 `RegisterAuth` 的认证拦截器都不经过 |
@@ -1661,6 +1661,11 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | --- | --- | --- |
 | `http_server_request_duration_seconds` | 每个 HTTP 请求的耗时（直方图，次数即请求数）；事件流与 WebSocket 连接记整段时长 | `http_request_method`（约定之外的方法记 `_OTHER`）、`url_scheme`、`http_route`（路由模式，没匹配到路由时为空）、`http_response_status_code`、`error_type`（状态码 500 及以上时填状态码，其余为空）、`network_protocol_version` |
 | `rpc_server_call_duration_seconds` | 每次 gRPC 调用的耗时（直方图，次数即调用数）；流式调用记整段时长 | `rpc_system_name`（固定 `grpc`）、`rpc_method`（`包.服务/方法`）、`rpc_status_code`（`OK`、`NOT_FOUND` 这种写法）、`error_type`（`UNKNOWN`、`DEADLINE_EXCEEDED`、`UNIMPLEMENTED`、`INTERNAL`、`UNAVAILABLE`、`DATA_LOSS` 这六种状态时填状态名，其余为空） |
+| `http_server_active_requests` | 正在处理的 HTTP 请求数，打开着的事件流与 WebSocket 连接也算 | `http_request_method`、`url_scheme` |
+| `gst_stream_active_connections` | 打开着的长连接数：事件流、WebSocket 连接、gRPC 流 | `transport`（`server_sent_events`、`web_sockets`、`grpc`） |
+| `gst_stream_connection_duration_seconds` | 一条长连接从打开到结束的时长（直方图，次数即结束的连接数） | `transport`、`status`（`normal_closure` 正常结束，`app_shutdown` 服务停机时结束） |
+| `gst_panics_recovered_total` | 接住的 panic 数；客户端断开连接引起的不算 | `kind`（`http`、`grpc`） |
+| `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `gst_authz_decisions_total` | 权限判定次数 | `effect`、`allowed_by`、`denied_by` |
 | `gst_authz_policy_diverged` | 本进程内存里的权限策略是否已与存储不一致，1 为不一致 | 无 |
 | `gst_audit_write_failures_total` | 没能交给出口的审计事件数 | 无 |
