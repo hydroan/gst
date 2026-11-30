@@ -16,8 +16,11 @@ import (
 	coderwebsocket "github.com/coder/websocket"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
+	"github.com/prometheus/client_golang/prometheus"
+	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 )
 
@@ -615,6 +618,85 @@ func TestContextEndsWhenTheServerShutsDown(t *testing.T) {
 	beginShutdown()
 	require.ErrorIs(t, await(t, ended), streamctx.ErrServerShutdown)
 	require.Equal(t, coderwebsocket.StatusGoingAway, coderwebsocket.CloseStatus(closedWith(t, client)))
+}
+
+// TestAnAcceptedConnectionIsCountedAsAStreamTheServerHolds proves what an
+// accepted connection is to the stream metrics, on the default registry, the
+// one the metrics endpoint serves: one of the open streams of its transport,
+// gst_stream_active_connections, from Accept until it is closed, and then one
+// observation of gst_stream_connection_duration_seconds — as a stream that
+// closed normally, or, when the shutdown of the server ended it, as one the
+// shutdown ended.
+func TestAnAcceptedConnectionIsCountedAsAStreamTheServerHolds(t *testing.T) {
+	sample := func(family string, labels map[string]string) *io_prometheus_client.Metric {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, f := range families {
+			if f.GetName() != family {
+				continue
+			}
+		samples:
+			for _, m := range f.GetMetric() {
+				for _, pair := range m.GetLabel() {
+					if want, ok := labels[pair.GetName()]; ok && want != pair.GetValue() {
+						continue samples
+					}
+				}
+				return m
+			}
+		}
+		return nil
+	}
+	held := func() float64 {
+		return sample("gst_stream_active_connections", map[string]string{"transport": metrics.TransportWebSockets}).GetGauge().GetValue()
+	}
+	lasted := func(status string) uint64 {
+		labels := map[string]string{"transport": metrics.TransportWebSockets, "status": status}
+		return sample("gst_stream_connection_duration_seconds", labels).GetHistogram().GetSampleCount()
+	}
+
+	for name, tt := range map[string]struct {
+		shutdown bool
+		status   string
+	}{
+		"a connection its service closed":               {status: "normal_closure"},
+		"a connection the shutdown of the server ended": {shutdown: true, status: "app_shutdown"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			heldBefore, lastedBefore := held(), lasted(tt.status)
+			shutdown, beginShutdown := context.WithCancel(context.Background())
+			defer beginShutdown()
+			accepted, release, closed := make(chan error, 1), make(chan struct{}), make(chan struct{})
+			url := serve(t, func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r.WithContext(streamctx.WithServerShutdown(r.Context(), shutdown)), nil, time.Second)
+				accepted <- err
+				if err != nil {
+					return
+				}
+				select {
+				case <-release:
+				case <-conn.Context().Done():
+				}
+				conn.Close(context.Cause(conn.Context()))
+				close(closed)
+			})
+
+			client := dialLibrary(t, url)
+			require.NoError(t, await(t, accepted))
+			require.InDelta(t, heldBefore+1, held(), 0, "an accepted connection is a stream the server holds")
+
+			if tt.shutdown {
+				beginShutdown()
+			} else {
+				close(release)
+			}
+			// The client reads the close, which is what the server's waits for.
+			require.Error(t, closedWith(t, client))
+			await(t, closed)
+			require.InDelta(t, heldBefore, held(), 0, "a closed connection is out of the count")
+			require.Equal(t, lastedBefore+1, lasted(tt.status))
+		})
+	}
 }
 
 // TestSendFailsWhenTheClientStopsReading proves a client that stops reading

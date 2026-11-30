@@ -9,6 +9,7 @@ import (
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/grpcserver"
 	_ "github.com/hydroan/gst/internal/middleware"
+	_ "github.com/hydroan/gst/internal/sse"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
@@ -53,9 +54,15 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"http_server_request_duration_seconds": {
 			"http_request_method", "url_scheme", "http_route", "http_response_status_code", "error_type", "network_protocol_version",
 		},
-		"rpc_server_call_duration_seconds": {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
-		"gst_authz_decisions_total":        {"effect", "allowed_by", "denied_by"},
-		"gst_authz_policy_diverged":        {},
-		"gst_audit_write_failures_total":   {},
+		"http_server_active_requests":            {"http_request_method", "url_scheme"},
+		"rpc_server_call_duration_seconds":       {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
+		"gst_stream_active_connections":          {"transport"},
+		"gst_stream_connection_duration_seconds": {"transport", "status"},
+		"gst_panics_recovered_total":             {"kind"},
+		"gst_sse_events_published_total":         {},
+		"gst_sse_events_dropped_total":           {},
+		"gst_authz_decisions_total":              {"effect", "allowed_by", "denied_by"},
+		"gst_authz_policy_diverged":              {},
+		"gst_audit_write_failures_total":         {},
 	}, registered)
 }

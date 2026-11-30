@@ -15,6 +15,7 @@ import (
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/response"
 	"github.com/hydroan/gst/internal/tracing"
 	"go.uber.org/zap"
@@ -36,7 +37,8 @@ func recovery() gin.HandlerFunc {
 // recoveryWithTracing returns a gin.HandlerFunc (middleware) that recovers from
 // any panics and logs requests using uber-go/zap. All errors are logged using
 // zap.Error(). stack means whether output the stack info. The stack info is
-// easy to find where the error occurs but the stack info is too large.
+// easy to find where the error occurs but the stack info is too large. A
+// panic it recovers from counts in the metrics (see metrics.PanicRecovered).
 func recoveryWithTracing(log *zap.Logger, stack bool) gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
 		// The panic goes on the request's span; the error describing it is
@@ -56,6 +58,11 @@ func recoveryWithTracing(log *zap.Logger, stack bool) gin.HandlerFunc {
 				}
 			}
 		}
+
+		// A connection its client broke never reaches here: gin's recovery
+		// answers that one itself, so it is not counted as a panic the
+		// listener recovered from.
+		metrics.PanicRecovered(metrics.KindHTTP)
 
 		if log != nil {
 			httpRequest, _ := httputil.DumpRequest(c.Request, false)

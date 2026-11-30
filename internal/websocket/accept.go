@@ -12,6 +12,7 @@ import (
 	"github.com/cockroachdb/errors"
 	coderwebsocket "github.com/coder/websocket"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/streamctx"
 )
 
@@ -55,6 +56,7 @@ func Accept(w http.ResponseWriter, r *http.Request, origins []string, writeTimeo
 		recvClosed:   make(chan struct{}),
 	}
 	hold(conn)
+	conn.closed = metrics.StreamOpened(metrics.TransportWebSockets)
 	go conn.read()
 	go conn.beat(heartbeatInterval)
 	return conn, nil

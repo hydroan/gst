@@ -6,6 +6,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/streamctx"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -33,12 +34,20 @@ var errServerShutdown = errors.New("grpc: the server is shutting down")
 // the tracing, records the stream as Unavailable. A client stream that
 // answered before its context ended keeps its answer: a response already
 // built is not thrown away for a retry that would repeat its writes.
+//
+// The stream counts among the streams the server holds for as long as its
+// handler runs (see metrics.StreamOpened), as one the stop ended when its
+// context ended with the shutdown.
 func streamShutdown(stopping context.Context) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		ctx, cancel := context.WithCancelCause(ss.Context())
 		defer cancel(nil)
 		stopWatch := context.AfterFunc(stopping, func() { cancel(errServerShutdown) })
 		defer stopWatch()
+		// Deferred after the watch and the cancel, so it reads the cause
+		// before either of them ends the context.
+		closed := metrics.StreamOpened(metrics.TransportGRPC)
+		defer func() { closed(errors.Is(context.Cause(ctx), errServerShutdown)) }()
 		err := handler(srv, &shutdownStream{ServerStream: ss, ctx: ctx})
 		switch {
 		case !errors.Is(context.Cause(ctx), errServerShutdown):

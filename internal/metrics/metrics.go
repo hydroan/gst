@@ -5,7 +5,9 @@
 // registry, the one the metrics endpoint serves: a metric registers there as
 // it is built (see promauto), so a registration that cannot stand — a name
 // taken twice — ends the process as it starts. What two packages have to
-// write the same lives here, so that neither owns it.
+// write the same lives here, so that neither owns it: a label they share, and
+// the metrics more than one of them records — the streams the server holds
+// (see StreamOpened) and the panics it recovered from (see PanicRecovered).
 //
 // The metrics of what the OpenTelemetry semantic conventions name — an HTTP
 // request served, a gRPC call served — carry the names and the attributes the

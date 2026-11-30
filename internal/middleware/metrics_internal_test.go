@@ -2,8 +2,11 @@ package middleware
 
 import (
 	"crypto/tls"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"syscall"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -106,6 +109,82 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 	problems, err := testutil.CollectAndLint(requestDuration)
 	require.NoError(t, err)
 	require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
+}
+
+// TestRequestsInFlightAreCountedInTheActiveRequests pins
+// http_server_active_requests, the conventions' http.server.active_requests:
+// a request counts, under its method and the scheme it arrived over, from
+// the moment the listener has it until it is answered, and a panic past the
+// logger takes it out of the count as an answer does.
+func TestRequestsInFlightAreCountedInTheActiveRequests(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	originalLogger := logger.HTTP
+	logger.HTTP = zap.NewNop()
+	t.Cleanup(func() { logger.HTTP = originalLogger })
+	inFlight := func() float64 {
+		return testutil.ToFloat64(activeRequests.WithLabelValues(http.MethodGet, "http"))
+	}
+
+	var during float64
+	router := gin.New()
+	router.Use(accessLogger())
+	router.GET("/api/held-samples", func(c *gin.Context) {
+		during = inFlight()
+		c.Status(http.StatusOK)
+	})
+	router.GET("/api/failing-samples", func(*gin.Context) { panic("probe failed") })
+	before := inFlight()
+
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/held-samples", nil))
+	require.InDelta(t, before+1, during, 0, "a request counts while it is being answered")
+	require.InDelta(t, before, inFlight(), 0, "and no longer once it is")
+
+	require.Panics(t, func() {
+		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/failing-samples", nil))
+	})
+	require.InDelta(t, before, inFlight(), 0, "a panic past the logger takes the request out of the count as well")
+
+	problems, err := testutil.CollectAndLint(activeRequests)
+	require.NoError(t, err)
+	require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
+}
+
+// TestPanicsTheListenerRecoveredFromAreCounted pins the HTTP listener's part
+// of gst_panics_recovered_total, on the default registry, the one the metrics
+// endpoint serves: a panic of a handler counts once; a connection its client
+// broke, which gin's recovery answers before the listener's own runs, does
+// not.
+func TestPanicsTheListenerRecoveredFromAreCounted(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recoveredFrom := func() float64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, family := range families {
+			if family.GetName() != "gst_panics_recovered_total" {
+				continue
+			}
+			for _, series := range family.GetMetric() {
+				if series.GetLabel()[0].GetValue() == metrics.KindHTTP {
+					return series.GetCounter().GetValue()
+				}
+			}
+		}
+		require.Fail(t, "gst_panics_recovered_total has no series of the HTTP listener on the default registry")
+		return 0
+	}
+	router := gin.New()
+	router.Use(recoveryWithTracing(nil, false))
+	router.GET("/api/failing-samples", func(*gin.Context) { panic("probe failed") })
+	router.GET("/api/gone-samples", func(*gin.Context) {
+		panic(&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)})
+	})
+	before := recoveredFrom()
+
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/failing-samples", nil))
+	require.InDelta(t, before+1, recoveredFrom(), 0)
+
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/gone-samples", nil))
+	require.InDelta(t, before+1, recoveredFrom(), 0, "a connection its client broke is no panic of a handler")
 }
 
 // histogramCount returns how many observations the series holds.

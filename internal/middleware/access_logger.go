@@ -28,11 +28,17 @@ func accessLogger() gin.HandlerFunc {
 		start := time.Now()
 		path := c.Request.URL.Path
 		query := c.Request.URL.RawQuery
+		// The request counts as one in flight from here until the entry is
+		// written, whatever ends it.
+		method, scheme := knownMethod(c.Request.Method), requestScheme(c)
+		active := activeRequests.WithLabelValues(method, scheme)
+		active.Inc()
+		defer active.Dec()
 		c.Next()
 
 		// The duration the metric records is the one the entry logs.
 		elapsed := time.Since(start)
-		observeRequest(c, elapsed)
+		observeRequest(c, method, scheme, elapsed)
 
 		// Add tracing information to logs.
 		span := requestSpan(c)

@@ -81,6 +81,9 @@ type Conn struct {
 	// stopWatch releases the watch an accepted connection keeps on the
 	// shutdown of its server.
 	stopWatch func()
+	// closed takes an accepted connection out of the streams the metrics
+	// count as open (see metrics.StreamOpened).
+	closed func(shutdown bool)
 
 	// messages hands Recv what read reads. read closes it once the peer has
 	// no more to send, having set ended to what Recv answers from then on.
@@ -200,7 +203,8 @@ func (c *Conn) Close(err error) int {
 
 // shut closes the connection with status and reason, the first time alone:
 // its context ends with cause, the peer is told and given a moment to
-// acknowledge, and an accepted connection is no longer one Drain waits for.
+// acknowledge, and an accepted connection is no longer one Drain waits for,
+// nor one of the streams the metrics count as open (see metrics.StreamOpened).
 // The context ends before the peer is told, so that the cause is that of the
 // close the peer reads, whatever notices the connection ending next.
 func (c *Conn) shut(status coderwebsocket.StatusCode, reason string, cause error) {
@@ -214,6 +218,7 @@ func (c *Conn) shut(status coderwebsocket.StatusCode, reason string, cause error
 		}
 		if c.accepted {
 			release(c)
+			c.closed(errors.Is(context.Cause(c.ctx), streamctx.ErrServerShutdown))
 		}
 	})
 }

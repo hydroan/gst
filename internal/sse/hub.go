@@ -125,8 +125,9 @@ func (h *Hub) Subscribe(topics ...string) (<-chan Event, func()) {
 
 // Publish delivers the event to every subscriber of the topic. It never
 // blocks: a full subscriber first loses its oldest buffered event, and if
-// the consumer races the refill, the new event is dropped instead. Publishing
-// to a topic without subscribers, or on a closed hub, is a no-op.
+// the consumer races the refill, the new event is dropped instead. An event
+// published to a topic without subscribers reaches no one and counts as
+// published all the same; publishing on a closed hub does nothing.
 func (h *Hub) Publish(topic string, event Event) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
@@ -134,6 +135,7 @@ func (h *Hub) Publish(topic string, event Event) {
 		return
 	}
 	h.published.Add(1)
+	eventsPublishedTotal.Inc()
 	for sub := range h.topics[topic] {
 		select {
 		case sub.ch <- event:
@@ -144,6 +146,7 @@ func (h *Hub) Publish(topic string, event Event) {
 		select {
 		case <-sub.ch:
 			h.dropped.Add(1)
+			eventsDroppedTotal.Inc()
 		default:
 		}
 		select {
@@ -152,6 +155,7 @@ func (h *Hub) Publish(topic string, event Event) {
 			// The consumer drained and refilled concurrently; count the new
 			// event as the dropped one.
 			h.dropped.Add(1)
+			eventsDroppedTotal.Inc()
 		}
 	}
 }

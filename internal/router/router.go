@@ -172,12 +172,15 @@ func Init() error {
 	//   /metrics               The routes that have actually been served, as
 	//                          gin route patterns, and the gRPC methods, with
 	//                          their request counts and latencies by status;
-	//                          the authorization decisions by outcome, and
-	//                          whether the policy in memory still agrees with
-	//                          storage; the audit events that never reached
-	//                          the sink; the database connection pools;
-	//                          process memory and CPU, the Go runtime and
-	//                          build info.
+	//                          how many requests are being answered and how
+	//                          many streams are open; the panics the servers
+	//                          recovered from; the events the hubs published
+	//                          and lost; the authorization decisions by
+	//                          outcome, and whether the policy in memory
+	//                          still agrees with storage; the audit events
+	//                          that never reached the sink; the database
+	//                          connection pools; process memory and CPU, the
+	//                          Go runtime and build info.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and

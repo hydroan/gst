@@ -9,6 +9,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/streamctx"
 )
 
@@ -218,6 +219,11 @@ func serve(w http.ResponseWriter, r *http.Request, fn func(conn *Conn) error, op
 
 	stream, stopStream := streamctx.New(r.Context())
 	defer stopStream()
+	// The stream counts among the streams the server holds from here until
+	// the callback returns (see metrics.StreamOpened), as one the shutdown
+	// ended when its context says so.
+	closed := metrics.StreamOpened(metrics.TransportServerSentEvents)
+	defer func() { closed(errors.Is(context.Cause(stream), streamctx.ErrServerShutdown)) }()
 	conn := &Conn{
 		w:           w,
 		flusher:     flusher,

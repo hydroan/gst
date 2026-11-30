@@ -8,6 +8,7 @@ import (
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -32,9 +33,14 @@ func TestAPanicAnswersInternalAndIsLoggedWithItsStack(t *testing.T) {
 	const traceID = "0f0e0d0c0b0a09080706050403020100"
 	ctx = metadata.AppendToOutgoingContext(ctx, "x-trace-id", traceID)
 	var header metadata.MD
+	recoveredFrom := func() float64 {
+		return metricSample(t, "gst_panics_recovered_total", map[string]string{"kind": metrics.KindGRPC}).GetCounter().GetValue()
+	}
+	before := recoveredFrom()
 
 	err := call(ctx, conn, "Boom", grpc.Header(&header))
 
+	require.InDelta(t, before+1, recoveredFrom(), 0, "the panic counts in gst_panics_recovered_total under the gRPC server")
 	require.Equal(t, codes.Internal, status.Code(err))
 	require.Equal(t, gst.FailureMsg, status.Convert(err).Message())
 	require.Equal(t, []string{traceID}, header.Get("x-trace-id"), "the caller quotes the trace id back from the header of the failed call")

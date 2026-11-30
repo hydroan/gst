@@ -20,6 +20,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/streamctx"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
@@ -432,6 +433,14 @@ func TestStopEndsTheStreamsAsTheUnaryCallsDrain(t *testing.T) {
 	}}, streams)
 	conn := dial(t, start(t), nil)
 	drainTimeout = 5 * time.Second
+	held := func() float64 {
+		return metricSample(t, "gst_stream_active_connections", map[string]string{"transport": metrics.TransportGRPC}).GetGauge().GetValue()
+	}
+	endedByTheStop := func() uint64 {
+		labels := map[string]string{"transport": metrics.TransportGRPC, "status": "app_shutdown"}
+		return metricSample(t, "gst_stream_connection_duration_seconds", labels).GetHistogram().GetSampleCount()
+	}
+	heldBefore, endedBefore := held(), endedByTheStop()
 
 	open := func(name string, first bool) grpc.ClientStream {
 		desc := streams[name]
@@ -454,6 +463,8 @@ func TestStopEndsTheStreamsAsTheUnaryCallsDrain(t *testing.T) {
 	for range 6 {
 		<-entered
 	}
+	require.Eventually(t, func() bool { return held() == heldBefore+6 }, 5*time.Second, 10*time.Millisecond,
+		"the five streams of the service and the health watch are the streams the server holds")
 
 	stopped := make(chan struct{})
 	begin := time.Now()
@@ -503,6 +514,50 @@ func TestStopEndsTheStreamsAsTheUnaryCallsDrain(t *testing.T) {
 		}
 		return unavailable == 5
 	}, 5*time.Second, 10*time.Millisecond, "the streams the stop ended are logged as Unavailable")
+	require.Eventually(t, func() bool { return held() == heldBefore && endedByTheStop() == endedBefore+6 },
+		5*time.Second, 10*time.Millisecond, "every stream is out of the count, each as one the stop ended")
+}
+
+// TestAStreamIsCountedAsAStreamTheServerHolds pins what a stream is to the
+// stream metrics, on the default registry, the one the metrics endpoint
+// serves: one of the open streams of its transport,
+// gst_stream_active_connections, while its handler runs, and then one
+// observation of gst_stream_connection_duration_seconds as a stream that
+// closed normally. A stream the stop ended is one the shutdown ended, see
+// TestStopEndsTheStreamsAsTheUnaryCallsDrain.
+func TestAStreamIsCountedAsAStreamTheServerHolds(t *testing.T) {
+	reset(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	serveWith(map[string]func(context.Context) error{}, map[string]grpc.StreamDesc{
+		"Brief": {ServerStreams: true, Handler: func(_ any, _ grpc.ServerStream) error {
+			close(entered)
+			<-release
+			return nil
+		}},
+	})
+	conn := dial(t, start(t), nil)
+	held := func() float64 {
+		return metricSample(t, "gst_stream_active_connections", map[string]string{"transport": metrics.TransportGRPC}).GetGauge().GetValue()
+	}
+	closedNormally := func() uint64 {
+		labels := map[string]string{"transport": metrics.TransportGRPC, "status": "normal_closure"}
+		return metricSample(t, "gst_stream_connection_duration_seconds", labels).GetHistogram().GetSampleCount()
+	}
+	heldBefore, closedBefore := held(), closedNormally()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{StreamName: "Brief", ServerStreams: true}, "/gst.test.Echo/Brief")
+	require.NoError(t, err)
+	require.NoError(t, stream.SendMsg(&emptypb.Empty{}))
+	require.NoError(t, stream.CloseSend())
+	<-entered
+	require.InDelta(t, heldBefore+1, held(), 0, "a stream counts while its handler runs")
+
+	close(release)
+	require.ErrorIs(t, stream.RecvMsg(&emptypb.Empty{}), io.EOF)
+	require.Eventually(t, func() bool { return held() == heldBefore && closedNormally() == closedBefore+1 },
+		5*time.Second, 10*time.Millisecond, "the stream is out of the count, as one that closed normally")
 }
 
 // TestRunServesTLSWhenEnabled pins that with tls_enabled the listener speaks
