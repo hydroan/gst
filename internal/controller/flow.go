@@ -19,6 +19,7 @@ import (
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/modelschema"
 	"github.com/hydroan/gst/internal/requestctx"
+	"github.com/hydroan/gst/internal/tenant"
 	"go.uber.org/zap"
 )
 
@@ -181,33 +182,35 @@ var errFlowPanicked = errors.New("the flow panicked")
 // entry to fill (see operation), nil when the log does not record the
 // action, which then costs the flow this call and nothing else.
 //
-// The entry carries when the operation began and how long it ran, who acted,
-// from where, on which request and in which trace, read from the request ctx
-// carries. Its outcome is the status and the message both transports answer the
-// error with (see response.Error and grpcserver.StatusError): those of the
-// service error it carries, and the server's own failure for any other error.
-// An entry the log fails to store is logged beside the request, whose answer it
-// does not change.
+// The entry carries when the operation began and how long it ran, who acted and
+// whether across tenants, from where, on which request and in which trace, read
+// from the request ctx carries. Its outcome is the status and the message both
+// transports answer the error with (see response.Error and
+// grpcserver.StatusError): those of the service error it carries, and the
+// server's own failure for any other error. An entry the log fails to store is
+// logged beside the request, whose answer it does not change.
 func (a *action[M, REQ, RSP]) recordOperation(ctx context.Context, flow func(op *operation) error) error {
 	if !auditLog.Enabled(a.phase) {
 		return flow(nil)
 	}
 	began := time.Now()
 	meta := requestctx.FromContext(ctx)
+	_, inOneTenant := tenant.FromContext(ctx)
 	op := &operation{event: audit.Event{
 		Time:      dbruntime.UTCMillisecond(began),
 		Operation: a.phase,
 		Route:     meta.Route(),
 		// Every model declares its table name explicitly.
-		Table:      a.newModel().TableName(),
-		UserID:     meta.UserID(),
-		Username:   meta.Username(),
-		TenantID:   meta.TenantID(),
-		ClientIP:   meta.ClientIP(),
-		Method:     meta.Method(),
-		RequestURI: meta.RequestURI(),
-		UserAgent:  meta.UserAgent(),
-		TraceID:    execctx.FromContext(ctx).TraceID,
+		Table:       a.newModel().TableName(),
+		UserID:      meta.UserID(),
+		Username:    meta.Username(),
+		TenantID:    meta.TenantID(),
+		CrossTenant: !inOneTenant,
+		ClientIP:    meta.ClientIP(),
+		Method:      meta.Method(),
+		RequestURI:  meta.RequestURI(),
+		UserAgent:   meta.UserAgent(),
+		TraceID:     execctx.FromContext(ctx).TraceID,
 	}}
 	record := func(failure error) {
 		op.event.Duration = time.Since(began)

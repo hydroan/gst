@@ -58,18 +58,19 @@ func TestRecordOperationHandsTheSinkTheEventAsItIs(t *testing.T) {
 	sink, stored := keepingSink()
 	recorder := newRecorder(t, &config.Audit{Enabled: true}, sink)
 	event := audit.Event{
-		Operation: apiaction.Update,
-		Route:     "/api/samples/:id",
-		Table:     "audit_samples",
-		RecordID:  "s-1",
-		Time:      time.Date(2026, time.November, 30, 8, 0, 0, 0, time.UTC),
-		Duration:  3 * time.Millisecond,
-		Before:    json.RawMessage(`{"name":"before"}`),
-		Status:    409,
-		Message:   "name is taken",
-		UserID:    "u-1",
-		Username:  "operator",
-		TenantID:  "t-1",
+		Operation:   apiaction.Update,
+		Route:       "/api/samples/:id",
+		Table:       "audit_samples",
+		RecordID:    "s-1",
+		Time:        time.Date(2026, time.November, 30, 8, 0, 0, 0, time.UTC),
+		Duration:    3 * time.Millisecond,
+		Before:      json.RawMessage(`{"name":"before"}`),
+		Status:      409,
+		Message:     "name is taken",
+		UserID:      "u-1",
+		Username:    "operator",
+		TenantID:    "t-1",
+		CrossTenant: true,
 	}
 
 	require.NoError(t, recorder.RecordOperation(context.Background(), event))

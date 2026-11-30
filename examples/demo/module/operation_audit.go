@@ -25,8 +25,9 @@ import (
 // well: the route, the record, how the operation ended, the record as stored
 // before it and as it left it, the user, the address the request came from
 // and its trace. The event tells more than the row keeps: when the operation
-// began and how long it ran, the user's id and tenant, and the method, the
-// URI and the user agent of the request.
+// began and how long it ran, the user's id and tenant, whether the request
+// acted across tenants, and the method, the URI and the user agent of the
+// request.
 func auditOperation(ctx context.Context, event audit.Event) error {
 	return database.Database[*model.Audit](ctx).Create(&model.Audit{
 		Action:   string(event.Operation) + "_" + event.Table,

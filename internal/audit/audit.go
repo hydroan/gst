@@ -70,6 +70,11 @@ type Event struct {
 	// TenantID is the tenant the request acted in, empty for a request
 	// naming none.
 	TenantID string
+	// CrossTenant reports whether the operation ran on a context spanning
+	// every tenant (see tenant.NewCrossTenantContext). TenantID is then the
+	// tenant the request arrived in, where such a caller writes a row naming
+	// no tenant of its own.
+	CrossTenant bool
 	// ClientIP is the address the request came from.
 	ClientIP string
 	// Method and RequestURI name the request as its transport saw it: over

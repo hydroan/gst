@@ -15,6 +15,7 @@ import (
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/service"
+	"github.com/hydroan/gst/internal/tenant"
 	"github.com/stretchr/testify/require"
 )
 
@@ -250,12 +251,13 @@ func TestGetFlowAnswersNotFoundAsAServiceError(t *testing.T) {
 }
 
 // TestFlowRecordsTheRequestAndItsCallerInTheOperationLog pins that the
-// operation log event of a flow names the request and its caller by the
-// request metadata as the transport filled it: the route, the method and the
-// URI — over gRPC the action's HTTP method and the full method of the call,
-// PATCH and /app.FlowSampleService/PatchFlowSample for a patch — the user,
-// the tenant, the client address and the user agent, so an event reads the
-// same whichever listener served the action.
+// operation log event of a flow names the request and its caller by the request
+// metadata as the transport filled it: the route, the method and the URI — over
+// gRPC the action's HTTP method and the full method of the call, PATCH and
+// /app.FlowSampleService/PatchFlowSample for a patch — the user, the tenant,
+// the client address and the user agent, so an event reads the same whichever
+// listener served the action; and that it tells a request acting across tenants
+// from one acting in its own.
 func TestFlowRecordsTheRequestAndItsCallerInTheOperationLog(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 
@@ -287,8 +289,18 @@ func TestFlowRecordsTheRequestAndItsCallerInTheOperationLog(t *testing.T) {
 	require.Equal(t, "flow-user", events[0].Username)
 	require.Equal(t, "u-flow", events[0].UserID)
 	require.Equal(t, "t-flow", events[0].TenantID)
+	require.False(t, events[0].CrossTenant, "the request acts in its own tenant")
 	require.Equal(t, "192.0.2.7", events[0].ClientIP)
 	require.Equal(t, "sample-agent/1.0", events[0].UserAgent)
+
+	across := "across tenants " + strconv.FormatInt(time.Now().UnixNano(), 36)
+	_, err = a.patchFlow(tenant.NewCrossTenantContext(ctx), plainServiceContext, record.GetID(), &flowSample{Name: across}, patchFieldSet{"Name": {}})
+	require.NoError(t, err)
+
+	events = operationLogEvents(a, across)
+	require.Len(t, events, 1)
+	require.True(t, events[0].CrossTenant, "the request acts across tenants")
+	require.Equal(t, "t-flow", events[0].TenantID, "the tenant the request arrived in stays named")
 }
 
 // TestPatchFlowRecordsTheRecordInTheOperationLog pins what the audit event
