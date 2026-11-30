@@ -14,7 +14,8 @@ import (
 
 // TestSet covers POST /api/preferences/set, served by Set in set.go: a key
 // set twice is one row, its value the later one and its id the same, and a
-// body without a key is refused before the service runs.
+// body without a key is refused before the service runs. The operation log
+// records each set with the key the service annotated it with.
 func TestSet(t *testing.T) {
 	account := testsupport.Login(t)
 
@@ -28,6 +29,9 @@ func TestSet(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, first.ID, second.ID, "setting the key again replaces the value in place")
 	require.Equal(t, "light", second.Value)
+	audits := testutil.RequireList[model.Audit](t, &model.Audit{RecordID: first.ID, Route: "/api/preferences/set"})
+	require.Len(t, audits, 2)
+	require.Equal(t, map[string]string{"key": "theme"}, audits[0].Annotations.Data())
 
 	list, err := account.Client.Get[client.ListResult[*model.Preference]](t.Context(), "/api/preferences")
 	require.NoError(t, err)

@@ -1,6 +1,7 @@
 package preference_test
 
 import (
+	"os"
 	"testing"
 
 	// The registrations of main.go: the models, modules, services, jobs,
@@ -29,6 +30,9 @@ import (
 // up in one; the routes are registered, and the server serves the tests,
 // over HTTP and gRPC, until they are done.
 func TestMain(m *testing.M) {
+	// The operation log is on, the way config.ini switches it on for the
+	// application: the tests read the audit rows its sink in module writes.
+	os.Setenv(config.AUDIT_ENABLED, "true")
 	testutil.Run(m, testutil.Server{
 		Database: config.DBSqlite,
 		Redis:    true,

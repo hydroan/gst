@@ -4,6 +4,7 @@ import (
 	"demo/model"
 
 	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/audit"
 	"github.com/hydroan/gst/service"
 )
 
@@ -17,12 +18,14 @@ type Patcher struct {
 // Patch changes the fields the body names of the caller's ticket (see
 // ownTicket), which the route names, leaves the others as stored, and
 // writes the ticket back under the version the body carries (see
-// saveTicket).
+// saveTicket). It tells the operation log the ticket as it was stored and as
+// the patch left it.
 func (r *Patcher) Patch(ctx *gst.ServiceContext, req *model.TicketPatchReq) (*model.TicketPatchRsp, error) {
 	ticket, err := ownTicket(ctx, ctx.Param("ticket"))
 	if err != nil {
 		return nil, err
 	}
+	audit.SetBefore(ctx, ticket)
 	if req.Title != nil {
 		ticket.Title = *req.Title
 	}
@@ -33,5 +36,6 @@ func (r *Patcher) Patch(ctx *gst.ServiceContext, req *model.TicketPatchReq) (*mo
 	if err := saveTicket(ctx, ticket); err != nil {
 		return nil, err
 	}
+	audit.SetAfter(ctx, ticket)
 	return ticket, nil
 }

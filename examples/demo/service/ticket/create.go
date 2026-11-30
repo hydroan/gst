@@ -6,6 +6,7 @@ import (
 	"demo/model"
 
 	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/audit"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/service"
 )
@@ -18,13 +19,15 @@ type Creator struct {
 }
 
 // Create files the ticket for the caller: the owner is the session's user,
-// which the request has no field to name, the status defaults to open, and the
-// creation leaves an audit row, shaped like the ones the operation log sink in
-// module writes for the actions the framework serves itself: the framework
-// records none for an action with types of its own, so the service writes it.
-// Both writes go through the database chain, on the request's context. An error
-// a service returns is a gst.Error: it names the status the client gets and the
+// which the request has no field to name, and the status defaults to open. The
+// write goes through the database chain, on the request's context. An error a
+// service returns is a gst.Error: it names the status the client gets and the
 // message, and carries the cause for the log.
+//
+// The framework records the creation in its operation log, as it records every
+// action, and hands the event to the sink in module. Of an action with types of
+// its own it knows the request and how it ended, not the ticket: the service
+// tells it the record and what the creation left.
 func (r *Creator) Create(ctx *gst.ServiceContext, req *model.TicketCreateReq) (*model.TicketCreateRsp, error) {
 	ticket := &model.Ticket{UserID: ctx.UserID(), Title: req.Title, Status: req.Status}
 	if ticket.Status == "" {
@@ -33,15 +36,7 @@ func (r *Creator) Create(ctx *gst.ServiceContext, req *model.TicketCreateReq) (*
 	if err := database.Database[*model.Ticket](ctx).Create(ticket); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, "failed to create the ticket", err)
 	}
-	audit := &model.Audit{
-		Action:   "create_tickets",
-		RecordID: ticket.ID,
-		Actor:    ctx.Username(),
-		ClientIP: ctx.ClientIP(),
-		TraceID:  ctx.TraceID(),
-	}
-	if err := database.Database[*model.Audit](ctx).Create(audit); err != nil {
-		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, "failed to write the audit row", err)
-	}
+	audit.SetRecord(ctx, ticket)
+	audit.SetAfter(ctx, ticket)
 	return ticket, nil
 }

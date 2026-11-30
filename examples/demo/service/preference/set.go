@@ -8,6 +8,7 @@ import (
 	"demo/model"
 
 	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/audit"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/service"
 )
@@ -24,13 +25,17 @@ type Set struct {
 // primary-key collision is the one Upsert merges on every dialect; on MySQL
 // a collision on the unique index would merge too, on PostgreSQL and SQLite
 // it would fail (see database.Upsert). Upsert runs no model hook, which is
-// why the owner is stamped here.
+// why the owner is stamped here. The operation log is told the row and, as an
+// annotation, the key that was set: the payload of an action is no part of
+// its event.
 func (s *Set) Create(ctx *gst.ServiceContext, req *model.PreferenceSetReq) (*model.PreferenceSetRsp, error) {
 	preference := &model.Preference{UserID: ctx.UserID(), Key: req.Key, Value: req.Value}
 	preference.ID = preferenceID(preference.UserID, preference.Key)
 	if err := database.Database[*model.Preference](ctx).Upsert(preference); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, "failed to set the preference", err)
 	}
+	audit.SetRecord(ctx, preference)
+	audit.Annotate(ctx, "key", preference.Key)
 	return preference, nil
 }
 

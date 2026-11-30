@@ -13,8 +13,10 @@ import (
 
 // TestCreate covers POST /api/tickets, served by Creator in create.go: the
 // owner is the session's user whatever the body names, the status defaults
-// to open, the ticket starts at version 1, the creation leaves an audit row,
-// and a body without a title is refused before the service runs.
+// to open, the ticket starts at version 1, and a body without a title is
+// refused before the service runs. The framework's operation log records the
+// creation, naming the ticket the service told it of, and the sink in module
+// writes the event down as an audit row.
 func TestCreate(t *testing.T) {
 	account := testsupport.Login(t)
 
@@ -26,7 +28,7 @@ func TestCreate(t *testing.T) {
 
 	stored := testutil.RequireGet[model.Ticket](t, ticket.ID)
 	require.Equal(t, "first", stored.Title)
-	require.Equal(t, 1, testutil.RequireCount[model.Audit](t, &model.Audit{RecordID: ticket.ID, Action: "create_tickets", Actor: account.Username}))
+	require.Equal(t, 1, testutil.RequireCount[model.Audit](t, &model.Audit{RecordID: ticket.ID, Action: "create", Route: "/api/tickets", Status: http.StatusOK, Actor: account.Username}))
 
 	other := testsupport.Login(t)
 	ticket, err = account.Client.Post[model.Ticket](t.Context(), "/api/tickets", map[string]any{"title": "second", "user_id": other.UserID})

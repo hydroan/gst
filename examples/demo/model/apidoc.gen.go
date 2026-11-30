@@ -6,13 +6,15 @@ import "github.com/hydroan/gst/apidoc"
 
 func init() {
 	apidoc.Register("demo/model", "Audit", apidoc.StructDoc{
-		Comment: "Audit is one row per ticket filed, written by the service that files it,\none per login lifecycle moment, a login that succeeded or failed and a\nlogout, written by the login observer in module, and one per operation\nthe framework records, written by the operation log sink in module: a\ntable with no API of its own, so its design declares Migrate and no\naction, and no route is generated for it. The job in cronjob purges the\nold rows.\n\nA row says what was done, to which record, how it ended, by whom, from\nwhere, and in which trace, the id the logs and the spans of the same\nrequest carry. A row the operation log sink writes says more of the\noperation, what the framework's event tells: the route of the action, the\nstatus and the message a failed operation answered with, and the record as\nit was stored before the operation and as the operation left it.",
+		Comment: "Audit is one row per operation the framework records, written by the\noperation log sink in module, and one per login lifecycle moment, a login\nthat succeeded or failed and a logout, written by the login observer in\nmodule: a table with no API of its own, so its design declares Migrate and\nno action, and no route is generated for it. The job in cronjob purges the\nold rows.\n\nA row says what was done, to which record, how it ended, by whom, from\nwhere, and in which trace, the id the logs and the spans of the same\nrequest carry. A row of an operation says what the framework's event\ntells of it: the route of the action, the status and the message a failed\noperation answered with, the record as it was stored before the operation\nand as the operation left it, and what the service serving the operation\ntold of it beside.",
 		Fields: map[string]string{
-			"Actor":    "the user's name: the one logging in for a login, empty for an operation of an anonymous request",
-			"Message":  "the message a failed operation answered with",
-			"RecordID": "the record the action was about, empty for a login, a list and an operation on a batch",
-			"Route":    "the route of the action, its parameters unfilled: /api/meetings/:id",
-			"Status":   "the HTTP status an operation answered with, 200 for a success",
+			"Action":      "the action of an operation, create or export, or the moment of a login, login_succeeded",
+			"Actor":       "the user's name: the one logging in for a login, empty for an operation of an anonymous request",
+			"Annotations": "what the service told of the operation beside the rest, by key",
+			"Message":     "the message a failed operation answered with",
+			"RecordID":    "the record the action was about, empty for a login, a list and an operation on a batch",
+			"Route":       "the route of the action, its parameters unfilled: /api/meetings/:id",
+			"Status":      "the HTTP status an operation answered with, 200 for a success",
 		},
 	})
 	apidoc.Register("demo/model", "Meeting", apidoc.StructDoc{
