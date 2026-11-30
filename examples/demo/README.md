@@ -64,6 +64,7 @@ gst 的入门示例：一个用 `gg new` 生成、按框架推荐写法补齐的
 - 中间件：`middleware/no_store.go` 挂在所有接口上，`middleware/actor.go` 只挂在需要认证的接口上；框架自带的 `RequestSizeLimit`、`SecurityHeaders` 在 `middleware.go` 里直接挂；iam 模块的会话检查也在那里挂，排在读用户的中间件之前。
 - 拦截器：`interceptor/` 是中间件在 gRPC 上的对应物，`served_by.go` 和 `actor.go`，会话检查同样挂在这里。
 - 模块：`module/module.go` 注册内置的 iam（登录、注册、会话）和示例模块 helloworld；`module/login_audit.go` 是登录观察者，登录成功、失败和登出各写一条 Audit。`module/operation_audit.go` 是操作审计的出口：配置里 `[audit] enabled = true` 之后，每个动作做完一次，不论成败，框架都交给它一条事件（默认不记 list、get、sse），它写一条 Audit，记下做了什么、哪条记录、结果如何（状态码和失败原因）、改前改后的样子（合计超过 100 KiB 时不带，并标明）、service 补的键值、谁、从哪个地址来、哪条链路。框架自己处理的新建、修改、删除自己带上记录和改前改后；声明了自己请求类型的动作由 service 用 `audit.SetRecord`、`SetBefore`、`SetAfter`、`Annotate` 往事件里补，见 `service/ticket/create.go`、`update.go`、`patch.go` 和 `service/preference/set.go`。
+- 指标：http://localhost:8090/metrics 给出框架自带的指标，不用写代码；项目自己的指标用 Prometheus 官方客户端建一个就会出现在同一个端点上，见 `service/ticket/metrics.go` 的 `demo_tickets_created_total`，`create.go` 里建完工单加一。
 - provider：`service/archive/document/attachment/` 用 MinIO 存文件，`config.ini` 的 `[minio]` 节配置连接。
 - 数据库：service 里用 `database.Database[T](ctx)` 链式查询，见 `service/ticket/search.go`、`service/ticket/trash.go`（`WithDeleted`）、`service/preference/set.go`（`Upsert`）和 `cronjob/purge_audits.go`；聚合用 `database.Select`，见 `service/ticket/summary.go`（分组）和 `service/ticket/comment/summary.go`（连接）。
 

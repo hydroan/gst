@@ -8,6 +8,7 @@ import (
 	"demo/model"
 
 	"github.com/hydroan/gst/testutil"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -16,15 +17,30 @@ import (
 // to open, the ticket starts at version 1, and a body without a title is
 // refused before the service runs. The framework's operation log records the
 // creation, naming the ticket the service told it of, and the sink in module
-// writes the event down as an audit row.
+// writes the event down as an audit row. A ticket filed is counted in
+// demo_tickets_created_total, the project's own metric, on the registry the
+// framework serves at /metrics.
 func TestCreate(t *testing.T) {
 	account := testsupport.Login(t)
+	created := func() float64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, family := range families {
+			if family.GetName() == "demo_tickets_created_total" {
+				return family.GetMetric()[0].GetCounter().GetValue()
+			}
+		}
+		require.Fail(t, "demo_tickets_created_total is not on the default registry")
+		return 0
+	}
+	before := created()
 
 	ticket, err := account.Client.Post[model.Ticket](t.Context(), "/api/tickets", &model.TicketCreateReq{Title: "first"})
 	require.NoError(t, err)
 	require.Equal(t, account.UserID, ticket.UserID)
 	require.Equal(t, model.TicketStatusOpen, ticket.Status)
 	require.EqualValues(t, 1, ticket.Version)
+	require.InDelta(t, before+1, created(), 0)
 
 	stored := testutil.RequireGet[model.Ticket](t, ticket.ID)
 	require.Equal(t, "first", stored.Title)

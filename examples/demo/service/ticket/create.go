@@ -28,6 +28,8 @@ type Creator struct {
 // action, and hands the event to the sink in module. Of an action with types of
 // its own it knows the request and how it ended, not the ticket: the service
 // tells it the record and what the creation left.
+//
+// A ticket filed is counted in the project's own metric (see ticketsCreated).
 func (r *Creator) Create(ctx *gst.ServiceContext, req *model.TicketCreateReq) (*model.TicketCreateRsp, error) {
 	ticket := &model.Ticket{UserID: ctx.UserID(), Title: req.Title, Status: req.Status}
 	if ticket.Status == "" {
@@ -38,5 +40,6 @@ func (r *Creator) Create(ctx *gst.ServiceContext, req *model.TicketCreateReq) (*
 	}
 	audit.SetRecord(ctx, ticket)
 	audit.SetAfter(ctx, ticket)
+	ticketsCreated.Inc()
 	return ticket, nil
 }
