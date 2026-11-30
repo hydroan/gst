@@ -202,19 +202,17 @@ func TestValueOutsideItsSetIsRefused(t *testing.T) {
 
 // TestOperationOutsideTheOperationsIsRefusedInAList pins the one key naming
 // a list out of a set, audit.exclude_operations: an entry that is no
-// operation the log records, an action it never records among them, or is
-// left empty, fails Init naming the key and quoting the entry, from the
-// environment and from a file alike, and an entry that is one is read as the
+// operation the log records, a hook phase among them, or is left empty,
+// fails Init naming the key and quoting the entry, from the environment and
+// from a file alike, and an entry that is one, any action, is read as the
 // framework writes it, whatever its letter case and surrounding space.
 func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
 	for _, tt := range []struct{ list, outside string }{
 		{"list,lst", `"lst"`},
 		{"remove", `"remove"`},
 		{"list,", `""`},
-		{"export", `"export"`},
-		{"list,import", `"import"`},
-		{"stream", `"stream"`},
 		{"create_before", `"create_before"`},
+		{"export,list_after", `"list_after"`},
 	} {
 		t.Run(tt.list, func(t *testing.T) {
 			clearConfigEnvForTest(t)
@@ -237,13 +235,18 @@ func TestOperationOutsideTheOperationsIsRefusedInAList(t *testing.T) {
 		config.SetConfigFile(filename)
 
 		require.NoError(t, config.Init())
-		require.Equal(t, []apiaction.Phase{apiaction.List, apiaction.Get}, config.App.Audit.ExcludeOperations,
-			"the reads are left out by default")
+		require.Equal(t, []apiaction.Phase{apiaction.List, apiaction.Get, apiaction.SSE}, config.App.Audit.ExcludeOperations,
+			"the reads that are the bulk of the traffic, and the streams that only read, are left out by default")
 
 		t.Setenv(config.AUDIT_EXCLUDE_OPERATIONS, " List , GET,patch_many")
 		require.NoError(t, config.Init())
 		require.Equal(t, []apiaction.Phase{apiaction.List, apiaction.Get, apiaction.PatchMany},
 			config.App.Audit.ExcludeOperations, "an entry reads as the spelling the framework writes")
+
+		t.Setenv(config.AUDIT_EXCLUDE_OPERATIONS, "import,Export,SSE,stream")
+		require.NoError(t, config.Init())
+		require.Equal(t, []apiaction.Phase{apiaction.Import, apiaction.Export, apiaction.SSE, apiaction.Stream},
+			config.App.Audit.ExcludeOperations, "every action is an operation the log records")
 	})
 
 	t.Run("file", func(t *testing.T) {

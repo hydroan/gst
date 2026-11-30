@@ -6,6 +6,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"go.opentelemetry.io/otel/trace"
@@ -28,10 +29,9 @@ import (
 // needs the stale write refused instead declares model.Version.
 func (a *action[M, REQ, RSP]) patchFlow(ctx context.Context, newServiceContext serviceContextFunc, id string, req M, fields patchFieldSet) (M, error) {
 	var patched M
-	err := a.recordOperation(ctx, func(op *operation) error {
+	err := a.recordOperation(ctx, id, func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.Patch)
 		svc := a.service()
-		op.names(id)
 
 		data := make([]M, 0)
 		m := a.newModel()
@@ -53,7 +53,7 @@ func (a *action[M, REQ, RSP]) patchFlow(ctx context.Context, newServiceContext s
 		}
 		// The operation log takes the record as stored, before the patch is
 		// applied onto it.
-		op.before(data[0])
+		entry.SetBefore(data[0])
 		newVal := reflect.ValueOf(req).Elem()
 		oldVal := reflect.ValueOf(data[0]).Elem()
 		applyPatch(log, a.typ, oldVal, newVal, fields)
@@ -83,7 +83,7 @@ func (a *action[M, REQ, RSP]) patchFlow(ctx context.Context, newServiceContext s
 		err := a.traceServiceHook(ctx, apiaction.PatchAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.PatchAfter(sc, cur)
 		})
-		op.after(cur)
+		entry.SetAfter(cur)
 		if err != nil {
 			return failService(ctx, log, err)
 		}

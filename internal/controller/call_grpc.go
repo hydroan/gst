@@ -13,6 +13,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
@@ -410,19 +411,41 @@ func (c *call) streamErr(err error) error {
 	return err
 }
 
+// misuse returns the error of a service that called, on a service context
+// the call built, a method only an HTTP request can serve (see
+// httpOnlyMethodCalled), and nil when none did.
+func (c *call) misuse() error {
+	for _, sc := range c.built {
+		if err := httpOnlyMethodCalled(sc); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // finish ends a call whose flow or service returned, checking the service
 // contexts it built the way traceServiceHook checks each hook's (see
-// httpOnlyMethodCalled): what a service method called on its context is
-// checked here, once the method returned. nil otherwise.
+// misuse): what a service method called on its context is checked here, once
+// the method returned. nil otherwise.
 func (c *call) finish() error {
-	for _, sc := range c.built {
-		err := httpOnlyMethodCalled(sc)
-		if err == nil {
-			continue
-		}
+	if err := c.misuse(); err != nil {
 		return reportFailure(c.log, c.span, "service operation failed", err, grpcserver.StatusError(err))
 	}
 	return nil
+}
+
+// outcome returns the failure the operation log records of a call whose
+// service returned err: once the call ended (see ended), the answer of the
+// ending, the one the HTTP handler answers a request that ended with (see
+// endedAnswer), and err itself otherwise.
+func (c *call) outcome(err error) error {
+	switch status.Code(c.ended()) {
+	case codes.Canceled:
+		return endedAnswer(context.Canceled, err)
+	case codes.DeadlineExceeded:
+		return endedAnswer(context.DeadlineExceeded, err)
+	}
+	return err
 }
 
 // answer finishes c (see finish) and returns result, or the status finish
@@ -445,8 +468,12 @@ func answer[T any](c *call, result T) (T, error) {
 // no body — runs the method in its service span on a service context
 // answering the parameters, the query and the caller, and answers with its
 // result, or with the status its error maps to (see grpcserver.StatusError).
-// phase must be one gRPC serves: the HTTP-only actions have no rpc, so their
-// phase panics here, as the route registers.
+// The operation is recorded in the operation log however the method ends,
+// the way the handler records it (see recordOperation): with the answer of
+// the ending once the call ended, with the error the method returned, and
+// with the method it called that only an HTTP request can serve, which fails
+// the call. phase must be one gRPC serves: the HTTP-only actions have no rpc,
+// so their phase panics here, as the route registers.
 func ServiceCall[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction.Phase, route string) func(ctx context.Context, params map[string]string, query Query, req REQ) (RSP, error) {
 	invoke := serviceMethod[M, REQ, RSP](phase)
 	a := newAction[M, REQ, RSP](route, phase)
@@ -464,8 +491,17 @@ func ServiceCall[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction
 				return zero, c.invalidMessage(err)
 			}
 		}
-		rsp, err := a.traceServiceOperation(c.ctx, phase, func(spanCtx context.Context) (RSP, error) {
-			return invoke(a.service(), c.serviceContext(spanCtx, phase), req)
+		var rsp RSP
+		// What the log records is not what the call answers with, a status:
+		// the call answers below, from what the service returned.
+		_ = a.recordOperation(c.ctx, requestctx.FromContext(c.ctx).Param(a.idParam), func(ctx context.Context, _ *audit.Entry) error {
+			rsp, err = a.traceServiceOperation(ctx, phase, func(spanCtx context.Context) (RSP, error) {
+				return invoke(a.service(), c.serviceContext(spanCtx, phase), req)
+			})
+			if err != nil {
+				return c.outcome(err)
+			}
+			return c.misuse()
 		})
 		if err != nil {
 			return zero, c.failService(err)

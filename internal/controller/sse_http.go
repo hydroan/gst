@@ -7,6 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
@@ -36,6 +37,11 @@ import (
 // written. A setup failure before the stream opened is answered as a regular
 // error envelope, while an error after streaming began can only be logged,
 // because the response is already on the wire.
+//
+// The stream is one operation of the operation log, recorded once the service
+// returned (see recordOperation): a success for a stream that is over, the
+// way streams end, and for a failure of the service or a stream ended before
+// it opened, the answer above.
 func SSEHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
 	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.SSE)
 	return func(c *gin.Context) {
@@ -43,7 +49,9 @@ func SSEHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.Cont
 		defer stopStream()
 		c.Request = c.Request.WithContext(stream)
 
-		ctrlSpanCtx, span, ok := a.beginRequest(c)
+		// The span context lives on in the request context the span start
+		// rebinds, which requestContext reads for the operation.
+		_, span, ok := a.beginRequest(c)
 		defer span.End()
 		if !ok {
 			return
@@ -51,40 +59,47 @@ func SSEHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.Cont
 
 		log := logger.Controller.WithContext(c.Request.Context(), apiaction.SSE)
 		svc := a.service()
-		// ended keeps what the service returned when that was nothing but the
-		// stream's context ending, away from the service span and the log.
-		var ended error
-		err := a.traceServiceHook(ctrlSpanCtx, apiaction.SSE, svc, ginServiceContext(c), func(sc *gst.ServiceContext) error {
-			err := svc.SSE(sc)
-			if lifecycle.Interrupted(stream, err) {
-				ended = err
+		failure := a.recordOperation(requestContext(c), "", func(ctx context.Context, _ *audit.Entry) error {
+			// ended keeps what the service returned when that was nothing but
+			// the stream's context ending, away from the service span and the
+			// log.
+			var ended error
+			err := a.traceServiceHook(ctx, apiaction.SSE, svc, ginServiceContext(c), func(sc *gst.ServiceContext) error {
+				err := svc.SSE(sc)
+				if lifecycle.Interrupted(stream, err) {
+					ended = err
+					return nil
+				}
+				return err
+			})
+			if reason := streamEndReason(stream); reason != "" {
+				span.AddEvent("interrupted", trace.WithAttributes(attribute.String("reason", reason)))
+			}
+			switch {
+			case err != nil:
+				return failService(ctx, log, err)
+			case c.Writer.Written() || ended == nil:
+				// A finished stream, and a service that never opened one and
+				// returned nil.
 				return nil
 			}
-			return err
-		})
-		if reason := streamEndReason(stream); reason != "" {
-			span.AddEvent("interrupted", trace.WithAttributes(attribute.String("reason", reason)))
-		}
-		switch {
-		case err != nil:
-			err = failService(ctrlSpanCtx, log, err)
-			if !c.Writer.Written() {
-				response.Error(c, err)
-			}
-		case c.Writer.Written():
-			// A finished stream needs no envelope; the connection closing is
-			// the response.
-		case ended != nil:
 			// A stream that ended before it opened is answered by what ended
 			// it: the server shutting down as unavailable, the status gRPC
 			// answers a stream the stop ended, so that the client resumes on
 			// another replica, and the client going away as a canceled
 			// request.
-			answer := endedAnswer(stream.Err(), ended)
 			if errors.Is(context.Cause(stream), streamctx.ErrServerShutdown) {
-				answer = gst.NewErrorWithCause(http.StatusServiceUnavailable, streamctx.ShutdownMsg, ended)
+				return gst.NewErrorWithCause(http.StatusServiceUnavailable, streamctx.ShutdownMsg, ended)
 			}
-			response.Error(c, answer)
+			return endedAnswer(stream.Err(), ended)
+		})
+		switch {
+		case c.Writer.Written():
+			// A finished stream needs no envelope, the connection closing is
+			// the response; nor does one the service failed once it was open,
+			// whose failure can only be logged.
+		case failure != nil:
+			response.Error(c, failure)
 		default:
 			// A service that never opened the stream and returned nil still
 			// owes the client an answer.

@@ -7,6 +7,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
@@ -62,9 +63,12 @@ func ServerStreamCall[M gst.Model, REQ gst.Request, RSP gst.Response](route stri
 		if err = validateRequest(req); err != nil {
 			return c.invalidMessage(err)
 		}
-		_, err = a.traceServiceOperation(c.ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
-			var zero RSP
-			return zero, svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), req, gst.NewServerStream(func(rsp RSP) error { return c.streamErr(send(rsp)) }))
+		_ = a.recordOperation(c.ctx, "", func(ctx context.Context, _ *audit.Entry) error {
+			_, err = a.traceServiceOperation(ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
+				var zero RSP
+				return zero, svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), req, gst.NewServerStream(func(rsp RSP) error { return c.streamErr(send(rsp)) }))
+			})
+			return c.streamOutcome(nil, err)
 		})
 		if err != nil {
 			return c.failService(err)
@@ -93,8 +97,12 @@ func ClientStreamCall[M gst.Model, REQ gst.Request, RSP gst.Response](route stri
 			return zero, a.unimplemented(c, route)
 		}
 		in := a.requests(c, recv)
-		rsp, err := a.traceServiceOperation(c.ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
-			return svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), gst.NewClientStream(in.recv))
+		var rsp RSP
+		_ = a.recordOperation(c.ctx, "", func(ctx context.Context, _ *audit.Entry) error {
+			rsp, err = a.traceServiceOperation(ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
+				return svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), gst.NewClientStream(in.recv))
+			})
+			return c.streamOutcome(in.refusal(), err)
 		})
 		if refused := in.refusal(); refused != nil {
 			return zero, refused
@@ -128,9 +136,12 @@ func BidiStreamCall[M gst.Model, REQ gst.Request, RSP gst.Response](route string
 			return a.unimplemented(c, route)
 		}
 		in := a.requests(c, recv)
-		_, err = a.traceServiceOperation(c.ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
-			var zero RSP
-			return zero, svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), gst.NewBidiStream(in.recv, func(rsp RSP) error { return c.streamErr(send(rsp)) }))
+		_ = a.recordOperation(c.ctx, "", func(ctx context.Context, _ *audit.Entry) error {
+			_, err = a.traceServiceOperation(ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
+				var zero RSP
+				return zero, svc.Stream(c.serviceContext(spanCtx, apiaction.Stream), gst.NewBidiStream(in.recv, func(rsp RSP) error { return c.streamErr(send(rsp)) }))
+			})
+			return c.streamOutcome(in.refusal(), err)
 		})
 		if refused := in.refusal(); refused != nil {
 			return refused
@@ -140,6 +151,30 @@ func BidiStreamCall[M gst.Model, REQ gst.Request, RSP gst.Response](route string
 		}
 		return c.finishStream()
 	}
+}
+
+// streamOutcome returns the failure the operation log records of a stream
+// call whose service returned err, nil for none, refused being the refusal of
+// a request the stream read, nil for none (see requests): the refusal, as
+// the 400 it is answered as; none for a stream the client ended, canceled or
+// gone (see ended), which is how streams end, whatever the service returned
+// beside it; the answer of a deadline that passed (see endedAnswer); the
+// error the service returned; and, for a service that returned none, the
+// method it called that only an HTTP request can serve (see misuse).
+func (c *call) streamOutcome(refused, err error) error {
+	if refused != nil {
+		return badRequest(status.Convert(refused).Message())
+	}
+	switch status.Code(c.ended()) {
+	case codes.Canceled:
+		return nil
+	case codes.DeadlineExceeded:
+		return endedAnswer(context.DeadlineExceeded, err)
+	}
+	if err != nil {
+		return err
+	}
+	return c.misuse()
 }
 
 // finishStream ends a stream call whose service returned without an error:

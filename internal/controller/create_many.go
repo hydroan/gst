@@ -5,6 +5,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 )
@@ -16,7 +17,7 @@ import (
 // names the caller the request carries as creator and updater, and records
 // the operation. The items are req's own, filled by the write.
 func (a *action[M, REQ, RSP]) createManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M]) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, "", func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.CreateMany)
 		svc := a.service()
 		if len(req.Items) == 0 {
@@ -43,7 +44,11 @@ func (a *action[M, REQ, RSP]) createManyFlow(ctx context.Context, newServiceCont
 		err := a.traceServiceHook(ctx, apiaction.CreateManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.CreateManyAfter(sc, req.Items...)
 		})
-		op.after(req.Items)
+		// Asked first: handing a slice over boxes it, which a batch the log does
+		// not record does not pay for.
+		if entry != nil {
+			entry.SetAfter(req.Items)
+		}
 		if err != nil {
 			return failService(ctx, log, err)
 		}

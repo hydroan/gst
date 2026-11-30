@@ -5,6 +5,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 )
@@ -15,7 +16,7 @@ import (
 // as creator and updater, and records the operation. The created model is
 // req itself, filled by the write.
 func (a *action[M, REQ, RSP]) createFlow(ctx context.Context, newServiceContext serviceContextFunc, req M) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, "", func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.Create)
 		svc := a.service()
 		a.clearServerFields(req)
@@ -33,14 +34,14 @@ func (a *action[M, REQ, RSP]) createFlow(ctx context.Context, newServiceContext 
 		if err := database.Database[M](ctx).Create(req); err != nil {
 			return failDatabase(ctx, log, err, duplicatedKeyFields[M](err)...)
 		}
-		op.names(req.GetID())
+		entry.SetRecord(req)
 		// 3.Perform business logic processing after create resource. The
 		// operation log takes the record as the write and the hook left it,
 		// whether the hook failed or not: the record is stored by now.
 		err := a.traceServiceHook(ctx, apiaction.CreateAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.CreateAfter(sc, req)
 		})
-		op.after(req)
+		entry.SetAfter(req)
 		if err != nil {
 			return failService(ctx, log, err)
 		}

@@ -8,8 +8,10 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/response"
 )
 
@@ -28,13 +30,17 @@ import (
 // is a Get or a List, whose GET request carries no body, or a Create sent
 // as a multipart form, whose body is a file the service reads itself. It
 // runs the phase service's method in its service span on a service context
-// of the request, and writes the result in the envelope unless the service
+// of the request, records the operation in the operation log however the
+// method ends (see recordOperation), an item action naming the record its
+// route names, and writes the result in the envelope unless the service
 // wrote the response itself, streaming or sending a file.
 func (a *action[M, REQ, RSP]) serviceHandler() gin.HandlerFunc {
 	invoke := serviceMethod[M, REQ, RSP](a.phase)
 	binds := a.phase != apiaction.List && a.phase != apiaction.Get
 	return func(c *gin.Context) {
-		ctrlSpanCtx, span, ok := a.beginRequest(c)
+		// The span context lives on in the request context the span start
+		// rebinds, which requestContext reads for the operation.
+		_, span, ok := a.beginRequest(c)
 		defer span.End()
 		if !ok {
 			return
@@ -65,11 +71,19 @@ func (a *action[M, REQ, RSP]) serviceHandler() gin.HandlerFunc {
 				return
 			}
 		}
-		rsp, err := a.traceServiceOperation(ctrlSpanCtx, a.phase, func(spanCtx context.Context) (RSP, error) {
-			return invoke(svc, gst.NewServiceContext(c, spanCtx, a.phase), req)
+		var rsp RSP
+		err := a.recordOperation(requestContext(c), requestctx.FromGin(c).Param(a.idParam), func(ctx context.Context, _ *audit.Entry) error {
+			var err error
+			rsp, err = a.traceServiceOperation(ctx, a.phase, func(spanCtx context.Context) (RSP, error) {
+				return invoke(svc, gst.NewServiceContext(c, spanCtx, a.phase), req)
+			})
+			if err != nil {
+				return failService(ctx, log, err)
+			}
+			return nil
 		})
 		if err != nil {
-			response.Error(c, failService(ctrlSpanCtx, log, err))
+			response.Error(c, err)
 			return
 		}
 		// Check if response is already written (e.g., SSE streaming)

@@ -74,6 +74,12 @@ type action[M gst.Model, REQ gst.Request, RSP gst.Response] struct {
 	// other action, a custom one on an item route included, which refuses no
 	// empty id of its own and so exempts no parameter.
 	itemParam string
+	// idParam is the route parameter the operation log reads the record of
+	// an item action from, whichever serves the action, a flow of the
+	// framework or a service through types of its own: the last parameter
+	// segment of the route of a Get, Update, Patch or Delete, and "" for any
+	// other action. It is itemParam for a standard item action.
+	idParam string
 }
 
 // newAction builds the action of the primary phase on route, the one the
@@ -110,9 +116,12 @@ func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, pha
 		serviceSpans[served] = newPhaseSpan("service", name, served)
 	}
 	typesEqual := model.AreTypesEqual[M, REQ, RSP]()
-	itemParam := ""
-	if itemPhases[phase] && typesEqual {
-		itemParam = apiaction.LastRouteParam(route)
+	idParam, itemParam := "", ""
+	if itemPhases[phase] {
+		idParam = apiaction.LastRouteParam(route)
+	}
+	if typesEqual {
+		itemParam = idParam
 	}
 	var readOnly, unwritten [][]int
 	var writable []gst.AnyColumnRef
@@ -143,6 +152,7 @@ func newAction[M gst.Model, REQ gst.Request, RSP gst.Response](route string, pha
 		unwritten:      unwritten,
 		writable:       writable,
 		itemParam:      itemParam,
+		idParam:        idParam,
 	}
 }
 

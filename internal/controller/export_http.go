@@ -8,6 +8,7 @@ import (
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/filetype"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
@@ -64,10 +65,17 @@ func exportAttachment(format string) (filename, contentType string) {
 // list hooks, queries the configured database handler with export-oriented
 // limit and query options, delegates byte generation to the phase service's
 // Export method, and writes the result as an attachment.
+//
+// The export is recorded in the operation log however it ends, from its
+// first hook on (see recordOperation): that it happened and how it ended,
+// with none of the rows exported. A query the parsers refuse ran no
+// operation and leaves no event.
 func ExportHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
 	a := newAction[M, REQ, RSP](routeFromConfig(cfg...), apiaction.Export)
 	return func(c *gin.Context) {
-		ctrlSpanCtx, span, ok := a.beginRequest(c)
+		// The span context lives on in the request context the span start
+		// rebinds, which requestContext reads for the operation.
+		_, span, ok := a.beginRequest(c)
 		defer span.End()
 		if !ok {
 			return
@@ -96,12 +104,18 @@ func ExportHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.C
 		// owns the whole request — mirroring how a List action with a custom
 		// result takes over — so the exporter receives no rows and parses the
 		// query parameters itself.
-		data := make([]M, 0)
-		if !model.IsVirtual(m) {
+		virtual := model.IsVirtual(m)
+		var (
+			limit   int
+			filters []gst.Filter
+			present map[string]struct{}
+			orders  []gst.Order
+			expands []string
+		)
+		if !virtual {
 			// gst.QueryLimit caps the records exported, none or a value of
 			// zero or less exporting every record. A value that is no integer
 			// is refused rather than read as no cap.
-			var limit int
 			if raw := c.Query(gst.QueryLimit); raw != "" {
 				var err error
 				if limit, err = strconv.Atoi(raw); err != nil {
@@ -125,74 +139,81 @@ func ExportHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.C
 				response.Error(c, reportFailure(log, span, "parse query parameter failed", err, invalidArgument(err)))
 				return
 			}
-			var filters []gst.Filter
 			if filters, err = urlquery.Filters(query, m); err != nil {
 				response.Error(c, reportFailure(log, span, "parse query parameter failed", err, invalidArgument(err)))
 				return
 			}
-			present := urlquery.PresentFields(query)
+			present = urlquery.PresentFields(query)
 
-			var orders []gst.Order
 			if orders, err = urlquery.Orders(query, m); err != nil {
 				response.Error(c, reportFailure(log, span, "parse query parameter failed", err, invalidArgument(err)))
 				return
 			}
 
-			var expands []string
 			if expands, err = parseExpandQuery(query, m); err != nil {
 				response.Error(c, reportFailure(log, span, "parse query parameter failed", err, invalidArgument(err)))
 				return
 			}
-			svcCtx := gst.NewServiceContext(c, nil, apiaction.Export)
-			// The list hooks of an export run on contexts of the Export phase,
-			// the phase of the action they serve.
-			exportServiceContext := func(ctx context.Context, _ apiaction.Phase) *gst.ServiceContext {
-				return gst.NewServiceContext(c, ctx, apiaction.Export)
-			}
-			// 1.Perform business logic processing before list resources.
-			if err = a.traceServiceHook(ctrlSpanCtx, apiaction.ListBefore, svc, exportServiceContext, func(sc *gst.ServiceContext) error {
-				return svc.ListBefore(sc, &data)
-			}); err != nil {
-				response.Error(c, failService(ctrlSpanCtx, log, err))
-				return
-			}
-			// 2.Let the service rewrite the query condition and options; the
-			// typical use is row-level data scoping, sharing the exact List
-			// semantics so an export can never see rows the list hides.
-			queryOpts := gst.QueryOptions{
-				AllowEmpty:    true,
-				PresentFields: present,
-				Filters:       filters,
-			}
-			if m, queryOpts, err = svc.Filter(svcCtx, m, queryOpts); err != nil {
-				response.Error(c, failService(ctrlSpanCtx, log, err))
-				return
-			}
-			// 3.List resources from database. An export is bounded by the limit
-			// alone and never paginated.
-			if err = database.Database[M](requestContext(c)).
-				WithLimit(limit).
-				WithQuery(m, queryOpts).
-				WithExpand(expands, orders...).
-				WithOrder(orders...).
-				List(&data); err != nil {
-				response.Error(c, failDatabase(ctrlSpanCtx, log, err))
-				return
-			}
-			// 4.Perform business logic processing after list resources.
-			if err = a.traceServiceHook(ctrlSpanCtx, apiaction.ListAfter, svc, exportServiceContext, func(sc *gst.ServiceContext) error {
-				return svc.ListAfter(sc, &data)
-			}); err != nil {
-				response.Error(c, failService(ctrlSpanCtx, log, err))
-				return
-			}
 		}
-		// 5.Export
-		exported, err := traceServiceCall(ctrlSpanCtx, a.serviceSpan(apiaction.Export), a.name, func(spanCtx context.Context) ([]byte, error) {
-			return svc.Export(gst.NewServiceContext(c, spanCtx, apiaction.Export), data...)
+
+		var exported []byte
+		failure := a.recordOperation(requestContext(c), "", func(ctx context.Context, _ *audit.Entry) error {
+			data := make([]M, 0)
+			if !virtual {
+				svcCtx := gst.NewServiceContext(c, ctx, apiaction.Export)
+				// The list hooks of an export run on contexts of the Export
+				// phase, the phase of the action they serve.
+				exportServiceContext := func(ctx context.Context, _ apiaction.Phase) *gst.ServiceContext {
+					return gst.NewServiceContext(c, ctx, apiaction.Export)
+				}
+				// 1.Perform business logic processing before list resources.
+				if err := a.traceServiceHook(ctx, apiaction.ListBefore, svc, exportServiceContext, func(sc *gst.ServiceContext) error {
+					return svc.ListBefore(sc, &data)
+				}); err != nil {
+					return failService(ctx, log, err)
+				}
+				// 2.Let the service rewrite the query condition and options;
+				// the typical use is row-level data scoping, sharing the exact
+				// List semantics so an export can never see rows the list
+				// hides.
+				queryOpts := gst.QueryOptions{
+					AllowEmpty:    true,
+					PresentFields: present,
+					Filters:       filters,
+				}
+				var err error
+				if m, queryOpts, err = svc.Filter(svcCtx, m, queryOpts); err != nil {
+					return failService(ctx, log, err)
+				}
+				// 3.List resources from database. An export is bounded by the
+				// limit alone and never paginated.
+				if err = database.Database[M](ctx).
+					WithLimit(limit).
+					WithQuery(m, queryOpts).
+					WithExpand(expands, orders...).
+					WithOrder(orders...).
+					List(&data); err != nil {
+					return failDatabase(ctx, log, err)
+				}
+				// 4.Perform business logic processing after list resources.
+				if err = a.traceServiceHook(ctx, apiaction.ListAfter, svc, exportServiceContext, func(sc *gst.ServiceContext) error {
+					return svc.ListAfter(sc, &data)
+				}); err != nil {
+					return failService(ctx, log, err)
+				}
+			}
+			// 5.Export
+			var err error
+			exported, err = traceServiceCall(ctx, a.serviceSpan(apiaction.Export), a.name, func(spanCtx context.Context) ([]byte, error) {
+				return svc.Export(gst.NewServiceContext(c, spanCtx, apiaction.Export), data...)
+			})
+			if err != nil {
+				return failService(ctx, log, err)
+			}
+			return nil
 		})
-		if err != nil {
-			response.Error(c, failService(ctrlSpanCtx, log, err))
+		if failure != nil {
+			response.Error(c, failure)
 			return
 		}
 		format := resolveExportFormat(c.Query(gst.QueryFormat), exported)

@@ -6,6 +6,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/requestctx"
@@ -22,10 +23,9 @@ import (
 // answers 400 (see parseExpandQuery).
 func (a *action[M, REQ, RSP]) getFlow(ctx context.Context, newServiceContext serviceContextFunc, id string) (M, error) {
 	var record M
-	err := a.recordOperation(ctx, func(op *operation) error {
+	err := a.recordOperation(ctx, id, func(ctx context.Context, _ *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.Get)
 		svc := a.service()
-		op.names(id)
 
 		// The GetBefore hook reads the id, so it is set first.
 		m := a.newModel()

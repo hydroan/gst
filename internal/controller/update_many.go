@@ -7,6 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/tracing"
@@ -27,7 +28,7 @@ import (
 // creation audit and the read-only ones among them, as stored (see
 // backfillUnwrittenColumns).
 func (a *action[M, REQ, RSP]) updateManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M]) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, "", func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.UpdateMany)
 		svc := a.service()
 
@@ -60,7 +61,7 @@ func (a *action[M, REQ, RSP]) updateManyFlow(ctx context.Context, newServiceCont
 		// other reads nothing ahead of its write; and from the primary the
 		// update runs on, since a replica may not have caught up on the
 		// records. A record the read does not find is the write's to refuse.
-		if op != nil {
+		if entry != nil {
 			stored, err := a.recordsByID(database.Database[M](ctx).WithReplica(false), req.itemIDs())
 			if err != nil {
 				log.Errorz("database operation failed", zap.Error(err))
@@ -72,7 +73,7 @@ func (a *action[M, REQ, RSP]) updateManyFlow(ctx context.Context, newServiceCont
 						before = append(before, record)
 					}
 				}
-				op.before(before)
+				entry.SetBefore(before)
 			}
 		}
 		// 2.Batch update resource in database. Pure UPDATE with one transaction
@@ -102,7 +103,11 @@ func (a *action[M, REQ, RSP]) updateManyFlow(ctx context.Context, newServiceCont
 		err := a.traceServiceHook(ctx, apiaction.UpdateManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.UpdateManyAfter(sc, req.Items...)
 		})
-		op.after(req.Items)
+		// Asked first: handing a slice over boxes it, which a batch the log does
+		// not record does not pay for.
+		if entry != nil {
+			entry.SetAfter(req.Items)
+		}
 		if err != nil {
 			return failService(ctx, log, err)
 		}

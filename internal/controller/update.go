@@ -7,6 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/tracing"
@@ -37,10 +38,9 @@ import (
 // would land on the record it names; an id the model rejects answers 404 (see
 // notFound) without touching the database.
 func (a *action[M, REQ, RSP]) updateFlow(ctx context.Context, newServiceContext serviceContextFunc, id string, req M) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, id, func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.Update)
 		svc := a.service()
-		op.names(id)
 
 		m := a.newModel()
 		if !setID(m, id) {
@@ -63,7 +63,7 @@ func (a *action[M, REQ, RSP]) updateFlow(ctx context.Context, newServiceContext 
 		// the log records, so that any other update reads nothing ahead of its
 		// write; and from the primary the update runs on, since a replica may
 		// not have caught up on the record.
-		if op != nil {
+		if entry != nil {
 			stored := a.newModel()
 			if err := database.Database[M](ctx).WithReplica(false).Get(stored, id); err != nil {
 				// The read has answered existence: a record that is gone is
@@ -74,7 +74,7 @@ func (a *action[M, REQ, RSP]) updateFlow(ctx context.Context, newServiceContext 
 				log.Errorz("database operation failed", zap.Error(err))
 				tracing.RecordError(trace.SpanFromContext(ctx), err)
 			} else {
-				op.before(stored)
+				entry.SetBefore(stored)
 			}
 		}
 		// 2.Update resource in database. The database layer answers existence:
@@ -100,7 +100,7 @@ func (a *action[M, REQ, RSP]) updateFlow(ctx context.Context, newServiceContext 
 		err := a.traceServiceHook(ctx, apiaction.UpdateAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.UpdateAfter(sc, req)
 		})
-		op.after(req)
+		entry.SetAfter(req)
 		if err != nil {
 			return failService(ctx, log, err)
 		}

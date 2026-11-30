@@ -12,11 +12,11 @@ const (
 )
 
 // Audit configures the operation log: whether the framework records the
-// operations its handlers run, however they end, and which operations it
-// leaves out. An operation is handed to the registered sink in the request
-// that ran it, before the request answers; one the sink fails to store is
-// counted and logged, and the request answers all the same. An enabled audit
-// needs that sink: a process with none registered fails to start.
+// operations its actions run, however they end, and which actions it leaves
+// out. An operation is handed to the registered sink in the request that ran
+// it, once it ended; one the sink fails to store is counted and logged, and
+// the request answers all the same. An enabled audit needs that sink: a
+// process with none registered fails to start.
 type Audit struct {
 	Enabled           bool              `json:"enabled" mapstructure:"enabled" ini:"enabled" yaml:"enabled"`
 	ExcludeOperations []apiaction.Phase `json:"exclude_operations" mapstructure:"exclude_operations" ini:"exclude_operations" yaml:"exclude_operations"`
@@ -24,31 +24,20 @@ type Audit struct {
 
 func (*Audit) setDefaults(v *viper.Viper) {
 	v.SetDefault("audit.enabled", false)
-	// Reads are left out by default: they are the bulk of the traffic, and an
-	// entry per read would cost a write per read.
-	v.SetDefault("audit.exclude_operations", []apiaction.Phase{apiaction.List, apiaction.Get})
+	// The reads of records are left out by default: they are the bulk of the
+	// traffic, and an entry per read would cost a write per read. So is the
+	// stream of server-sent events, which only reads. An export is recorded:
+	// it is rare, and it takes records out of the system.
+	v.SetDefault("audit.exclude_operations", []apiaction.Phase{apiaction.List, apiaction.Get, apiaction.SSE})
 }
 
-// recordedOperations returns the operations exclude_operations admits, the
-// ones the operation log records: the actions served by a flow of the
-// framework, which are the actions with hooks of their own, Create and its
-// kind and their batches. Export runs the hooks of List and is none of them.
-func recordedOperations() []apiaction.Phase {
-	var recorded []apiaction.Phase
-	for _, action := range apiaction.Actions() {
-		if before := action.Before(); before != action && before.Action() == action {
-			recorded = append(recorded, action)
-		}
-	}
-	return recorded
-}
-
-// validate holds exclude_operations to the operations the log records, once
-// the section is decoded: an entry that is none of them would exclude
-// nothing and say nothing. An entry that is one is kept as the framework
-// writes it, whatever its letter case.
+// validate holds exclude_operations to the operations the log records, the
+// actions, once the section is decoded: an entry that is none of them, a hook
+// phase or a word that is no phase, would exclude nothing and say nothing.
+// An entry that is one is kept as the framework writes it, whatever its
+// letter case.
 func (a *Audit) validate() error {
-	recorded := recordedOperations()
+	recorded := apiaction.Actions()
 	for i, written := range a.ExcludeOperations {
 		operation, err := oneOf([]byte(written), recorded...)
 		if err == nil && operation == "" {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/requestctx"
@@ -27,7 +28,7 @@ func (a *action[M, REQ, RSP]) listFlow(ctx context.Context, newServiceContext se
 		matched int
 		further bool
 	)
-	err := a.recordOperation(ctx, func(*operation) error {
+	err := a.recordOperation(ctx, "", func(ctx context.Context, _ *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.List)
 		svc := a.service()
 

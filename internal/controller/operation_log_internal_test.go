@@ -29,15 +29,21 @@ import (
 
 // refusingHooks is the service of the creates on the route
 // refusing-flow-samples: its hooks answer what a test sets, so a create fails
-// before its write or after it, or panics. refusing is its one instance,
-// registered once for the process, so a test clears what it set.
+// before its write or after it, or panics, and its CreateBefore runs tell on
+// its service context first, so a test tells the operation log of the create
+// from where a hook would. refusing is its one instance, registered once for
+// the process, so a test clears what it set.
 type refusingHooks struct {
 	service.Base[*flowSample, *flowSample, *flowSample]
+	tell   func(ctx *gst.ServiceContext)
 	before func() error
 	after  func() error
 }
 
-func (h *refusingHooks) CreateBefore(*gst.ServiceContext, *flowSample) error {
+func (h *refusingHooks) CreateBefore(ctx *gst.ServiceContext, _ *flowSample) error {
+	if h.tell != nil {
+		h.tell(ctx)
+	}
 	if h.before != nil {
 		return h.before()
 	}

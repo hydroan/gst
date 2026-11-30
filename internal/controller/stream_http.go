@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
@@ -69,6 +70,11 @@ var errServicePanicked = errors.New("controller: the service of the stream panic
 // the connection closed as the server's own failure, before the recovery up
 // the chain takes the panic. The status the connection closed with is left
 // on the gin context under requestctx.KeyCloseCode, for the access log.
+//
+// The stream is one operation of the operation log, recorded once it is over
+// and before the connection closes (see recordOperation), from the moment its
+// service runs: a success for a stream that is over the way streams are, and
+// the failure the connection closes with otherwise.
 func StreamHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.ControllerConfig[M]) gin.HandlerFunc {
 	route := routeFromConfig(cfg...)
 	a := newAction[M, REQ, RSP](route, apiaction.Stream)
@@ -136,52 +142,71 @@ func StreamHandler[M gst.Model, REQ gst.Request, RSP gst.Response](cfg ...*gst.C
 			}
 		}
 		var rsp RSP
-		if err == nil {
-			rsp, err = a.traceServiceOperation(stream, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
-				var zero RSP
-				sc := gst.NewServiceContext(c, spanCtx, apiaction.Stream)
-				switch {
-				case isServer:
-					return zero, server.Stream(sc, req, gst.NewServerStream(send))
-				case isClient:
-					return client.Stream(sc, gst.NewClientStream(in.recv))
-				default:
-					return zero, bidi.Stream(sc, gst.NewBidiStream(in.recv, send))
+		// end returns what the connection closes with once the stream is
+		// over, the endings in the order one takes precedence over the next,
+		// and the failure the operation log records of the stream: none for
+		// one that is over the way streams are, its service returning, its
+		// client leaving or the server shutting down.
+		end := func() (ending, outcome error) {
+			switch refused := in.refusal(); {
+			case refused != nil:
+				ending = reportFailure(log, span, "request rejected", refused, refused)
+				return ending, ending
+			case stream.Err() != nil:
+				cause := context.Cause(stream)
+				shutdown := errors.Is(cause, streamctx.ErrServerShutdown)
+				if !shutdown && !errors.Is(cause, stream.Err()) {
+					// What the client sent closed the connection, with the
+					// status the protocol gives it (see websocket.Conn): the
+					// client's doing, reported as the refusal of a request.
+					return nil, reportFailure(log, span, "request rejected", cause, invalidArgument(cause))
 				}
-			})
+				span.AddEvent("interrupted", trace.WithAttributes(attribute.String("reason", streamEndReason(stream))))
+				if err != nil && !lifecycle.Interrupted(stream, err) {
+					// A failure of the service's own beside the ending is still
+					// reported, though the ending is what the client is told.
+					_ = failService(stream, log, err)
+				}
+				if shutdown {
+					ending = cause
+				}
+				return ending, nil
+			case err != nil:
+				ending = failService(stream, log, err)
+				return ending, ending
+			case isClient && !noResponse:
+				if err = send(rsp); err != nil {
+					ending = failService(stream, log, err)
+					return ending, ending
+				}
+			}
+			return nil, nil
 		}
 
-		// ending is what the connection closes with, the endings in the order
-		// one takes precedence over the next.
+		// A stream whose request never arrived, or arrived refused, ran no
+		// operation: its service is not run, and the operation log records
+		// nothing of it.
 		var ending error
-		switch refused := in.refusal(); {
-		case refused != nil:
-			ending = reportFailure(log, span, "request rejected", refused, refused)
-		case stream.Err() != nil:
-			cause := context.Cause(stream)
-			shutdown := errors.Is(cause, streamctx.ErrServerShutdown)
-			if !shutdown && !errors.Is(cause, stream.Err()) {
-				// What the client sent closed the connection, with the status
-				// the protocol gives it (see websocket.Conn): the client's
-				// doing, reported as the refusal of a request.
-				_ = reportFailure(log, span, "request rejected", cause, invalidArgument(cause))
-				break
-			}
-			span.AddEvent("interrupted", trace.WithAttributes(attribute.String("reason", streamEndReason(stream))))
-			if err != nil && !lifecycle.Interrupted(stream, err) {
-				// A failure of the service's own beside the ending is still
-				// reported, though the ending is what the client is told.
-				_ = failService(stream, log, err)
-			}
-			if shutdown {
-				ending = cause
-			}
-		case err != nil:
-			ending = failService(stream, log, err)
-		case isClient && !noResponse:
-			if err = send(rsp); err != nil {
-				ending = failService(stream, log, err)
-			}
+		if err == nil {
+			_ = a.recordOperation(requestContext(c), "", func(ctx context.Context, _ *audit.Entry) error {
+				rsp, err = a.traceServiceOperation(ctx, apiaction.Stream, func(spanCtx context.Context) (RSP, error) {
+					var zero RSP
+					sc := gst.NewServiceContext(c, spanCtx, apiaction.Stream)
+					switch {
+					case isServer:
+						return zero, server.Stream(sc, req, gst.NewServerStream(send))
+					case isClient:
+						return client.Stream(sc, gst.NewClientStream(in.recv))
+					default:
+						return zero, bidi.Stream(sc, gst.NewBidiStream(in.recv, send))
+					}
+				})
+				var outcome error
+				ending, outcome = end()
+				return outcome
+			})
+		} else {
+			ending, _ = end()
 		}
 		conn.Close(ending)
 	}

@@ -17,10 +17,10 @@ import (
 // enough that a loaded one still records the operation.
 const writeTimeout = 5 * time.Second
 
-// Recorder records the operation log: one event per operation a controller
-// flow asks it to record and the configuration does not exclude, handed to
-// the sink by the handler that ran it, before the request answers. It holds
-// the audit configuration and the sink and nothing else — no buffer, no
+// Recorder records the operation log: one event per operation the controller
+// asks it to record and the configuration does not exclude, handed to the
+// sink in the request that ran the operation, once the operation ended. It
+// holds the audit configuration and the sink and nothing else — no buffer, no
 // goroutine — so an event that was asked for either reaches the sink or is
 // reported as failed.
 type Recorder struct {
@@ -47,24 +47,31 @@ func New(auditConfig *config.Audit, sink Sink) (*Recorder, error) {
 }
 
 // Enabled reports whether the log records op: the audit is on and op is not
-// excluded. A flow asks it before it builds an event and before it reads
-// what only the event needs, so an operation the log does not record costs
-// no event and no query.
+// excluded. The controller asks it before it begins an entry, so an operation
+// the log does not record costs no entry, and no read or serialization only
+// the entry needs.
 func (r *Recorder) Enabled(op apiaction.Phase) bool {
 	return r.config.Enabled && !slices.Contains(r.config.ExcludeOperations, op)
 }
 
-// RecordOperation records event, a single operation, in the log, leaving out
-// what the configuration excludes: an event of an operation the log does not
-// record reaches no sink. A flow asks Enabled first all the same, and builds
-// an event for an operation the log records alone: building one serializes
-// records, which a disabled audit, the default, must not pay for.
+// RecordOperation records the operation of entry in the log, ended with
+// status and message: the event of the entry as the code serving the
+// operation told it, with that outcome and how long the operation ran since
+// the entry began. It leaves out what the configuration excludes, an event of
+// an operation the log does not record reaching no sink, and an operation
+// with no entry, a nil one. The controller asks Enabled first all the same,
+// and begins an entry for an operation the log records alone: filling one
+// serializes records, which a disabled audit, the default, must not pay for.
 //
 // The sink runs on a context derived from ctx, which keeps what the request
 // carries and leaves its cancellation behind, as Sink describes; writeTimeout
 // bounds it instead. A failure is counted and returned to the caller, which
 // logs it beside the request.
-func (r *Recorder) RecordOperation(ctx context.Context, event Event) error {
+func (r *Recorder) RecordOperation(ctx context.Context, entry *Entry, status int, message string) error {
+	if entry == nil {
+		return nil
+	}
+	event := entry.ended(status, message)
 	if !r.Enabled(event.Operation) {
 		return nil
 	}

@@ -1,16 +1,19 @@
-// Package audit records the operation log: an event for each operation the
-// controller flows run on a model — a create, an update, a patch or a
-// delete, of one record or of a batch, and a read — unless the audit
-// configuration excludes it, however the operation ended, handed to the
-// registered sink by the handler that ran it, before the request answers.
-// An action that runs none of the flows records nothing: an import, an
-// export, a stream, or an action served through request and response types
-// of its own. Where an event ends up is the sink's concern: the framework
-// builds the event and knows nothing of the table, the file or the service
-// that stores it.
+// Package audit records the operation log: an event for each operation a
+// request has an action run, whichever serves the action — a flow of the
+// framework, a service through request and response types of its own, an
+// import, an export, a stream — unless the audit configuration excludes the
+// action, however the operation ended, handed to the registered sink in the
+// request that ran it, once the operation ended. A request refused before its
+// action ran, one that could not be read or failed validation, ran no
+// operation and leaves no event. Where an event ends up is the sink's
+// concern: the framework builds the event and knows nothing of the table, the
+// file or the service that stores it.
 //
-// A sink is registered through Register, from an init function. The
-// controller flows are the one caller of the Recorder.
+// The controller begins the entry of an operation (see Entry), the code
+// serving the operation tells the entry what it was about (see SetRecord,
+// SetBefore, SetAfter and Annotate), and the Recorder hands the event of the
+// entry to the sink. A sink is registered through Register, from an init
+// function.
 package audit
 
 import (
@@ -22,42 +25,55 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 )
 
-// Event is one operation a framework handler ran, as the operation log
+// Event is one operation an action ran for a request, as the operation log
 // records it: what was asked, of which record, how it ended, by whom, on
 // which request.
 //
 // An operation that failed is recorded like one that succeeded, with what it
-// had read and written by the time it failed.
+// had read and written by the time it failed. The event of a stream is the
+// one event of its whole life, recorded once the stream is over.
 type Event struct {
 	// Time is the instant the operation began, in UTC, and Duration how
 	// long it ran, up to its handing over to the sink.
 	Time     time.Time
 	Duration time.Duration
-	// Operation is the operation asked for: the action of the flow, such as
-	// Create or PatchMany.
+	// Operation is the operation asked for: the action, such as Create,
+	// PatchMany or Export.
 	Operation apiaction.Phase
 	// Route is the route the action is registered under, as the transport
 	// of the request names it, its parameters unfilled: /api/samples/:id.
 	Route string
-	// Table is the table of the model operated on.
+	// Table is the table of the model the action is declared on, empty for
+	// a model with none, or the table of the record the code serving the
+	// operation named (see SetRecord).
 	Table string
 	// RecordID is the id of the record an operation on one record names: the
-	// record a create wrote, and the one an update, a patch, a delete or a
-	// get was asked for. It is empty for a create that wrote nothing, for a
-	// list and for an operation on a batch.
+	// one the route of a get, an update, a patch or a delete names, the one
+	// a create of the framework's own flow wrote, or the one the code
+	// serving the operation named (see SetRecord). It is empty where the
+	// operation names none: a create that wrote nothing, a list, an
+	// operation on a batch.
 	RecordID string
 
 	// Before and After hold what the operation changed, as JSON documents: a
-	// record, or, for a batch, the array of its records. Before is what was
-	// stored before an update, a patch or a delete; After is what a create,
-	// an update or a patch left, the record the request is answered with.
-	// Each is empty where the operation has none, both for a read.
+	// record, or, for a batch, the array of its records. A flow of the
+	// framework tells both: Before is what was stored before an update, a
+	// patch or a delete, and After what a create, an update or a patch left,
+	// the record the request is answered with. An action a service serves
+	// through types of its own carries those the service told (see SetBefore
+	// and SetAfter). Each is empty where the operation has none, both for a
+	// read, an import, an export and a stream.
 	Before json.RawMessage
 	After  json.RawMessage
+	// Annotations hold what the code serving the operation told of it beside
+	// the rest, by key (see Annotate); nil when it told nothing.
+	Annotations map[string]string
 
 	// Status is the HTTP status the operation answered with: 200 for a
 	// success, and for a failure the status of the error it answered, the
-	// one a gRPC call maps its code from.
+	// one a gRPC call maps its code from. A stream that opened and that its
+	// client left, or the server shutting down ended, is over the way streams
+	// are: a success.
 	Status int
 	// Message is the message a failure answered with, in the language the
 	// process answers in; empty for a success.
@@ -89,14 +105,16 @@ type Event struct {
 
 // Sink stores the events of the operation log. The Recorder calls it in the
 // request that ran the operation, once the operation ended, a success or a
-// failure, and before the request answers, on a context that keeps what the
-// request carries — the trace a statement is annotated with, the identity a log
-// line takes — and leaves its cancellation behind: the operation has ended,
-// and a client that went away must not take the record of it with it. A
-// deadline bounds the context instead.
+// failure, and before the framework writes the answer of the request — an
+// operation whose service wrote the response itself, a file or a stream, has
+// it on the wire by then — on a context that keeps what the request carries —
+// the trace a statement is annotated with, the identity a log line takes —
+// and leaves its cancellation behind: the operation has ended, and a client
+// that went away must not take the record of it with it. A deadline bounds
+// the context instead.
 //
 // An error the sink returns never changes what the request answers: the
-// Recorder counts it, and the flow logs it beside the request.
+// Recorder counts it, and the controller logs it beside the request.
 type Sink func(ctx context.Context, event Event) error
 
 var (

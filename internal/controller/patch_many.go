@@ -7,6 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 )
@@ -31,7 +32,7 @@ import (
 // the stale write refused instead declares model.Version.
 func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M], fieldSets []patchFieldSet) (batch[M], error) {
 	var answer batch[M]
-	err := a.recordOperation(ctx, func(op *operation) error {
+	err := a.recordOperation(ctx, "", func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.PatchMany)
 		svc := a.service()
 
@@ -61,14 +62,14 @@ func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceConte
 		}
 		// The operation log takes the records as stored, before the patches
 		// are applied onto them; an item naming none fails the batch below.
-		if op != nil {
+		if entry != nil {
 			before := make([]M, 0, len(req.Items))
 			for _, m := range req.Items {
 				if record, ok := stored[m.GetID()]; ok {
 					before = append(before, record)
 				}
 			}
-			op.before(before)
+			entry.SetBefore(before)
 		}
 		patched := make([]M, 0, len(req.Items))
 		for i, m := range req.Items {
@@ -106,7 +107,11 @@ func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceConte
 		hookErr := a.traceServiceHook(ctx, apiaction.PatchManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
 			return svc.PatchManyAfter(sc, patched...)
 		})
-		op.after(patched)
+		// Asked first: handing a slice over boxes it, which a batch the log does
+		// not record does not pay for.
+		if entry != nil {
+			entry.SetAfter(patched)
+		}
 		if hookErr != nil {
 			return failService(ctx, log, hookErr)
 		}

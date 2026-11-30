@@ -6,6 +6,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/tracing"
@@ -22,10 +23,9 @@ import (
 // operation log needs when that runs first. Whether the row is purged is the
 // model's decision (its Purge method), never the request's.
 func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext serviceContextFunc, id string) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, id, func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.Delete)
 		svc := a.service()
-		op.names(id)
 
 		m := a.newModel()
 		if !setID(m, id) {
@@ -46,7 +46,7 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 		// records, so that any other delete reads nothing; and from the
 		// primary the delete runs on, since a replica may not have caught up
 		// on the record.
-		if op != nil {
+		if entry != nil {
 			stored := a.newModel()
 			stored.SetID(m.GetID())
 			if err := database.Database[M](ctx).WithReplica(false).WithExpand(stored.Expands()).Get(stored, m.GetID()); err != nil {
@@ -58,7 +58,7 @@ func (a *action[M, REQ, RSP]) deleteFlow(ctx context.Context, newServiceContext 
 				log.Errorz("database operation failed", zap.Error(err))
 				tracing.RecordError(trace.SpanFromContext(ctx), err)
 			} else {
-				op.before(stored)
+				entry.SetBefore(stored)
 			}
 		}
 

@@ -7,6 +7,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/tracing"
@@ -26,7 +27,7 @@ import (
 // ErrRecordNotFound. Whether the rows are purged is the model's decision
 // (its Purge method), never the request's.
 func (a *action[M, REQ, RSP]) deleteManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M]) error {
-	return a.recordOperation(ctx, func(op *operation) error {
+	return a.recordOperation(ctx, "", func(ctx context.Context, entry *audit.Entry) error {
 		log := logger.Controller.WithContext(ctx, apiaction.DeleteMany)
 		svc := a.service()
 
@@ -62,7 +63,7 @@ func (a *action[M, REQ, RSP]) deleteManyFlow(ctx context.Context, newServiceCont
 		// for the batch; only for a batch delete the log records, so that any
 		// other reads nothing; and from the primary the delete runs on, since
 		// a replica may not have caught up on the records.
-		if op != nil {
+		if entry != nil {
 			stored, err := a.recordsByID(database.Database[M](ctx).WithReplica(false).WithExpand(a.newModel().Expands()), req.itemIDs())
 			if err != nil {
 				log.Errorz("database operation failed", zap.Error(err))
@@ -74,7 +75,7 @@ func (a *action[M, REQ, RSP]) deleteManyFlow(ctx context.Context, newServiceCont
 						before = append(before, record)
 					}
 				}
-				op.before(before)
+				entry.SetBefore(before)
 			}
 		}
 		// 2.Batch delete resources in database. Every id must name a live record
