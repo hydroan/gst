@@ -344,7 +344,7 @@ func init() {
 	mfa.Register()
 	versionmod.Register()
 
-	module.Use(module.NewWrapper("/notices", "id", false, &noticeService{}), module.CRUD(service.Create))
+	module.Use(module.NewWrapper("/notices", "id", false, &noticeService{}), module.Resource(service.Create))
 }
 `
 

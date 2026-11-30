@@ -48,13 +48,13 @@ const ParamID = "id"
 // batch is the route segment of the batch actions (see RouteSuffix).
 const batch = "batch"
 
-// RouteSuffix returns what the CRUD layout appends to a route for the
-// action of phase, item being the parameter naming one row, as ":id": item
-// for Delete, Update, Patch and Get, "batch" for the batch actions, "import"
-// and "export" for Import and Export, and "" for the actions served on the
-// route itself, Create, List and SSE. gg gen and module.Use register routes
-// by it alike. For the route samples and the item :id, Get gives :id, so
-// the route samples/:id, CreateMany batch, Export export and List nothing.
+// RouteSuffix returns what the resource layout appends to a route for the
+// action of phase, item being the parameter naming one row, as ":id": item for
+// Delete, Update, Patch and Get, "batch" for the batch actions, "import" and
+// "export" for Import and Export, and "" for the actions served on the route
+// itself, Create, List and SSE. gg gen and module.Use register routes by it
+// alike. For the route samples and the item :id, Get gives :id, so the route
+// samples/:id, CreateMany batch, Export export and List nothing.
 func RouteSuffix(phase Phase, item string) string {
 	switch phase {
 	case Delete, Update, Patch, Get:

@@ -11,12 +11,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestCRUDRoute pins the phase-to-route layout shared by service registration
-// and router registration: both derive the registry key from this route, so a
-// drift between them would silently detach services from their handlers. It
-// is the layout gg gen registers a generated project's routes by (see
-// apiaction.RouteSuffix), Import, Export and SSE included.
-func TestCRUDRoute(t *testing.T) {
+// TestResourceRoute pins the phase-to-route layout shared by service
+// registration and router registration: both derive the registry key from this
+// route, so a drift between them would silently detach services from their
+// handlers. It is the layout gg gen registers a generated project's routes by
+// (see apiaction.RouteSuffix), Import, Export and SSE included.
+func TestResourceRoute(t *testing.T) {
 	cases := []struct {
 		phase apiaction.Phase
 		want  string
@@ -36,18 +36,18 @@ func TestCRUDRoute(t *testing.T) {
 		{apiaction.Export, "samples/export"},
 	}
 	for _, c := range cases {
-		require.Equal(t, c.want, crudRoute("samples", "id", c.phase), "phase %s", c.phase)
+		require.Equal(t, c.want, resourceRoute("samples", "id", c.phase), "phase %s", c.phase)
 	}
 }
 
-// TestCRUDAndExactRefuseAPhaseWithoutAnHTTPRoute pins that a phase no HTTP
+// TestResourceAndExactRefuseAPhaseWithoutAnHTTPRoute pins that a phase no HTTP
 // route serves, a hook phase, is refused where the module declares it, by
 // name, instead of registering a service that no route reaches, and that
 // every action is taken, the Stream among them.
-func TestCRUDAndExactRefuseAPhaseWithoutAnHTTPRoute(t *testing.T) {
-	require.PanicsWithValue(t, "module.CRUD: phase delete_after has no HTTP route", func() { CRUD(apiaction.List, apiaction.DeleteAfter) })
+func TestResourceAndExactRefuseAPhaseWithoutAnHTTPRoute(t *testing.T) {
+	require.PanicsWithValue(t, "module.Resource: phase delete_after has no HTTP route", func() { Resource(apiaction.List, apiaction.DeleteAfter) })
 	require.PanicsWithValue(t, "module.Exact: phase create_before has no HTTP route", func() { Exact(apiaction.CreateBefore) })
-	require.NotPanics(t, func() { CRUD(apiaction.Import, apiaction.Export, apiaction.SSE) })
+	require.NotPanics(t, func() { Resource(apiaction.Import, apiaction.Export, apiaction.SSE) })
 	require.NotPanics(t, func() { Exact(apiaction.Stream) })
 }
 

@@ -68,7 +68,7 @@ func TestPhase_RoleName(t *testing.T) {
 		phase apiaction.Phase
 		want  string
 	}{
-		// single CRUD
+		// the standard actions on one record
 		{"creator", apiaction.Create, "Creator"},
 		{"updater", apiaction.Update, "Updater"},
 		{"deleter", apiaction.Delete, "Deleter"},
@@ -76,7 +76,7 @@ func TestPhase_RoleName(t *testing.T) {
 		{"lister", apiaction.List, "Lister"},
 		{"getter", apiaction.Get, "Getter"},
 
-		// Many CRUD
+		// their batches
 		{"many_creator", apiaction.CreateMany, "ManyCreator"},
 		{"many_updater", apiaction.UpdateMany, "ManyUpdater"},
 		{"many_deleter", apiaction.DeleteMany, "ManyDeleter"},
@@ -109,7 +109,7 @@ func TestPhase_RoleName(t *testing.T) {
 		// Filter hooks are hosted on the Lister service struct, so they map
 		// to the "Lister" role, mirroring list_before/list_after above.
 
-		// non-CRUD operations
+		// the other actions
 		{"import", apiaction.Import, "Importer"},
 		{"export", apiaction.Export, "Exporter"},
 		{"sse", apiaction.SSE, "Streamer"},
@@ -138,7 +138,7 @@ func TestPhase_BeforeAfter(t *testing.T) {
 		wantBefore apiaction.Phase
 		wantAfter  apiaction.Phase
 	}{
-		// Single CRUD
+		// the standard actions on one record
 		{"create", apiaction.Create, apiaction.CreateBefore, apiaction.CreateAfter},
 		{"update", apiaction.Update, apiaction.UpdateBefore, apiaction.UpdateAfter},
 		{"delete", apiaction.Delete, apiaction.DeleteBefore, apiaction.DeleteAfter},
@@ -146,7 +146,7 @@ func TestPhase_BeforeAfter(t *testing.T) {
 		{"list", apiaction.List, apiaction.ListBefore, apiaction.ListAfter},
 		{"get", apiaction.Get, apiaction.GetBefore, apiaction.GetAfter},
 
-		// Many CRUD
+		// their batches
 		{"create_many", apiaction.CreateMany, apiaction.CreateManyBefore, apiaction.CreateManyAfter},
 		{"update_many", apiaction.UpdateMany, apiaction.UpdateManyBefore, apiaction.UpdateManyAfter},
 		{"delete_many", apiaction.DeleteMany, apiaction.DeleteManyBefore, apiaction.DeleteManyAfter},
@@ -315,7 +315,7 @@ func TestPhase_Filename(t *testing.T) {
 		phase apiaction.Phase
 		want  string
 	}{
-		// single CRUD
+		// the standard actions on one record
 		{"create", apiaction.Create, "create.go"},
 		{"update", apiaction.Update, "update.go"},
 		{"delete", apiaction.Delete, "delete.go"},
@@ -323,7 +323,7 @@ func TestPhase_Filename(t *testing.T) {
 		{"list", apiaction.List, "list.go"},
 		{"get", apiaction.Get, "get.go"},
 
-		// Many CRUD
+		// their batches
 		{"create_many", apiaction.CreateMany, "create_many.go"},
 		{"update_many", apiaction.UpdateMany, "update_many.go"},
 		{"delete_many", apiaction.DeleteMany, "delete_many.go"},

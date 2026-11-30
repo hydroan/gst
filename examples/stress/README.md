@@ -6,7 +6,7 @@
 
 | 位置 | 内容 |
 |---|---|
-| `model/product.go`、`service/product/` | `Product`：声明了 `GRPC()`，唯一的 `code`，`category + created_at`、`created_at` 两条索引，默认 CRUD 加 `DeleteMany`，`Export`（CSV），`products/upsert` 路由按主键合并 |
+| `model/product.go`、`service/product/` | `Product`：声明了 `GRPC()`，唯一的 `code`，`category + created_at`、`created_at` 两条索引，六个标准动作加 `DeleteMany`，`Export`（CSV），`products/upsert` 路由按主键合并 |
 | `model/order.go`、`model/order/line.go` | `Order` 带明细 `Line`，`_expand=lines` 预加载；`orders/public` 是同一张表的公开路由，作带登录态与不带的对照 |
 | `model/ticket.go` | `Ticket` 嵌 `tenant.Scope`，按租户隔离 |
 | `model/ping.go`、`service/ping/` | 公开探活接口 |

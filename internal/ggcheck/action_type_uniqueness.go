@@ -34,20 +34,20 @@ type actionTypeBinding struct {
 	raw     string
 }
 
-// checkActionTypeUniqueness reports the explicit action type names two
-// actions of one model package declare. An action's Payload, Result,
-// StreamingPayload and StreamingResult name the request and response types
-// the action owns: two actions declaring one name share one contract, a
-// field added for one reaching the other, and the generated service code,
-// the API documentation and the TypeScript types present them as one. Two
-// actions answering the same shape name it separately, an alias each
-// (type SampleGetRsp = SampleRsp): the alias keeps the action's own name in
-// the model, the generated service and the TypeScript types, and becomes a
-// type of its own the day the action diverges, while the generated messages
-// and the API documentation carry the aliased type. The model's own type,
-// which the standard CRUD actions carry on both sides and a custom action may
-// answer with, is the resource itself and counts for no action, as the naming
-// check exempts it. Violations name the action declaring the name first.
+// checkActionTypeUniqueness reports the explicit action type names two actions
+// of one model package declare. An action's Payload, Result, StreamingPayload
+// and StreamingResult name the request and response types the action owns: two
+// actions declaring one name share one contract, a field added for one reaching
+// the other, and the generated service code, the API documentation and the
+// TypeScript types present them as one. Two actions answering the same shape
+// name it separately, an alias each (type SampleGetRsp = SampleRsp): the alias
+// keeps the action's own name in the model, the generated service and the
+// TypeScript types, and becomes a type of its own the day the action diverges,
+// while the generated messages and the API documentation carry the aliased
+// type. The model's own type, which the standard actions carry on both sides
+// and a custom action may answer with, is the resource itself and counts for no
+// action, as the naming check exempts it. Violations name the action declaring
+// the name first.
 func checkActionTypeUniqueness(ignore gghelper.ProjectIgnore) []string {
 	if _, err := os.Stat(ggconst.DirModel); os.IsNotExist(err) {
 		return nil

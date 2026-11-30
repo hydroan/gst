@@ -22,19 +22,19 @@ import (
 	"go.uber.org/zap"
 )
 
-// This file holds what the CRUD flows share, and the recording of an
-// operation every action shares with them. A flow is the half of a handler
-// that does not depend on the transport the request arrived on: the service
-// hooks, the database access and the operation log, in the order the action
-// defines. It runs on a context carrying the request metadata (see
-// requestctx) and the controller span, and builds the service contexts of
-// its hooks through a function the transport supplies, which is all a
-// transport contributes to it. The HTTP handlers of this package bind the
-// request, run the flow and write its answer; the gRPC calls do the same
-// with the request message (see call_grpc.go). A flow's failure is the
-// error of errors.go, which the transport renders, and a flow records its
-// operation in the operation log however it ends (see recordOperation), as
-// does every action a service serves with no flow of the framework's.
+// This file holds what the flows of the standard actions share, and the
+// recording of an operation every action shares with them. A flow is the half
+// of a handler that does not depend on the transport the request arrived on:
+// the service hooks, the database access and the operation log, in the order
+// the action defines. It runs on a context carrying the request metadata (see
+// requestctx) and the controller span, and builds the service contexts of its
+// hooks through a function the transport supplies, which is all a transport
+// contributes to it. The HTTP handlers of this package bind the request, run
+// the flow and write its answer; the gRPC calls do the same with the request
+// message (see call_grpc.go). A flow's failure is the error of errors.go, which
+// the transport renders, and a flow records its operation in the operation log
+// however it ends (see recordOperation), as does every action a service serves
+// with no flow of the framework's.
 
 // serviceContextFunc builds the service context of one hook or service call
 // from the context of that call and its phase. Only the transport knows what

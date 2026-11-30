@@ -50,7 +50,7 @@ func Lookup[M gst.Model, REQ gst.Request, RSP gst.Response](key string) (gst.Ser
 // controller asks once for each of its actions, on the first request: the
 // registry is closed by then (see Init), so the answer stays the answer. When
 // no service is registered under the key, a no-op Base service is returned so
-// default CRUD hooks can continue without forcing application code to
+// the hooks of a standard action can run without forcing application code to
 // register services.
 //
 // A service found under the key but failing the type assertion means the

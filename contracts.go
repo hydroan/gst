@@ -19,8 +19,8 @@ type (
 )
 
 // Service defines the controller-facing business operation contract for a
-// model. Generated controllers call these methods for CRUD, batch CRUD,
-// lifecycle hooks, import/export, filtering, and logging.
+// model. Generated controllers call these methods for the standard actions and
+// their batches, lifecycle hooks, import/export, filtering, and logging.
 type Service[M Model, REQ Request, RSP Response] = gst.Service[M, REQ, RSP]
 
 // ServerStream is the response stream of a Stream action declaring a
@@ -49,8 +49,8 @@ type Module[M Model, REQ Request, RSP Response] = gst.Module[M, REQ, RSP]
 type ControllerConfig[M Model] = gst.ControllerConfig[M]
 
 // Database defines the model-scoped database operation contract.
-// It provides CRUD operations, query builders, and optional dry-run behavior
-// for a single Model type.
+// It provides the reads and writes of records, query builders, and optional
+// dry-run behavior for a single Model type.
 type Database[M Model] = gst.Database[M]
 
 // DatabaseOption provides chainable options for a single Database operation

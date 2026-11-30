@@ -2,7 +2,7 @@
 // designs for Go models.
 //
 // The DSL allows developers to declaratively specify API configurations for
-// their data models, including CRUD operations, endpoints, payload/result
+// their data models, including the standard actions, endpoints, payload/result
 // types, and various behavioral settings. It supports automatic code generation
 // for services, controllers, and API routes based on the defined
 // specifications.
@@ -327,9 +327,9 @@ func Public() { dsl.Public() }
 // exactly as declared by Endpoint or Route, without appending the default phase
 // suffix such as "/:id", "/batch", "/import", or "/export" for that action.
 //
-// Omit Exact() for normal CRUD-style route generation. Exact does not change
-// Param, Public, Service, Payload, Result, Flatten, or any other DSL keyword;
-// it only controls the current action's generated router path.
+// Omit Exact() for the resource layout of the generated routes. Exact does not
+// change Param, Public, Service, Payload, Result, Flatten, or any other DSL
+// keyword; it only controls the current action's generated router path.
 //
 // On an action on one row, Get, Update, Patch or Delete, Exact is how the
 // route leaves off its trailing item parameter: with Endpoint("records"), an

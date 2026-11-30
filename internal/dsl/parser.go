@@ -89,11 +89,11 @@ func Parse(file *ast.File) map[string]*Design {
 // initDefaultAction initializes default payload and result values for a
 // declared action.
 //
-// With neither side declared both default to the pointer type of the model
-// name (e.g., "*User" for model "User"), which keeps the built-in CRUD
-// controller path active. Once the developer declares one side explicitly the
-// action is a custom contract, and the framework never guesses the model as
-// the other half: the missing side defaults to PayloadEmpty (*model.Empty).
+// With neither side declared both default to the pointer type of the model name
+// (e.g., "*User" for model "User"), which keeps the flow of the standard action
+// in charge. Once the developer declares one side explicitly the action is a
+// custom contract, and the framework never guesses the model as the other half:
+// the missing side defaults to PayloadEmpty (*model.Empty).
 //
 // List and Get actions handle HTTP GET requests without a request body. When
 // such an action declares Result it is delegated to a custom service method,

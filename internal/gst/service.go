@@ -12,8 +12,8 @@ type (
 )
 
 // Service defines the controller-facing business operation contract for a
-// model. Generated controllers call these methods for CRUD, batch CRUD,
-// lifecycle hooks, import/export, filtering, and logging.
+// model. Generated controllers call these methods for the standard actions and
+// their batches, lifecycle hooks, import/export, filtering, and logging.
 //
 // Type Parameters:
 //   - M: Model type that implements Model interface

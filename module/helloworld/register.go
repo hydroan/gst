@@ -44,7 +44,7 @@ func Register() {
 		*Req,
 		*Rsp](
 		&Module{},
-		module.CRUD(
+		module.Resource(
 			service.Create,
 			service.Delete,
 			service.Update,
@@ -63,7 +63,7 @@ func Register() {
 		*Helloworld2,
 		*Helloworld2](
 		&Module2{},
-		module.CRUD(
+		module.Resource(
 			service.Create,
 			service.Delete,
 			service.Update,

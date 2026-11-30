@@ -55,7 +55,7 @@ func TestSetDocumentsEmbeddedFrameworkQueryParameters(t *testing.T) {
 }
 
 // openapiActionModel backs two custom Create routes that carry distinct
-// payloads, mirroring a resource that exposes several non-CRUD actions.
+// payloads, mirroring a resource that exposes several custom actions.
 type openapiActionModel struct {
 	// Name is the record name.
 	Name string `json:"name"`
@@ -144,15 +144,15 @@ func TestSetSeparatesStructurallyIdenticalPayloads(t *testing.T) {
 	}
 }
 
-// TestSetKeepsModelKeyForDefaultCRUD pins the component key of a default CRUD
+// TestSetKeepsModelKeyForStandardAction pins the component key of a standard
 // action, where the model doubles as request and response.
-func TestSetKeepsModelKeyForDefaultCRUD(t *testing.T) {
-	set[*openapiActionModel, *openapiActionModel, *openapiActionModel]("/api/openapi-crud", true, apiaction.Create)
+func TestSetKeepsModelKeyForStandardAction(t *testing.T) {
+	set[*openapiActionModel, *openapiActionModel, *openapiActionModel]("/api/openapi-standard", true, apiaction.Create)
 
-	op := operationForPath(t, "/api/openapi-crud")
+	op := operationForPath(t, "/api/openapi-standard")
 	wantRef := "#/components/requestBodies/internal.openapigen.openapiactionmodel_create"
 	if op.RequestBody.Ref != wantRef {
-		t.Fatalf("default CRUD requestBody ref = %q, want %q", op.RequestBody.Ref, wantRef)
+		t.Fatalf("standard action requestBody ref = %q, want %q", op.RequestBody.Ref, wantRef)
 	}
 }
 

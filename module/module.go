@@ -1,6 +1,5 @@
-// Package module provides a unified module registration system that
-// automatically registers models, services, and HTTP routes for CRUD
-// operations.
+// Package module registers a module with the framework: its model, its service
+// and the HTTP routes of its actions.
 //
 // A module consists of three components:
 //   - Model: Database entity implementing gst.Model
@@ -17,7 +16,7 @@
 //
 //	module.Use[*User, *UserReq, *UserRsp](
 //	    &UserModule{},
-//	    module.CRUD(
+//	    module.Resource(
 //	        service.Create,
 //	        service.List,
 //	        service.Get,
@@ -56,7 +55,7 @@ var (
 type useRouteMode int
 
 const (
-	useRouteModeCRUD useRouteMode = iota
+	useRouteModeResource useRouteMode = iota
 	useRouteModeExact
 )
 
@@ -66,13 +65,16 @@ type UseOption struct {
 	phases []apiaction.Phase
 }
 
-// CRUD registers phases using the framework's default CRUD route pattern
-// (see crudRoute). A phase no HTTP route serves is refused by name, the way
-// Exact refuses it.
-func CRUD(phases ...apiaction.Phase) UseOption {
+// Resource registers phases under the resource layout, the one gg gen lays the
+// routes of a model out by (see resourceRoute): the module route for an action
+// on the collection, the route with its parameter for an action on one record,
+// and the segment the layout appends for the others. A module registering a
+// phase this way registers its model as well. A phase no HTTP route serves is
+// refused by name, the way Exact refuses it.
+func Resource(phases ...apiaction.Phase) UseOption {
 	return UseOption{
-		mode:   useRouteModeCRUD,
-		phases: servedPhases("CRUD", phases),
+		mode:   useRouteModeResource,
+		phases: servedPhases("Resource", phases),
 	}
 }
 
@@ -124,7 +126,7 @@ func Init() error {
 //
 // Parameters:
 //   - mod: Module instance implementing gst.Module[M, REQ, RSP]
-//   - options: Route options created by CRUD or Exact.
+//   - options: Route options created by Resource or Exact.
 //
 // Routes are registered based on mod.Route() and mod.Param().
 // Authentication is determined by mod.Public().
@@ -158,9 +160,9 @@ func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, 
 			// is registered at, because the registry keys services by path
 			// and phase.
 			switch option.mode {
-			case useRouteModeCRUD:
-				service.RegisterInstance[M, REQ, RSP](p, crudRoute(route, param, p), mod.Service())
-				mounts = append(mounts, func() { registerCRUDRouter(mod, route, param, p) })
+			case useRouteModeResource:
+				service.RegisterInstance[M, REQ, RSP](p, resourceRoute(route, param, p), mod.Service())
+				mounts = append(mounts, func() { registerResourceRouter(mod, route, param, p) })
 			case useRouteModeExact:
 				service.RegisterInstance[M, REQ, RSP](p, route, mod.Service())
 				mounts = append(mounts, func() { registerRouter(mod, route, nil, p) })
@@ -171,33 +173,33 @@ func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, 
 
 func registersModel(options []UseOption) bool {
 	for _, option := range options {
-		if option.mode == useRouteModeCRUD {
+		if option.mode == useRouteModeResource {
 			return true
 		}
 	}
 	return false
 }
 
-// crudRoute returns the raw route string of the phase under the CRUD layout,
-// the layout gg gen registers a generated project's routes by (see
+// resourceRoute returns the raw route string of the phase under the resource
+// layout, the layout gg gen registers a generated project's routes by (see
 // apiaction.RouteSuffix). Service registration and router registration both
 // derive the registry key from this route, so they must share this single
 // mapping.
-func crudRoute(route, param string, phase apiaction.Phase) string {
+func resourceRoute(route, param string, phase apiaction.Phase) string {
 	if suffix := apiaction.RouteSuffix(phase, ":"+param); suffix != "" {
 		return route + "/" + suffix
 	}
 	return route
 }
 
-// registerCRUDRouter registers the route of phase under the CRUD layout; an
-// action on one row reads the row's id from the route's parameter.
-func registerCRUDRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], route, param string, phase apiaction.Phase) {
+// registerResourceRouter registers the route of phase under the resource
+// layout; an action on one row reads the row's id from the route's parameter.
+func registerResourceRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], route, param string, phase apiaction.Phase) {
 	var cfg *gst.ControllerConfig[M]
 	if item := ":" + param; apiaction.RouteSuffix(phase, item) == item {
 		cfg = &gst.ControllerConfig[M]{ParamName: param}
 	}
-	registerRouter(mod, crudRoute(route, param, phase), cfg, phase)
+	registerRouter(mod, resourceRoute(route, param, phase), cfg, phase)
 }
 
 // registerRouter registers an HTTP route with the appropriate router based on

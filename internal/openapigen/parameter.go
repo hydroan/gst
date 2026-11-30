@@ -58,7 +58,7 @@ func parseParametersFromPath(path string) []*openapi3.ParameterRef {
 // _sort_by either; an export, which lists every record the query matches,
 // refuses the paging parameters and documents none.
 func addQueryParameters[M gst.Model, REQ gst.Request, RSP gst.Response](op *openapi3.Operation, paged bool) {
-	// Model-field query filters are available only to the default CRUD path.
+	// Model-field query filters are available only to the standard actions.
 	if !model.AreTypesEqual[M, REQ, RSP]() {
 		return
 	}

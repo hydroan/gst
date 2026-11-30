@@ -175,7 +175,7 @@ func TestDefaultSummary(t *testing.T) {
 			want: "Reset Password The user record",
 		},
 		{
-			name: "default CRUD nested collection route keeps the phase",
+			name: "nested collection route of a standard action keeps the phase",
 			op: apidoc.Operation{
 				Path:         "/api/tenants/{tenant}/users",
 				Phase:        apiaction.Create,

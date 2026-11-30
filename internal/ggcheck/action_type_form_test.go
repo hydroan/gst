@@ -305,13 +305,13 @@ type SampleAny = interface{}
 	}
 }
 
-func TestActionTypeFormAllowsDefaultCRUDAndEmptySides(t *testing.T) {
+func TestActionTypeFormAllowsStandardActionsAndEmptySides(t *testing.T) {
 	projectDir := t.TempDir()
 	t.Chdir(projectDir)
 
-	// Default CRUD actions keep the model type on both sides, and a GET
-	// action with a declared Result carries the *model.Empty sentinel as its
-	// request side; neither shape is a violation.
+	// Standard actions keep the model type on both sides, and a GET action with
+	// a declared Result carries the *model.Empty sentinel as its request side;
+	// neither shape is a violation.
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record", "record.go"), `package record
 
 import (

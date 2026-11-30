@@ -34,11 +34,11 @@ func TestLastRouteParamNamesTheLastParameterSegment(t *testing.T) {
 	require.Empty(t, apiaction.LastRouteParam("records/:"))
 }
 
-// TestRouteSuffix pins what the CRUD layout appends to a route for each
+// TestRouteSuffix pins what the resource layout appends to a route for each
 // action, the one table module.Use and gg gen register routes by: the item
-// parameter for the actions on one row, "batch" for the batch actions,
-// "import" and "export" for Import and Export, and nothing for the actions
-// served on the route itself, SSE included.
+// parameter for the actions on one row, "batch" for the batch actions, "import"
+// and "export" for Import and Export, and nothing for the actions served on the
+// route itself, SSE included.
 func TestRouteSuffix(t *testing.T) {
 	cases := []struct {
 		phase apiaction.Phase

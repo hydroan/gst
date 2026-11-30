@@ -11,7 +11,8 @@ import (
 )
 
 // Import and export exchange whole record sets as files rather than as JSON
-// bodies, so both operations are documented apart from the CRUD ones.
+// bodies, so both operations are documented apart from those of the standard
+// actions.
 
 // Media types and file-format query values documented for the import/export
 // operations. They mirror the values produced by the import/export controllers:

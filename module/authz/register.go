@@ -52,7 +52,7 @@ import (
 // middleware.Authz.
 func Register() {
 	// Register AuthzRule explicitly because the policy adapter manages this
-	// table instead of a public CRUD module.
+	// table, and no module serves it through actions.
 	model.Register[*AuthzRule]()
 
 	module.Use[
@@ -60,7 +60,7 @@ func Register() {
 		*Role,
 		*Role](
 		&RoleModule{},
-		module.CRUD(
+		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
 			apiaction.Update,
@@ -75,7 +75,7 @@ func Register() {
 		*RoleBinding,
 		*RoleBinding](
 		&RoleBindingModule{},
-		module.CRUD(
+		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
 			apiaction.List,
@@ -88,7 +88,7 @@ func Register() {
 		*Menu,
 		*Menu](
 		&MenuModule{},
-		module.CRUD(
+		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
 			apiaction.Update,
@@ -103,6 +103,6 @@ func Register() {
 		*model.Empty,
 		*RoutesRsp](
 		&RoutesModule{},
-		module.CRUD(apiaction.List),
+		module.Resource(apiaction.List),
 	)
 }

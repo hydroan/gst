@@ -19,8 +19,8 @@ type Operation struct {
 	// Phase is the framework action phase, eg. apiaction.Create.
 	Phase apiaction.Phase
 	// CustomTypes reports whether the operation declares its own request and
-	// response types instead of reusing the model (custom action routes do,
-	// default CRUD routes do not).
+	// response types instead of reusing the model (custom action routes do, the
+	// routes of the standard actions do not).
 	CustomTypes bool
 	// ModelName is the Go type name of the model backing the route.
 	ModelName string
@@ -122,13 +122,13 @@ func DefaultDescription(op Operation) string {
 	return DefaultSummary(op)
 }
 
-// trailingActionSegment returns the final literal path segment when it
-// directly follows a path parameter, which is the shape of custom action
-// routes such as "/api/users/{id}/disable". Nested default CRUD collection
-// routes ("/api/tenants/{tenant}/users") share that shape, so the segment
-// only counts as an action for operations with custom request/response
-// types, and never for List: a trailing literal in a List route is the
-// collection being listed, not an action.
+// trailingActionSegment returns the final literal path segment when it directly
+// follows a path parameter, which is the shape of custom action routes such as
+// "/api/users/{id}/disable". Nested collection routes of the standard actions
+// ("/api/tenants/{tenant}/users") share that shape, so the segment only counts
+// as an action for operations with custom request/response types, and never for
+// List: a trailing literal in a List route is the collection being listed, not
+// an action.
 func trailingActionSegment(op Operation) string {
 	if !op.CustomTypes || op.Phase == apiaction.List {
 		return ""

@@ -244,7 +244,7 @@ var (
 //
 // The returned handle exposes the current runtime connection for advanced
 // integrations, but framework initialization owns the underlying pointer.
-// Callers should use Database[M](ctx) for normal CRUD operations.
+// Callers should use Database[M](ctx) to read and write records.
 //
 // Running SQL directly on this raw handle bypasses everything Database[M](ctx)
 // wires up per request, so statements issued here are invisible to the tools
@@ -333,13 +333,12 @@ func (db *database[M]) quoteTableColumn(table, column string) string {
 // reset clears the option fields this wrapper holds — the resolved model, the
 // delete options, the read scope, the batch size, the hook and dry-run
 // switches, the statement collector, the ordering and paging state and the
-// selected columns — after each CRUD method returns. The chain's defect is
-// deliberately left in place: it is invalid for its whole life, not just for
-// one operation. reset does not replace the underlying *gorm.DB session
-// either: GORM may still retain WHERE/ORDER clauses on that chain, so reusing
-// the same Database handle for another independent operation is incorrect;
-// callers must call Database[M](ctx) again for each new operation chain. See
-// Database.
+// selected columns — after each terminal operation returns. The chain's defect
+// is deliberately left in place: it is invalid for its whole life, not just for
+// one operation. reset does not replace the underlying *gorm.DB session either:
+// GORM may still retain WHERE/ORDER clauses on that chain, so reusing the same
+// Database handle for another independent operation is incorrect; callers must
+// call Database[M](ctx) again for each new operation chain. See Database.
 func (db *database[M]) reset() {
 	db.mu.Lock()
 	defer db.mu.Unlock()
@@ -407,7 +406,7 @@ func (db *database[M]) prepare() error {
 //     hook, the context it received. A nil context is a defect the chain
 //     reports as ErrNilContext from its first terminal operation.
 //
-// Returns a database manipulator with full CRUD and query capabilities.
+// Returns a manipulator reading, writing and querying the records of M.
 //
 // Features:
 //   - Generic type safety for model operations

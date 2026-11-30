@@ -23,8 +23,8 @@ import (
 //
 // It is a package-level maintenance function rather than a chain method on
 // purpose: it ignores query conditions, touches the whole table, and shares
-// nothing with the CRUD contract. Panics if the database is not initialized,
-// consistent with Database[M].
+// nothing with the chain's reads and writes. Panics if the database is not
+// initialized, consistent with Database[M].
 //
 // On a ClickHouse instance it answers ErrUnsupportedOnDialect: the
 // soft-delete regime does not exist there.

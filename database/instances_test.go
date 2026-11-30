@@ -33,7 +33,7 @@ func newInstance(t *testing.T, name string) *gorm.DB {
 }
 
 func TestDatabaseOn(t *testing.T) {
-	ins := newInstance(t, "on_crud.db")
+	ins := newInstance(t, "on_records.db")
 	defer cleanupTestData()
 
 	user := &TestUser{Name: "named", Email: "named@example.com", Age: 30, ID: "named-1"}

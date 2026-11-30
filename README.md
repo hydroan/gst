@@ -459,10 +459,10 @@ service.Base[M, REQ, RSP]
 业务实现里的 `service.Base`。业务代码不需要依赖更底层的框架执行包；手写高级路由时
 也应通过 `router.Register` 接入。
 
-需要特别注意默认资源和自定义动作的 service 写法不同：
+需要特别注意标准动作和自定义动作的 service 写法不同：
 
-- 默认资源 CRUD：当 `M`、`REQ`、`RSP` 是同一个类型时，框架会执行默认
-  数据库流程，业务侧主要实现 `CreateBefore`、`CreateAfter`、`ListAfter`、
+- 标准动作（`Create`、`Delete`、`Update`、`Patch`、`List`、`Get` 和它们的批量动作）：
+  当 `M`、`REQ`、`RSP` 是同一个类型时，框架会执行自己的流程，业务侧主要实现 `CreateBefore`、`CreateAfter`、`ListAfter`、
   `Filter` 等 hook。
 - 自定义动作：当 `Payload` 或 `Result` 让 `REQ`、`RSP` 不同于 `M` 时，
   框架会调用 service 的 `Create`、`List`、`Delete` 等 action 方法。
@@ -1198,13 +1198,14 @@ func storeOperation(ctx context.Context, event audit.Event) error {
 
 记什么：
 
-- 每个动作结束时记一条，成功失败都记：框架自带的增删改查（含批量）、自定义动作、导入、导出、Stream。
+- 每个动作结束时记一条，成功失败都记：标准动作（含批量）、自定义动作、导入、导出、Stream。
   请求在动作开始之前就被拒的不记：没登录、没权限、请求体读不出来、校验不过。
 - 默认不记 `list`、`get`、`sse`。`audit.exclude_operations`（环境变量 `AUDIT_EXCLUDE_OPERATIONS`，逗号分隔）列出不记的动作，
   写了不是动作的名字启动报错。想按接口丢弃，在出口里看 `event.Route`。
 - 事件里有：开始时刻与耗时、动作、路由、表、记录 ID、答复的状态码与失败时给客户端的那句话、
   谁（用户 ID、用户名、租户、是否跨租户）、从哪来（地址、方法、请求地址、User-Agent）、trace id。
-- 框架自带的增删改查还带改前、改后的记录（JSON）。更新和删除为此多读一次库，只在这个动作要记的时候读。
+- 标准动作还带改前、改后的记录（JSON）。更新和删除为此多读一次库，只在这个动作要记的时候读。
+- 改前加改后合计最多带 100 KiB。超过时两份都不带，事件照记，`event.Truncated` 为真。
 - 自定义动作的请求体、响应体不进事件，导入、导出的数据也不进。一条 Stream 或 SSE 连接记一条，在连接结束时；
   连接打开之后客户端离开、服务停机收尾，都算成功。
 
@@ -1555,7 +1556,7 @@ prune 删什么、不删什么、按什么顺序删、什么时候问你，完�
 框架不是瓶颈，有数据支撑（单机本地口径，完整压测协议、对照程序与 pprof 分析见 [BENCHMARK.md](./BENCHMARK.md)）：
 
 - **中间件链净开销为零**：带完整中间件链（tracing、access log 落盘、body logger、CORS、recovery）的 ping 约 13.1w QPS，与同场裸 `gin.New()` 对照（约 12.5w）持平甚至略高。
-- **框架完整 CRUD 路径（dry run，无 DB I/O）10.5w-12w QPS**：参数绑定、路由、钩子判定、SQL 构建、日志、响应序列化合计每请求不足 10µs。
+- **框架完整的标准动作路径（dry run，无 DB I/O）10.5w-12w QPS**：参数绑定、路由、钩子判定、SQL 构建、日志、响应序列化合计每请求不足 10µs。
 - **真实 MySQL 路径贴着往返数上限跑**：单语句写（update/delete/updatebyid）3.6w-3.9w QPS 与单键读（get）同量级，每请求恰好一次 DB 往返。
 - **pprof 定量实证**：纯框架路径上应用层合计仅约 2% CPU，带 DB 路径上框架自有 CPU 份额 <5%、无单点热点，其余为网络 syscall、DB driver 与 runtime。
 
@@ -1563,7 +1564,7 @@ prune 删什么、不删什么、按什么顺序删、什么时候问你，完�
 
 ### 什么时候用 model.Base，什么时候用 model.Empty？
 
-需要数据库表、默认 CRUD、迁移和模型生命周期 hook 时使用 `model.Base`。只表示一个
+需要数据库表、标准动作、迁移和模型生命周期 hook 时使用 `model.Base`。只表示一个
 动作、工具接口、登录跳转、批处理等非数据库接口时使用 `model.Empty`。
 
 ### 什么时候用 model.AutoBase？
@@ -1574,13 +1575,13 @@ prune 删什么、不删什么、按什么顺序删、什么时候问你，完�
 
 ### 什么时候需要 Service()？
 
-默认 CRUD 没有额外业务逻辑时不需要。需要 hook、过滤、返回补充、复杂查询，或当前
+标准动作没有额外业务逻辑时不需要。需要 hook、过滤、返回补充、复杂查询，或当前
 action 是自定义动作时再开启 `Service()`。声明了 `Payload[T]()` 或 `Result[T]()` 的 action
 必须写 `Service()`，漏写时 gg gen 报错。
 
 ### 为什么我写了 service 的 Create 方法但没有被调用？
 
-如果 `M`、`REQ`、`RSP` 是同一个类型，默认资源 CRUD 会执行框架内置流程，
+如果 `M`、`REQ`、`RSP` 是同一个类型，这个动作是标准动作，由框架的流程处理，
 只调用 service hook 和过滤方法。要让 action 主方法被调用，需要用 `Payload[T]()` 或
 `Result[T]()` 绑定当前接口专用的 REQ/RSP，让它成为自定义动作。
 `List`、`Get` 只能通过 `Result[T]()` 触发自定义动作，请求类型固定为 `*model.Empty`。

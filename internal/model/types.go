@@ -19,14 +19,14 @@ func AreTypesEqual[M gst.Model, REQ gst.Request, RSP gst.Response]() bool {
 	return typ1 == typ2 && typ2 == typ3
 }
 
-// IsEmpty reports whether T carries no data of its own, so there is nothing
-// to bind a request into or describe as a body: T, its pointers removed, is
-// a struct without fields or a struct whose every field is an Empty marker.
-// A type of any other kind carries its value — a string, a number, the
-// elements of a slice or of a map — and is never empty. The controllers ask
-// it to hand an action model to its service instead of the default CRUD flow
-// (see AreTypesEqual), and the OpenAPI generator asks it to leave a request
-// or response body out.
+// IsEmpty reports whether T carries no data of its own, so there is nothing to
+// bind a request into or describe as a body: T, its pointers removed, is a
+// struct without fields or a struct whose every field is an Empty marker. A
+// type of any other kind carries its value — a string, a number, the elements
+// of a slice or of a map — and is never empty. The controllers ask it to hand
+// an action model to its service instead of the flow of a standard action (see
+// AreTypesEqual), and the OpenAPI generator asks it to leave a request or
+// response body out.
 //
 // For example, it reports true for Login and Logout, and false for Signup,
 // which carries a field beside the marker, and for Signups, a slice:

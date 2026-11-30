@@ -17,7 +17,7 @@ import (
 //   - Database resources must override TableName with an explicit non-empty
 //     name: gorm's Tabler reads the same method, and the base default "" is
 //     rejected at table preparation and inside gg migrate
-//   - Hooks should be idempotent enough to run as part of framework CRUD phases
+//   - Hooks should be idempotent enough to run as part of the framework's flows
 type Model interface {
 	TableName() string  // TableName returns the explicit table name; gorm's Tabler reads the same method.
 	GetID() string      // GetID returns the string form of the id, or "" when the id is unset.

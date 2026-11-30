@@ -8,10 +8,9 @@ import (
 // AuthzRule stores authorization policy and grouping rules.
 //
 // The table is written and read exclusively by the policy adapter in
-// authz/rbac, never through the framework's CRUD chain, so this model exists to
-// own the schema: it is what gg migrate builds the table and its unique index
-// from. The adapter never migrates, which keeps a single definition of the
-// table.
+// authz/rbac, never through an action of a model, so this model exists to own
+// the schema: it is what gg migrate builds the table and its unique index from.
+// The adapter never migrates, which keeps a single definition of the table.
 //
 // It embeds AutoBase because the adapter requires an auto-incrementing integer
 // primary key and loads policies in primary-key order. Of the other columns

@@ -20,6 +20,6 @@ func Register() {
 		*Version,
 		*VersionRsp](
 		&VersionModule{},
-		module.CRUD(apiaction.List),
+		module.Resource(apiaction.List),
 	)
 }

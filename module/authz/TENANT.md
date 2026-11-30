@@ -8,7 +8,7 @@
 - `Menu` 是全局权限目录，不属于某个 tenant。
 - `GET /api/authz/menus` 是特殊接口：底层读取全局 `Menu` 目录，但返回当前用户在当前 tenant 下可见的菜单树。
 - `Routes` 是全局后端路由快照，不属于某个 tenant。
-- `AuthzRule` 当前只注册内部存储表，不暴露公开 CRUD API。
+- `AuthzRule` 当前只注册内部存储表，不暴露公开接口。
 - `system_root` 是系统级角色，不通过 `RoleBinding` 管理。
 - 每个 tenant 内置的管理员角色 `admin` 没有 `Role` 行，经 `RoleBinding` 指派：`role_id` 写 `admin`，tenant 取自请求；跨 tenant 的调用者（`system_root`）在请求体里点名 `tenant_id`。
 
@@ -59,7 +59,7 @@
 
 ## 内部跨 tenant 能力
 
-`AuthzRule` 表保存授权策略数据，包括 tenant 内 permission、tenant 内 role assignment，以及 `system_root` 这类系统级 assignment。当前模块只注册该表给 authz/rbac 的策略 adapter 使用，不暴露公开 CRUD API。业务代码不应直接通过通用 CRUD 管理 `AuthzRule`。
+`AuthzRule` 表保存授权策略数据，包括 tenant 内 permission、tenant 内 role assignment，以及 `system_root` 这类系统级 assignment。当前模块只注册该表给 authz/rbac 的策略 adapter 使用，不暴露公开接口。业务代码不应直接通过标准动作管理 `AuthzRule`。
 
 `system_root` 通过 RBAC 的 system role 能力表达，不属于任何 tenant，也不通过 `RoleBinding` 表达。系统级角色应由 bootstrap 或受控内部流程设置，不应开放给普通 tenant 管理员。
 

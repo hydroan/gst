@@ -66,7 +66,7 @@ type Design struct {
 	// Action Configuration:
 	// Each route can have different operations enabled. For example:
 	//   - Route "items" might only enable List and Get operations
-	//   - Route "admin/items" might enable all CRUD operations
+	//   - Route "admin/items" might enable every standard action
 	//   - Route "public/items" might only enable List operation
 	//
 	// Multiple routes can be defined by calling Route() multiple times in Design().

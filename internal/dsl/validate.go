@@ -24,13 +24,13 @@ func isActionMethod(name string) bool {
 }
 
 // routeIDActionMethodNames are the actions on one row, whose built-in
-// controllers read the resource id from the item parameter the CRUD layout
+// controllers read the resource id from the item parameter the resource layout
 // appends to their route (see apiaction.RouteSuffix). Exact() is how such an
-// action leaves that parameter off, PATCH /api/records instead of
-// PATCH /api/records/:id, so with Exact() these actions delegate to a
-// custom service method, declaring Payload or Result, either one enough, or
-// Result for the GET-verb Get action, which takes no Payload, whatever
-// parameters the declared route carries itself.
+// action leaves that parameter off, PATCH /api/records instead of PATCH
+// /api/records/:id, so with Exact() these actions delegate to a custom service
+// method, declaring Payload or Result, either one enough, or Result for the
+// GET-verb Get action, which takes no Payload, whatever parameters the declared
+// route carries itself.
 var routeIDActionMethodNames = map[string]bool{
 	apiaction.Delete.Name(): true,
 	apiaction.Update.Name(): true,

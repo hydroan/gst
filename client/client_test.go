@@ -22,7 +22,7 @@ var baseURL = testutil.BaseURL()
 const recordPath = "/api/test-record"
 
 // TestRecord is the neutral fixture model the client end-to-end tests run
-// against; the routes below expose the full standard CRUD matrix for it.
+// against; the routes below expose every standard action for it.
 type TestRecord struct {
 	Name string `json:"name,omitempty"`
 	Note string `json:"note,omitempty"`
@@ -63,11 +63,11 @@ func newRecordID(prefix string) string {
 	return prefix + "_" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
-func TestClientCRUDRoundTrip(t *testing.T) {
+func TestClientStandardActionsRoundTrip(t *testing.T) {
 	cli, err := client.New(baseURL)
 	require.NoError(t, err)
 
-	id := newRecordID("crud")
+	id := newRecordID("standard")
 	record := &TestRecord{Name: "sample-a", Note: "note-1", ID: id}
 
 	created, err := cli.Post[TestRecord](t.Context(), recordPath, record)

@@ -24,13 +24,13 @@ import (
 func Register() {
 	serviceemail.SetAccountGateway(iamAccountGateway{})
 
-	module.Use(module.NewWrapper("/iam/email/verification-request", "id", true, &serviceemail.VerificationRequestService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/verification-resend", "id", true, &serviceemail.VerificationResendService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/verification-confirm", "id", true, &serviceemail.VerificationConfirmService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/password-reset-request", "id", true, &serviceemail.PasswordResetRequestService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/password-reset-confirm", "id", true, &serviceemail.PasswordResetConfirmService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/change-request", "id", false, &serviceemail.ChangeRequestService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/change-resend", "id", false, &serviceemail.ChangeResendService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/change-cancel", "id", true, &serviceemail.ChangeCancelService{}), module.CRUD(apiaction.Create))
-	module.Use(module.NewWrapper("/iam/email/change-confirm", "id", false, &serviceemail.ChangeConfirmService{}), module.CRUD(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/verification-request", "id", true, &serviceemail.VerificationRequestService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/verification-resend", "id", true, &serviceemail.VerificationResendService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/verification-confirm", "id", true, &serviceemail.VerificationConfirmService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/password-reset-request", "id", true, &serviceemail.PasswordResetRequestService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/password-reset-confirm", "id", true, &serviceemail.PasswordResetConfirmService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/change-request", "id", false, &serviceemail.ChangeRequestService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/change-resend", "id", false, &serviceemail.ChangeResendService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/change-cancel", "id", true, &serviceemail.ChangeCancelService{}), module.Resource(apiaction.Create))
+	module.Use(module.NewWrapper("/iam/email/change-confirm", "id", false, &serviceemail.ChangeConfirmService{}), module.Resource(apiaction.Create))
 }

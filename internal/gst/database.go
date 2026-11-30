@@ -21,8 +21,8 @@ const (
 )
 
 // Database defines the model-scoped database operation contract.
-// It provides CRUD operations, query builders, and optional dry-run behavior
-// for a single Model type.
+// It provides the reads and writes of records, query builders, and optional
+// dry-run behavior for a single Model type.
 //
 // Type Parameters:
 //   - M: Model type that implements Model interface

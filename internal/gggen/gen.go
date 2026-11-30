@@ -411,11 +411,11 @@ func generateService(info *modelsource.Model, action *dsl.Action, phase apiactio
 		types(qualifier, emptyReqPkgName(qualifier), info.ModelName, action.Payload, action.Result, roleName),
 	}
 
-	// The controller runs a CRUD action that exchanges the model itself
-	// through its default flow, the hooks around the database operation, and
-	// hands any other to the action method (see model.AreTypesEqual), so
-	// only what it calls is scaffolded: a method it never calls would hold
-	// logic that never runs.
+	// The controller runs a standard action, one exchanging the model itself,
+	// through its flow, the hooks around the database operation, and hands any
+	// other to the action method (see model.AreTypesEqual), so only what it
+	// calls is scaffolded: a method it never calls would hold logic that never
+	// runs.
 	defaultFlow := hooks && action.Payload == "*"+info.ModelName && action.Result == "*"+info.ModelName
 	calledMethods := func(hook func(*modelsource.Model, string, *dsl.Action, apiaction.Phase, string) *ast.FuncDecl) []ast.Decl {
 		if !defaultFlow {

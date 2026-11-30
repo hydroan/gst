@@ -18,12 +18,13 @@ import (
 // services.
 type Base[M gst.Model, REQ gst.Request, RSP gst.Response] = service.Base[M, REQ, RSP]
 
-// Phase is a phase of an action: the action itself, Create and its kind,
-// Import, Export, SSE and Stream, and, for the CRUD and batch actions, the
-// hooks run before and after it, CreateBefore and CreateAfter. The value is
-// the snake case name the service registry keys by and the logs carry; the
-// name of a phase is the identifier its constant is declared with, which
-// is the DSL keyword declaring the action and the service method serving it.
+// Phase is a phase of an action: the action itself — a standard action, Create
+// and its kind and their batches, which the framework has a flow of its own
+// for, or Import, Export, SSE and Stream — and, for a standard action, the
+// hooks run before and after it, CreateBefore and CreateAfter. The value is the
+// snake case name the service registry keys by and the logs carry; the name of
+// a phase is the identifier its constant is declared with, which is the DSL
+// keyword declaring the action and the service method serving it.
 type Phase = apiaction.Phase
 
 // The phases of an action. Generated code refers to a phase by its name.

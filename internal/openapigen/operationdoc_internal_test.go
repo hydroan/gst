@@ -68,11 +68,11 @@ func TestSummaryUsesTrailingActionSegmentForCustomTypes(t *testing.T) {
 	}
 }
 
-func TestSummaryKeepsPhaseForDefaultCRUDNestedCollection(t *testing.T) {
+func TestSummaryKeepsPhaseForStandardActionNestedCollection(t *testing.T) {
 	typ := reflect.TypeFor[*summarySentenceModel]()
 	got := summary("/api/tenants/{tenant}/users", apiaction.Create, typ, false)
 	if got != "Create The human readable summary sentence" {
-		t.Fatalf("summary() = %q, want the phase for a default CRUD nested collection", got)
+		t.Fatalf("summary() = %q, want the phase for a nested collection of a standard action", got)
 	}
 }
 
