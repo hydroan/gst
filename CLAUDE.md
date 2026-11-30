@@ -163,7 +163,7 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
 开发 module 时，每个接口对应的【model/REQ/RSP】、【业务逻辑】必须写在自己对应的单独代码文件中，禁止将多个接口的【model/REQ/RSP】写在同一个 model 代码文件中，禁止将多个不同接口的【业务逻辑】写在同一个 service 代码文件中。三种场景如下：
 
 - 完全不同的业务逻辑和接口：/api/users，/api/records，那么需要两个 model 文件和两个 service 文件
-- 同一资源对象则走框架提供的 CRUD：POST /api/records、DELETE /api/records/:id、 DELETE /api/records、PUT /api/records/:id、PATCH /api/records/:id、GET /api/records、GET /api/records/:id，只需要一个 model 文件且 model 文件中没有自定义 REQ 和 RSP，service 文件中只有一个结构体，在结构体上加上不同的 hooks。
+- 同一资源对象则走框架的标准动作：POST /api/records、DELETE /api/records/:id、 DELETE /api/records、PUT /api/records/:id、PATCH /api/records/:id、GET /api/records、GET /api/records/:id，只需要一个 model 文件且 model 文件中没有自定义 REQ 和 RSP，service 文件中只有一个结构体，在结构体上加上不同的 hooks。
 - 同一资源对象走自定义业务逻辑：GET /api/iam/sessions、DELETE /api/iam/sessions/:id。还是只需要一个 model 文件和一个 service 文件，但都有自己的 REQ、RSP service 结构体。注意 List、Get 是 HTTP GET 接口，禁止声明 `Payload[T]()`，只声明 `Result[T]()`，请求类型固定为 `*model.Empty`：
   - model 代码文件中的结构体：`SessionListRsp`、`SessionDeleteReq`、`SessionDeleteRsp`。
   - service 结构体方法：
@@ -187,7 +187,7 @@ README.md 面向使用 gst 框架的后端开发者，应保持简洁并聚焦�
 
 demo 是入门示例，唯一目的是让使用框架的开发者最快上手；`examples/bench` 管压测、`examples/cluster` 管多副本，它们的内容不进 demo。改 demo 时守住：
 
-- 只演示正常用法：尽量覆盖框架的大部分能力（每个 DSL 关键字、每个扩展点、provider、database 的增删改查和常见过滤），不碰极端情况、边缘情况、分布式和多副本，service 代码要简单。
+- 只演示正常用法：尽量覆盖框架的大部分能力（每个 DSL 关键字、每个扩展点、provider、database 的读写和常见过滤），不碰极端情况、边缘情况、分布式和多副本，service 代码要简单。
 - 结构一眼能看懂：每个扩展点不止一项，每一项一个文件，在该包的注册文件里集中注册；注册名用下划线；配置节每节多个键并配环境变量常量。
 - 只给 service 代码写测试（框架强制的那部分），cronjob、component、module、main 都不写。
 - demo 的 README 只写工作流、关键字对照表、扩展点和本地运行需要什么，不写内部实现，不堆细节。
@@ -244,10 +244,10 @@ stress 是压测项目，只回答一个问题：框架在真实项目形态（�
 - 普通数据库资源使用 `model.Base`，通常在 `Design()` 中声明 `Migrate()`、`Endpoint(...)` 和 `Param(...)`。
 - 索引一律通过模型的 `Indexes() []model.Index` 方法集中声明：`Fields` 写 Go 字段名、顺序即列序，`Unique` 声明唯一索引，索引名由框架生成；唯一例外是主键，由 `model.Base`/`model.AutoBase` 内置声明。禁止用 gorm tag 的 `index`/`uniqueIndex`/`unique` 配置索引（gg check 强制）。
 - 不落数据库、只表示动作或自定义接口的模型优先使用 `model.Empty`，例如登录、刷新 token、格式转换、批量处理等接口。
-- 默认 CRUD 资源优先交给框架处理：在 `Design()` 中启用对应动作即可。如果没有额外业务逻辑，不声明 `Service()`。
+- 标准动作优先交给框架处理：在 `Design()` 中启用对应动作即可。如果没有额外业务逻辑，不声明 `Service()`。
 - 需要自定义业务逻辑时，在对应动作中声明 `Service()`，然后在同名 service 子目录中实现对应 phase 的 service 结构体。
 - 自定义接口必须为当前接口单独命名 `XXXReq`、`XXXRsp`，不要两个接口写同一个类型名（gg check 强制）；字段和其他接口完全相同时写别名 `type XXXGetRsp = XXXRsp`。请求和响应类型通过 `Payload[*XXXReq]()`、`Result[*XXXRsp]()` 绑定到 DSL。例外：List、Get 是 HTTP GET 接口，禁止声明 `Payload`，只定义并声明 `Result[*XXXRsp]()`，请求类型固定生成为 `*model.Empty`。
-- 同一资源的嵌套路由或额外动作使用 `Route(...)` 包裹，例如 `/archive/documents/seal`、`/items/batch` 这类非默认 CRUD 路由。
+- 同一资源的嵌套路由或额外动作使用 `Route(...)` 包裹，例如 `/archive/documents/seal`、`/items/batch` 这类标准动作之外的路由。
 
 #### service 实现规则
 
