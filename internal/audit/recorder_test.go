@@ -2,6 +2,7 @@ package audit_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -9,54 +10,33 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
-	"github.com/hydroan/gst/internal/model"
 	"github.com/stretchr/testify/require"
 )
 
-// auditSample is the resource an event is recorded for.
-type auditSample struct {
-	model.Base
-}
+// TestRecordOperationLeavesOutWhatTheConfigurationExcludes pins what the
+// recorder keeps from the sink whatever its caller built: the event of any
+// operation while the audit is disabled, the default, and the event of an
+// excluded operation while it is enabled.
+func TestRecordOperationLeavesOutWhatTheConfigurationExcludes(t *testing.T) {
+	t.Run("a disabled audit", func(t *testing.T) {
+		sink, stored := keepingSink()
+		recorder := newRecorder(t, &config.Audit{Enabled: false}, sink)
 
-func (auditSample) TableName() string { return "audit_samples" }
+		require.NoError(t, recorder.RecordOperation(context.Background(), audit.Event{Operation: apiaction.Create}))
 
-// TestRecordOperationSkipsBuildWhenDisabled pins the reason the event is built
-// by a callback at all: auditing is disabled by default, and a disabled audit
-// must not pay for an event it goes on to discard.
-func TestRecordOperationSkipsBuildWhenDisabled(t *testing.T) {
-	sink, stored := keepingSink()
-	recorder := newRecorder(t, &config.Audit{Enabled: false}, sink)
+		require.Empty(t, *stored, "a disabled audit hands the sink nothing")
+	})
+	t.Run("an excluded operation", func(t *testing.T) {
+		sink, stored := keepingSink()
+		recorder := newRecorder(t, &config.Audit{
+			Enabled:           true,
+			ExcludeOperations: []apiaction.Phase{apiaction.List},
+		}, sink)
 
-	var built int
-	require.NoError(t, recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.Create,
-		func() audit.Event {
-			built++
-			return audit.Event{}
-		}))
+		require.NoError(t, recorder.RecordOperation(context.Background(), audit.Event{Operation: apiaction.List}))
 
-	require.Zero(t, built, "a disabled audit must not build the event")
-	require.Empty(t, *stored, "a disabled audit hands the sink nothing")
-}
-
-// TestRecordOperationSkipsBuildWhenOperationExcluded pins that the exclusion
-// check runs before the build too, which is why the operation is a parameter
-// instead of a field the build would have to produce first.
-func TestRecordOperationSkipsBuildWhenOperationExcluded(t *testing.T) {
-	sink, stored := keepingSink()
-	recorder := newRecorder(t, &config.Audit{
-		Enabled:           true,
-		ExcludeOperations: []apiaction.Phase{apiaction.List},
-	}, sink)
-
-	var built int
-	require.NoError(t, recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.List,
-		func() audit.Event {
-			built++
-			return audit.Event{}
-		}))
-
-	require.Zero(t, built, "an excluded operation must not build the event")
-	require.Empty(t, *stored, "an excluded operation hands the sink nothing")
+		require.Empty(t, *stored, "an excluded operation hands the sink nothing")
+	})
 }
 
 // TestEnabledFollowsTheSwitchAndTheExclusions pins the question a flow asks
@@ -71,27 +51,30 @@ func TestEnabledFollowsTheSwitchAndTheExclusions(t *testing.T) {
 	require.False(t, recorder.Enabled(apiaction.List), "an excluded operation is not recorded")
 }
 
-// TestRecordOperationHandsTheSinkTheEventStampedWithOperationAndTable pins
-// what the recorder fills in itself: the caller names the operation once, in
-// the argument, and never names the table.
-func TestRecordOperationHandsTheSinkTheEventStampedWithOperationAndTable(t *testing.T) {
+// TestRecordOperationHandsTheSinkTheEventAsItIs pins that the recorder adds
+// nothing to an event and takes nothing from it: what the flow built is what
+// the sink stores, the outcome of a failed operation included.
+func TestRecordOperationHandsTheSinkTheEventAsItIs(t *testing.T) {
 	sink, stored := keepingSink()
 	recorder := newRecorder(t, &config.Audit{Enabled: true}, sink)
-
-	var built int
-	require.NoError(t, recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.Create,
-		func() audit.Event {
-			built++
-			return audit.Event{Model: "auditSample", Username: "operator"}
-		}))
-	require.Equal(t, 1, built, "an enabled audit must build the event exactly once")
-
-	require.Equal(t, []audit.Event{{
-		Operation: apiaction.Create,
+	event := audit.Event{
+		Operation: apiaction.Update,
+		Route:     "/api/samples/:id",
 		Table:     "audit_samples",
-		Model:     "auditSample",
+		RecordID:  "s-1",
+		Time:      time.Date(2026, time.November, 30, 8, 0, 0, 0, time.UTC),
+		Duration:  3 * time.Millisecond,
+		Before:    json.RawMessage(`{"name":"before"}`),
+		Status:    409,
+		Message:   "name is taken",
+		UserID:    "u-1",
 		Username:  "operator",
-	}}, *stored, "the sink is handed the event as built, with the operation and the model's own table stamped on it")
+		TenantID:  "t-1",
+	}
+
+	require.NoError(t, recorder.RecordOperation(context.Background(), event))
+
+	require.Equal(t, []audit.Event{event}, *stored)
 }
 
 // TestRecordOperationReachesTheSinkOnceTheClientWentAway pins the context the
@@ -121,8 +104,7 @@ func TestRecordOperationReachesTheSinkOnceTheClientWentAway(t *testing.T) {
 	clientGone, goAway := context.WithCancel(context.WithValue(context.Background(), requestKey{}, "request"))
 	goAway()
 
-	require.NoError(t, recorder.RecordOperation(clientGone, &auditSample{}, apiaction.Delete,
-		func() audit.Event { return audit.Event{} }))
+	require.NoError(t, recorder.RecordOperation(clientGone, audit.Event{Operation: apiaction.Delete}))
 
 	require.True(t, called, "the event of an operation that happened reaches the sink anyway")
 	require.NoError(t, err, "the sink does not run on the cancellation of the request")
@@ -132,19 +114,6 @@ func TestRecordOperationReachesTheSinkOnceTheClientWentAway(t *testing.T) {
 	require.LessOrEqual(t, remaining, 5*time.Second)
 }
 
-// TestRecordOperationRefusesNilBuild pins that a missing build is refused
-// rather than skipped, and that the refusal does not wait for the audit to be
-// enabled: an event asked for and never stored is a gap in a security record.
-func TestRecordOperationRefusesNilBuild(t *testing.T) {
-	sink, _ := keepingSink()
-	for _, enabled := range []bool{true, false} {
-		recorder := newRecorder(t, &config.Audit{Enabled: enabled}, sink)
-
-		err := recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.Create, nil)
-		require.Error(t, err, "a nil build is refused whether the audit is on or off")
-	}
-}
-
 // TestRecordOperationReturnsTheFailureOfTheSink pins what becomes of an event
 // the sink could not store: the caller is told, with the sink's own error, so
 // the flow logs the gap beside the request.
@@ -152,8 +121,7 @@ func TestRecordOperationReturnsTheFailureOfTheSink(t *testing.T) {
 	errStore := errors.New("the store is away")
 	recorder := newRecorder(t, &config.Audit{Enabled: true}, func(context.Context, audit.Event) error { return errStore })
 
-	err := recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.Create,
-		func() audit.Event { return audit.Event{} })
+	err := recorder.RecordOperation(context.Background(), audit.Event{Operation: apiaction.Create})
 
 	require.ErrorIs(t, err, errStore)
 	require.ErrorContains(t, err, "failed to write audit log")
@@ -172,8 +140,7 @@ func TestNewRefusesAnEnabledAuditWithoutASink(t *testing.T) {
 	require.NoError(t, err, "a disabled audit records nothing and needs no sink")
 
 	cfg.Enabled = true
-	err = recorder.RecordOperation(context.Background(), &auditSample{}, apiaction.Create,
-		func() audit.Event { return audit.Event{} })
+	err = recorder.RecordOperation(context.Background(), audit.Event{Operation: apiaction.Create})
 	require.ErrorContains(t, err, "no sink is registered")
 }
 

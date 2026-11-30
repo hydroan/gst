@@ -8,7 +8,6 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/gst"
 	prommetrics "github.com/hydroan/gst/internal/metrics"
 )
 
@@ -20,8 +19,8 @@ const writeTimeout = 5 * time.Second
 
 // Recorder records the operation log: one event per operation a controller
 // flow asks it to record and the configuration does not exclude, handed to
-// the sink by the handler that performed it, before the request answers. It
-// holds the audit configuration and the sink and nothing else — no buffer, no
+// the sink by the handler that ran it, before the request answers. It holds
+// the audit configuration and the sink and nothing else — no buffer, no
 // goroutine — so an event that was asked for either reaches the sink or is
 // reported as failed.
 type Recorder struct {
@@ -48,50 +47,27 @@ func New(auditConfig *config.Audit, sink Sink) (*Recorder, error) {
 }
 
 // Enabled reports whether the log records op: the audit is on and op is not
-// excluded. A flow asks it before reading what only the event needs, so a
-// disabled audit costs no query.
+// excluded. A flow asks it before it builds an event and before it reads
+// what only the event needs, so an operation the log does not record costs
+// no event and no query.
 func (r *Recorder) Enabled(op apiaction.Phase) bool {
 	return r.config.Enabled && !slices.Contains(r.config.ExcludeOperations, op)
 }
 
-// RecordOperation records a single operation in the log, leaving out what
-// the configuration excludes.
-//
-// The event is produced by build rather than handed in, because building one
-// is the expensive part: it serializes the record and reads the request.
-// Auditing is disabled by default, and a call whose argument is already
-// built pays that price on every write request only to have it discarded
-// here. build runs once the event is known to be wanted, so a disabled audit
-// costs this call and nothing else.
-//
-// op is taken separately for the same reason: it decides whether the
-// operation is excluded, so it has to be known before build runs. It is
-// stamped onto the event here, with the table of m, which keeps the caller
-// from naming the operation twice and from naming the table at all.
-//
-// A nil build is an error rather than a silent skip: an event that was asked
-// for and never stored is a gap in a security record.
+// RecordOperation records event, a single operation, in the log, leaving out
+// what the configuration excludes: an event of an operation the log does not
+// record reaches no sink. A flow asks Enabled first all the same, and builds
+// an event for an operation the log records alone: building one serializes
+// records, which a disabled audit, the default, must not pay for.
 //
 // The sink runs on a context derived from ctx, which keeps what the request
 // carries and leaves its cancellation behind, as Sink describes; writeTimeout
 // bounds it instead. A failure is counted and returned to the caller, which
 // logs it beside the request.
-func (r *Recorder) RecordOperation(ctx context.Context, m gst.Model, op apiaction.Phase, build func() Event) error {
-	// A missing build is the caller failing to say what to record, not a
-	// request to record nothing. It is refused before the configuration is
-	// consulted, so that turning the audit on is not what first surfaces it.
-	if build == nil {
-		return errors.New("audit: RecordOperation was given no build function")
-	}
-
-	if !r.Enabled(op) {
+func (r *Recorder) RecordOperation(ctx context.Context, event Event) error {
+	if !r.Enabled(event.Operation) {
 		return nil
 	}
-
-	event := build()
-	event.Operation = op
-	// Every model declares its table name explicitly.
-	event.Table = m.TableName()
 
 	writeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()

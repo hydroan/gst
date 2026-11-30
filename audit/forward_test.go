@@ -29,6 +29,6 @@ func TestRegisterForwardsToTheSinkOfTheOperationLog(t *testing.T) {
 	sink := internalaudit.CloseRegistration()
 	require.NotNil(t, sink)
 
-	require.NoError(t, sink(context.Background(), internalaudit.Event{Model: "Sample"}))
-	require.Equal(t, []audit.Event{{Model: "Sample"}}, forwarded)
+	require.NoError(t, sink(context.Background(), internalaudit.Event{Table: "samples"}))
+	require.Equal(t, []audit.Event{{Table: "samples"}}, forwarded)
 }

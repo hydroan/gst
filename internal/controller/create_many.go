@@ -2,14 +2,11 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	"go.uber.org/zap"
 )
 
 // createManyFlow runs the batch create flow on the items of req: it refuses
@@ -19,47 +16,37 @@ import (
 // names the caller the request carries as creator and updater, and records
 // the operation. The items are req's own, filled by the write.
 func (a *action[M, REQ, RSP]) createManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M]) error {
-	log := logger.Controller.WithContext(ctx, apiaction.CreateMany)
-	svc := a.service()
-	val := a.newModel()
-	if len(req.Items) == 0 {
-		return failWith(ctx, log, "batch create without items", nil, badRequest(missingItemsMsg))
-	}
-	a.clearServerFields(req.Items...)
+	return a.recordOperation(ctx, func(op *operation) error {
+		log := logger.Controller.WithContext(ctx, apiaction.CreateMany)
+		svc := a.service()
+		if len(req.Items) == 0 {
+			return failWith(ctx, log, "batch create without items", nil, badRequest(missingItemsMsg))
+		}
+		a.clearServerFields(req.Items...)
 
-	// 1.Perform business logic processing before batch create resource.
-	if err := a.traceServiceHook(ctx, apiaction.CreateManyBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.CreateManyBefore(sc, req.Items...)
-	}); err != nil {
-		return failService(ctx, log, err)
-	}
-
-	// 2.Batch create resource in database. Pure INSERT with one transaction
-	// around the batch: any unique-key collision renders 409 and rolls the
-	// whole batch back.
-	if err := database.Database[M](ctx).Create(req.Items...); err != nil {
-		return failDatabase(ctx, log, err)
-	}
-	// 3.Perform business logic processing after batch create resource
-	if err := a.traceServiceHook(ctx, apiaction.CreateManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.CreateManyAfter(sc, req.Items...)
-	}); err != nil {
-		return failService(ctx, log, err)
-	}
-
-	// 4.record the operation in the operation log. Record, Request, and
-	// Response carry the same serialized payload on this action, so one marshal
-	// feeds all three fields.
-	if err := auditLog.RecordOperation(ctx, val, a.phase,
-		func() audit.Event {
-			record, _ := json.Marshal(req)
-			event := operationEvent(ctx, a.name)
-			event.Record = bytesToString(record)
-			event.Request = bytesToString(record)
-			event.Response = bytesToString(record)
-			return event
+		// 1.Perform business logic processing before batch create resource.
+		if err := a.traceServiceHook(ctx, apiaction.CreateManyBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.CreateManyBefore(sc, req.Items...)
 		}); err != nil {
-		log.Warnz("record operation log failed", zap.Error(err))
-	}
-	return nil
+			return failService(ctx, log, err)
+		}
+
+		// 2.Batch create resource in database. Pure INSERT with one transaction
+		// around the batch: any unique-key collision renders 409 and rolls the
+		// whole batch back.
+		if err := database.Database[M](ctx).Create(req.Items...); err != nil {
+			return failDatabase(ctx, log, err)
+		}
+		// 3.Perform business logic processing after batch create resource. The
+		// operation log takes the items as the write and the hook left them,
+		// whether the hook failed or not: the batch is stored by now.
+		err := a.traceServiceHook(ctx, apiaction.CreateManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.CreateManyAfter(sc, req.Items...)
+		})
+		op.after(req.Items)
+		if err != nil {
+			return failService(ctx, log, err)
+		}
+		return nil
+	})
 }

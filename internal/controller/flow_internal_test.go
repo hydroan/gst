@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
@@ -250,37 +249,54 @@ func TestGetFlowAnswersNotFoundAsAServiceError(t *testing.T) {
 	require.Equal(t, notFoundMsg, serviceErr.Msg())
 }
 
-// TestFlowRecordsTheRequestMethodAndURIInTheOperationLog pins that the
-// operation log event of a flow names the request by the method and URI of
-// the request metadata as the transport filled them: over gRPC the action's
-// HTTP method and the full method of the call, PATCH and
-// /app.FlowSampleService/PatchFlowSample for a patch, so an event reads the
+// TestFlowRecordsTheRequestAndItsCallerInTheOperationLog pins that the
+// operation log event of a flow names the request and its caller by the
+// request metadata as the transport filled it: the route, the method and the
+// URI — over gRPC the action's HTTP method and the full method of the call,
+// PATCH and /app.FlowSampleService/PatchFlowSample for a patch — the user,
+// the tenant, the client address and the user agent, so an event reads the
 // same whichever listener served the action.
-func TestFlowRecordsTheRequestMethodAndURIInTheOperationLog(t *testing.T) {
+func TestFlowRecordsTheRequestAndItsCallerInTheOperationLog(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 
 	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{
-		Username: "flow-user", Method: http.MethodPatch, RequestURI: "/app.FlowSampleService/PatchFlowSample",
+		Route: "/api/flow-samples/:id", Method: http.MethodPatch, RequestURI: "/app.FlowSampleService/PatchFlowSample",
+		Username: "flow-user", UserID: "u-flow", TenantID: "t-flow", ClientIP: "192.0.2.7", UserAgent: "sample-agent/1.0",
 	}))
 	record := &flowSample{Name: "before the logged patch"}
 	require.NoError(t, database.Database[*flowSample](ctx).Create(record))
 
 	name := "after the logged patch " + strconv.FormatInt(time.Now().UnixNano(), 36)
-	_, err := a.patchFlow(ctx, plainServiceContext, record.GetID(), &flowSample{Name: name}, patchFieldSet{"Name": {}})
+	began := time.Now().Truncate(time.Millisecond)
+	patched, err := a.patchFlow(ctx, plainServiceContext, record.GetID(), &flowSample{Name: name}, patchFieldSet{"Name": {}})
 	require.NoError(t, err)
 
-	events := operationLogEvents(a.name, apiaction.Patch, name)
+	events := operationLogEvents(a, name)
 	require.Len(t, events, 1)
+	require.Equal(t, time.UTC, events[0].Time.Location())
+	require.False(t, events[0].Time.Before(began), "the event is timed no earlier than the flow began")
+	require.False(t, events[0].Time.After(patched.GetUpdatedAt()), "the event is timed when the operation began, ahead of its write")
+	require.Positive(t, events[0].Duration)
+	require.LessOrEqual(t, events[0].Duration, time.Since(began), "the duration is the time the operation ran, no longer than the time since it began")
+	require.Equal(t, apiaction.Patch, events[0].Operation)
+	require.Equal(t, flowSample{}.TableName(), events[0].Table)
+	require.Equal(t, "/api/flow-samples/:id", events[0].Route)
 	require.Equal(t, http.MethodPatch, events[0].Method)
 	require.Equal(t, "/app.FlowSampleService/PatchFlowSample", events[0].RequestURI)
+	require.Equal(t, "flow-user", events[0].Username)
+	require.Equal(t, "u-flow", events[0].UserID)
+	require.Equal(t, "t-flow", events[0].TenantID)
+	require.Equal(t, "192.0.2.7", events[0].ClientIP)
+	require.Equal(t, "sample-agent/1.0", events[0].UserAgent)
 }
 
-// TestPatchFlowRecordsTheRecordIDInTheOperationLog pins which id the audit
-// event of a patch names: the patched record's, which the route gave. The
-// body of a patch carries the fields to change and need not carry an id, so
-// taking the id from the body would leave the event without one.
-func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
+// TestPatchFlowRecordsTheRecordInTheOperationLog pins what the audit event
+// of a patch carries of the record: its id, which the route gave — the body
+// of a patch carries the fields to change and need not carry an id, so
+// taking the id from the body would leave the event without one — the record
+// as it was stored, and the record as patched.
+func TestPatchFlowRecordsTheRecordInTheOperationLog(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 
 	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Patch)
@@ -293,9 +309,11 @@ func TestPatchFlowRecordsTheRecordIDInTheOperationLog(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, name, patched.Name)
 
-	events := operationLogEvents(a.name, apiaction.Patch, name)
+	events := operationLogEvents(a, name)
 	require.Len(t, events, 1)
 	require.Equal(t, record.GetID(), events[0].RecordID)
+	require.Contains(t, string(events[0].Before), "before the patch")
+	requireLoggedAs(t, patched, events[0].After)
 }
 
 // setIDUUIDRecord is keyed by a string id, which takes any value.
@@ -342,15 +360,4 @@ func TestSetIDRejectsUnparsableIntegerKeyedModelID(t *testing.T) {
 		require.Falsef(t, setID(m, id), "id %q should be rejected", id)
 		require.Zero(t, m.ID)
 	}
-}
-
-// TestBytesToStringConvertsWithoutCopying pins that bytesToString gives back
-// the text of the bytes it is given, sharing their memory rather than
-// copying it, and the empty string for nil.
-func TestBytesToStringConvertsWithoutCopying(t *testing.T) {
-	data := []byte("shared")
-	text := bytesToString(data)
-	require.Equal(t, "shared", text)
-	require.Same(t, &data[0], unsafe.StringData(text))
-	require.Empty(t, bytesToString(nil))
 }

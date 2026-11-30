@@ -2,17 +2,24 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"reflect"
 	"slices"
-	"unsafe"
+	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
+	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/modelschema"
 	"github.com/hydroan/gst/internal/requestctx"
+	"go.uber.org/zap"
 )
 
 // This file holds what the CRUD flows share. A flow is the half of a handler
@@ -24,7 +31,8 @@ import (
 // transport contributes to it. The HTTP handlers of this package bind the
 // request, run the flow and write its answer; the gRPC calls do the same
 // with the request message (see call_grpc.go). A flow's failure is the
-// error of errors.go, which the transport renders.
+// error of errors.go, which the transport renders, and a flow records its
+// operation in the operation log however it ends (see recordOperation).
 
 // serviceContextFunc builds the service context of one hook or service call
 // from the context of that call and its phase. Only the transport knows what
@@ -120,27 +128,111 @@ func (a *action[M, REQ, RSP]) clearServerFields(records ...M) {
 	}
 }
 
-// operationEvent returns the operation log event of the request ctx carries,
-// with the fields every action records filled in: who acted, from where, on
-// which request, in which trace. The flow adds the record and the payloads.
-func operationEvent(ctx context.Context, modelName string) audit.Event {
-	meta := requestctx.FromContext(ctx)
-	return audit.Event{
-		Model:      modelName,
-		ClientIP:   meta.ClientIP(),
-		Username:   meta.Username(),
-		TraceID:    execctx.FromContext(ctx).TraceID,
-		RequestURI: meta.RequestURI(),
-		Method:     meta.Method(),
-		UserAgent:  meta.UserAgent(),
+// operation is the entry of the operation log a flow fills as it runs: the
+// event of the request, which the flow tells the record it is about, what
+// was stored before it and what it left. A flow of an action the log does
+// not record is handed none, a nil operation, on which every method does
+// nothing: such a flow serializes no record for the log, and it makes a read
+// only the log needs for an operation it was handed alone.
+type operation struct {
+	event audit.Event
+}
+
+// names tells the entry the record the operation is about, by its id.
+func (op *operation) names(id string) {
+	if op != nil {
+		op.event.RecordID = id
 	}
 }
 
-// bytesToString converts a byte slice to a string without a memory
-// allocation. For more details, see
-// https://github.com/golang/go/issues/53003#issuecomment-1140276077.
-func bytesToString(b []byte) string {
-	return unsafe.String(unsafe.SliceData(b), len(b))
+// before tells the entry what was stored before the operation: a record, or
+// the records of a batch. What does not serialize leaves the entry without
+// the document.
+func (op *operation) before(stored any) {
+	if op == nil {
+		return
+	}
+	if data, err := json.Marshal(stored); err == nil {
+		op.event.Before = data
+	}
+}
+
+// after tells the entry what the operation left: a record, or the records of
+// a batch, as the request is answered with them. What does not serialize
+// leaves the entry without the document.
+func (op *operation) after(left any) {
+	if op == nil {
+		return
+	}
+	if data, err := json.Marshal(left); err == nil {
+		op.event.After = data
+	}
+}
+
+// errFlowPanicked stands for the failure of a flow that panicked, where the
+// operation log reads the outcome of an operation from: no service error,
+// so the server's own failure.
+var errFlowPanicked = errors.New("the flow panicked")
+
+// recordOperation runs flow, the body of a flow of a, and records the
+// operation in the operation log however the flow ends: with what the error
+// flow returned answers, 200 for none, and, when flow panicked, with the
+// server's own failure, the panic going on untouched. flow is handed the
+// entry to fill (see operation), nil when the log does not record the
+// action, which then costs the flow this call and nothing else.
+//
+// The entry carries when the operation began and how long it ran, who acted,
+// from where, on which request and in which trace, read from the request ctx
+// carries. Its outcome is the status and the message both transports answer the
+// error with (see response.Error and grpcserver.StatusError): those of the
+// service error it carries, and the server's own failure for any other error.
+// An entry the log fails to store is logged beside the request, whose answer it
+// does not change.
+func (a *action[M, REQ, RSP]) recordOperation(ctx context.Context, flow func(op *operation) error) error {
+	if !auditLog.Enabled(a.phase) {
+		return flow(nil)
+	}
+	began := time.Now()
+	meta := requestctx.FromContext(ctx)
+	op := &operation{event: audit.Event{
+		Time:      dbruntime.UTCMillisecond(began),
+		Operation: a.phase,
+		Route:     meta.Route(),
+		// Every model declares its table name explicitly.
+		Table:      a.newModel().TableName(),
+		UserID:     meta.UserID(),
+		Username:   meta.Username(),
+		TenantID:   meta.TenantID(),
+		ClientIP:   meta.ClientIP(),
+		Method:     meta.Method(),
+		RequestURI: meta.RequestURI(),
+		UserAgent:  meta.UserAgent(),
+		TraceID:    execctx.FromContext(ctx).TraceID,
+	}}
+	record := func(failure error) {
+		op.event.Duration = time.Since(began)
+		op.event.Status = http.StatusOK
+		if failure != nil {
+			// A failure carrying no service error leaves serviceErr nil,
+			// which answers as the server's own failure.
+			var serviceErr *gst.Error
+			errors.As(failure, &serviceErr)
+			op.event.Status, op.event.Message = serviceErr.Status(), i18n.Translate(serviceErr.Msg())
+		}
+		if err := auditLog.RecordOperation(ctx, op.event); err != nil {
+			logger.Controller.WithContext(ctx, a.phase).Warnz("record operation log failed", zap.Error(err))
+		}
+	}
+	finished := false
+	defer func() {
+		if !finished {
+			record(errFlowPanicked)
+		}
+	}()
+	err := flow(op)
+	finished = true
+	record(err)
+	return err
 }
 
 // setID copies the id the request names a record by — the route parameter

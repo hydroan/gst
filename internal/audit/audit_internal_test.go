@@ -36,8 +36,8 @@ func TestCloseRegistrationHandsOutTheSinkAndRefusesTheNext(t *testing.T) {
 		sink := CloseRegistration()
 
 		require.NotNil(t, sink)
-		require.NoError(t, sink(context.Background(), Event{Model: "sample"}))
-		require.Equal(t, []Event{{Model: "sample"}}, stored, "the sink handed out is the one registered")
+		require.NoError(t, sink(context.Background(), Event{Table: "samples"}))
+		require.Equal(t, []Event{{Table: "samples"}}, stored, "the sink handed out is the one registered")
 		require.PanicsWithValue(t, "audit: Register after the recorder was built; register the sink in a package init function", func() {
 			Register(func(context.Context, Event) error { return nil })
 		})

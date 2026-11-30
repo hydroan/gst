@@ -25,10 +25,10 @@ import (
 )
 
 // These tests pin how a flow reads: a batch reads its records in one
-// statement, and a delete reads the record it deletes only for the
-// operation log, so a disabled audit costs no query, and from the primary,
-// so a record a replica has not caught up on is deleted and logged all the
-// same.
+// statement, and an update and a delete read the record as stored only for
+// the operation log, so an operation the log does not record costs no query,
+// and from the primary, so a record a replica has not caught up on is
+// written and logged all the same.
 
 // captureSelects records the SELECT statements run against table from now
 // until the test ends, through a query callback on the shared handle, and
@@ -138,14 +138,15 @@ func uniqueFlowName(prefix string) string {
 	return prefix + " " + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
-// operationLogEvents returns the events of op on model the sink of useAudit
-// was handed whose Record mentions text.
-func operationLogEvents(model string, op apiaction.Phase, text string) []audit.Event {
+// operationLogEvents returns the events of a's operation on its table the
+// sink of useAudit was handed whose Before or After mentions text.
+func operationLogEvents[M gst.Model, REQ gst.Request, RSP gst.Response](a *action[M, REQ, RSP], text string) []audit.Event {
+	table := a.newModel().TableName()
 	recordedMu.Lock()
 	defer recordedMu.Unlock()
 	var events []audit.Event
 	for _, event := range recorded {
-		if event.Model == model && event.Operation == op && strings.Contains(event.Record, text) {
+		if event.Table == table && event.Operation == a.phase && (strings.Contains(string(event.Before), text) || strings.Contains(string(event.After), text)) {
 			events = append(events, event)
 		}
 	}
@@ -212,6 +213,107 @@ func TestPatchManyFlowRefusesAnItemWithoutAnIDBeforeReading(t *testing.T) {
 	require.Empty(t, selects(), "a defective batch is refused before any record is read")
 }
 
+// TestUpdateFlowReadsTheStoredRecordOnlyForTheOperationLog pins when an
+// update reads ahead of its write: never, unless the operation log records
+// updates, and then once, for the record as it was stored. Any other update
+// runs the one read it always ran, the reload after the write.
+func TestUpdateFlowReadsTheStoredRecordOnlyForTheOperationLog(t *testing.T) {
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Update)
+	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
+
+	for _, unrecorded := range []struct {
+		name string
+		cfg  config.Audit
+	}{
+		{"a disabled audit reads nothing ahead of the write", config.Audit{}},
+		{"an audit excluding updates reads nothing ahead of the write", config.Audit{Enabled: true, ExcludeOperations: []apiaction.Phase{apiaction.Update}}},
+	} {
+		t.Run(unrecorded.name, func(t *testing.T) {
+			useAudit(t, unrecorded.cfg)
+			record := createFlowSamples(ctx, t, uniqueFlowName("update unaudited"), 1)[0]
+
+			selects := captureSelects(t, flowSample{}.TableName())
+			require.NoError(t, a.updateFlow(ctx, plainServiceContext, record.GetID(), &flowSample{Name: record.Name + " updated"}))
+
+			require.Len(t, selects(), 1, "the one read is the reload after the write")
+		})
+	}
+	t.Run("an enabled audit reads the record once more and logs it before and after", func(t *testing.T) {
+		useAudit(t, config.Audit{Enabled: true})
+		name := uniqueFlowName("update audited")
+		record := createFlowSamples(ctx, t, name, 1)[0]
+		req := &flowSample{Name: record.Name + " updated"}
+
+		selects := captureSelects(t, flowSample{}.TableName())
+		require.NoError(t, a.updateFlow(ctx, plainServiceContext, record.GetID(), req))
+
+		require.Len(t, selects(), 2, "the record as stored, then the reload after the write")
+		events := operationLogEvents(a, name)
+		require.Len(t, events, 1)
+		require.Equal(t, record.GetID(), events[0].RecordID)
+		requireLoggedAs(t, record, events[0].Before)
+		requireLoggedAs(t, req, events[0].After)
+	})
+	t.Run("a record preferring replicas is read from the primary", func(t *testing.T) {
+		useReplica(t)
+		useAudit(t, config.Audit{Enabled: true})
+		ra := newAction[*replicaFlowSample, *replicaFlowSample, *replicaFlowSample]("replica-flow-samples", apiaction.Update)
+		name := uniqueFlowName("update from the primary")
+		record := &replicaFlowSample{Name: name}
+		require.NoError(t, database.Database[*replicaFlowSample](ctx).Create(record))
+
+		require.NoError(t, ra.updateFlow(ctx, plainServiceContext, record.GetID(), &replicaFlowSample{Name: name + " updated"}), "a record the replica has not caught up on is the primary's to update")
+
+		events := operationLogEvents(ra, name)
+		require.Len(t, events, 1, "the log carries the record as the primary held it")
+		requireLoggedAs(t, record, events[0].Before)
+	})
+}
+
+// TestUpdateManyFlowReadsTheStoredRecordsOnlyForTheOperationLog pins when a
+// batch update reads ahead of its write: never, unless the operation log
+// records batch updates, and then in one statement for the batch. Any other
+// batch update runs the one read it always ran, the reload after the write.
+func TestUpdateManyFlowReadsTheStoredRecordsOnlyForTheOperationLog(t *testing.T) {
+	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.UpdateMany)
+	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
+	updating := func(t *testing.T, prefix string) *batch[*flowSample] {
+		t.Helper()
+		req := &batch[*flowSample]{}
+		for _, record := range createFlowSamples(ctx, t, uniqueFlowName(prefix), 2) {
+			req.Items = append(req.Items, flowItem(record.GetID(), record.Name+" updated"))
+		}
+		return req
+	}
+
+	for _, unrecorded := range []struct {
+		name string
+		cfg  config.Audit
+	}{
+		{"a disabled audit reads nothing ahead of the write", config.Audit{}},
+		{"an audit excluding batch updates reads nothing ahead of the write", config.Audit{Enabled: true, ExcludeOperations: []apiaction.Phase{apiaction.UpdateMany}}},
+	} {
+		t.Run(unrecorded.name, func(t *testing.T) {
+			useAudit(t, unrecorded.cfg)
+			req := updating(t, "update many unaudited")
+
+			selects := captureSelects(t, flowSample{}.TableName())
+			require.NoError(t, a.updateManyFlow(ctx, plainServiceContext, req))
+
+			require.Len(t, selects(), 1, "the one read is the reload after the write")
+		})
+	}
+	t.Run("an enabled audit reads the batch once more", func(t *testing.T) {
+		useAudit(t, config.Audit{Enabled: true})
+		req := updating(t, "update many audited")
+
+		selects := captureSelects(t, flowSample{}.TableName())
+		require.NoError(t, a.updateManyFlow(ctx, plainServiceContext, req))
+
+		require.Len(t, selects(), 2, "the records as stored in one statement, then the reload after the write")
+	})
+}
+
 func TestDeleteFlowReadsTheRecordOnlyForTheOperationLog(t *testing.T) {
 	a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.Delete)
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
@@ -234,7 +336,7 @@ func TestDeleteFlowReadsTheRecordOnlyForTheOperationLog(t *testing.T) {
 		require.NoError(t, a.deleteFlow(ctx, plainServiceContext, record.GetID()))
 
 		require.Len(t, selects(), 1)
-		events := operationLogEvents(a.name, apiaction.Delete, record.Name)
+		events := operationLogEvents(a, record.Name)
 		require.Len(t, events, 1)
 		require.Equal(t, record.GetID(), events[0].RecordID)
 	})
@@ -248,7 +350,7 @@ func TestDeleteFlowReadsTheRecordOnlyForTheOperationLog(t *testing.T) {
 		require.NoError(t, ra.deleteFlow(ctx, plainServiceContext, record.GetID()), "a record the replica has not caught up on is the primary's to delete")
 
 		require.ErrorIs(t, database.Database[*replicaFlowSample](ctx).WithReplica(false).Get(&replicaFlowSample{}, record.GetID()), database.ErrRecordNotFound)
-		events := operationLogEvents(ra.name, apiaction.Delete, record.Name)
+		events := operationLogEvents(ra, record.Name)
 		require.Len(t, events, 1, "the log carries the record as the primary holds it")
 	})
 }
@@ -277,12 +379,13 @@ func TestDeleteManyFlowRecordsTheDeletedRecordsWhenAudited(t *testing.T) {
 		require.NoError(t, a.deleteManyFlow(ctx, plainServiceContext, &req))
 
 		require.Len(t, selects(), 1, "the batch reads the records it deletes in one statement")
-		events := operationLogEvents(a.name, apiaction.DeleteMany, name)
+		events := operationLogEvents(a, name)
 		require.Len(t, events, 1)
 		for _, record := range stored {
-			require.Contains(t, events[0].Record, record.GetID())
-			require.Contains(t, events[0].Record, record.Name, "the log carries the records as they were, not only their ids")
+			require.Contains(t, string(events[0].Before), record.GetID())
+			require.Contains(t, string(events[0].Before), record.Name, "the log carries the records as they were, not only their ids")
 		}
+		require.Empty(t, events[0].After, "a delete leaves nothing")
 	})
 	t.Run("records preferring replicas are read from the primary", func(t *testing.T) {
 		useReplica(t)
@@ -295,19 +398,19 @@ func TestDeleteManyFlowRecordsTheDeletedRecordsWhenAudited(t *testing.T) {
 
 		require.NoError(t, ra.deleteManyFlow(ctx, plainServiceContext, &req))
 
-		events := operationLogEvents(ra.name, apiaction.DeleteMany, name)
+		events := operationLogEvents(ra, name)
 		require.Len(t, events, 1, "the log carries the records as the primary holds them")
 		for _, record := range stored {
-			require.Contains(t, events[0].Record, record.Name)
+			require.Contains(t, string(events[0].Before), record.Name)
 		}
 	})
 }
 
 // TestBatchFlowsRecordTheirItemsWhenAudited pins the operation log of the
-// batch writes beside DeleteMany: CreateMany and UpdateMany log the batch as
-// written as its record, request and response alike, and PatchMany logs the
-// batch it was sent as the record and request and the records as patched as
-// the response.
+// batch writes beside DeleteMany, each document the array of the batch's
+// records: CreateMany logs the items as written, with nothing before them,
+// and UpdateMany and PatchMany log the records as they were stored and as
+// the write left them.
 func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 	useAudit(t, config.Audit{Enabled: true})
 	ctx := requestctx.WithMetadata(context.Background(), requestctx.New(requestctx.Fields{Username: "flow-user", UserID: "u-flow"}))
@@ -319,34 +422,35 @@ func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 
 		require.NoError(t, a.createManyFlow(ctx, plainServiceContext, &req))
 
-		events := operationLogEvents(a.name, apiaction.CreateMany, name)
+		events := operationLogEvents(a, name)
 		require.Len(t, events, 1)
-		requireLoggedAs(t, req, events[0].Record)
-		require.Equal(t, events[0].Record, events[0].Request)
-		require.Equal(t, events[0].Record, events[0].Response)
+		require.Empty(t, events[0].Before)
+		requireLoggedAs(t, req.Items, events[0].After)
+		require.Equal(t, http.StatusOK, events[0].Status)
 	})
 	t.Run("UpdateMany", func(t *testing.T) {
 		a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.UpdateMany)
 		name := uniqueFlowName("update many audited")
 		req := batch[*flowSample]{}
-		for _, record := range createFlowSamples(ctx, t, name, 2) {
+		stored := createFlowSamples(ctx, t, name, 2)
+		for _, record := range stored {
 			req.Items = append(req.Items, flowItem(record.GetID(), record.Name+" updated"))
 		}
 
 		require.NoError(t, a.updateManyFlow(ctx, plainServiceContext, &req))
 
-		events := operationLogEvents(a.name, apiaction.UpdateMany, name)
+		events := operationLogEvents(a, name)
 		require.Len(t, events, 1)
-		requireLoggedAs(t, req, events[0].Record)
-		require.Equal(t, events[0].Record, events[0].Request)
-		require.Equal(t, events[0].Record, events[0].Response)
+		requireLoggedAs(t, stored, events[0].Before)
+		requireLoggedAs(t, req.Items, events[0].After)
 	})
 	t.Run("PatchMany", func(t *testing.T) {
 		a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.PatchMany)
 		name := uniqueFlowName("patch many audited")
 		req := batch[*flowSample]{}
 		var fieldSets []patchFieldSet
-		for _, record := range createFlowSamples(ctx, t, name, 2) {
+		stored := createFlowSamples(ctx, t, name, 2)
+		for _, record := range stored {
 			req.Items = append(req.Items, flowItem(record.GetID(), record.Name+" patched"))
 			fieldSets = append(fieldSets, patchFieldSet{"Name": {}})
 		}
@@ -354,18 +458,18 @@ func TestBatchFlowsRecordTheirItemsWhenAudited(t *testing.T) {
 		patched, err := a.patchManyFlow(ctx, plainServiceContext, &req, fieldSets)
 		require.NoError(t, err)
 
-		events := operationLogEvents(a.name, apiaction.PatchMany, name)
+		events := operationLogEvents(a, name)
 		require.Len(t, events, 1)
-		requireLoggedAs(t, req, events[0].Record)
-		require.Equal(t, events[0].Record, events[0].Request)
-		requireLoggedAs(t, patched, events[0].Response)
+		requireLoggedAs(t, stored, events[0].Before)
+		requireLoggedAs(t, patched.Items, events[0].After)
 	})
 }
 
-// requireLoggedAs requires the logged column to hold value as JSON.
-func requireLoggedAs(t *testing.T, value any, logged string) {
+// requireLoggedAs requires logged, a document of an event, to hold value as
+// JSON.
+func requireLoggedAs(t *testing.T, value any, logged json.RawMessage) {
 	t.Helper()
 	want, err := json.Marshal(value)
 	require.NoError(t, err)
-	require.JSONEq(t, string(want), logged)
+	require.JSONEq(t, string(want), string(logged))
 }

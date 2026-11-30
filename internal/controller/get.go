@@ -6,7 +6,6 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/requestctx"
@@ -22,54 +21,51 @@ import (
 // 404 (see notFound); an expansion or a depth the request spells wrong
 // answers 400 (see parseExpandQuery).
 func (a *action[M, REQ, RSP]) getFlow(ctx context.Context, newServiceContext serviceContextFunc, id string) (M, error) {
-	var zero M
-	log := logger.Controller.WithContext(ctx, apiaction.Get)
-	svc := a.service()
+	var record M
+	err := a.recordOperation(ctx, func(op *operation) error {
+		log := logger.Controller.WithContext(ctx, apiaction.Get)
+		svc := a.service()
+		op.names(id)
 
-	// The GetBefore hook reads the id, so it is set first.
-	m := a.newModel()
-	if !setID(m, id) {
-		// An id the model rejects cannot match any row; answer 404 before
-		// the raw value reaches SQL, where implicit string-to-integer
-		// coercion could match an unintended row.
-		return zero, reportFailure(log, trace.SpanFromContext(ctx), "route id rejected by model", nil, notFound(nil), zap.String("id", id))
-	}
-	expands, err := parseExpandQuery(requestctx.QueryValues(ctx), m)
-	if err != nil {
-		return zero, failWith(ctx, log, "parse query parameter failed", err, invalidArgument(err))
-	}
+		// The GetBefore hook reads the id, so it is set first.
+		m := a.newModel()
+		if !setID(m, id) {
+			// An id the model rejects cannot match any row; answer 404 before
+			// the raw value reaches SQL, where implicit string-to-integer
+			// coercion could match an unintended row.
+			return reportFailure(log, trace.SpanFromContext(ctx), "route id rejected by model", nil, notFound(nil), zap.String("id", id))
+		}
+		expands, err := parseExpandQuery(requestctx.QueryValues(ctx), m)
+		if err != nil {
+			return failWith(ctx, log, "parse query parameter failed", err, invalidArgument(err))
+		}
 
-	// 1.Perform business logic processing before get resource.
-	if err := a.traceServiceHook(ctx, apiaction.GetBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.GetBefore(sc, m)
-	}); err != nil {
-		return zero, failService(ctx, log, err)
-	}
-	// 2.Get resource from database. The database layer answers existence:
-	// database.ErrRecordNotFound renders 404 instead of the server's own
-	// failure.
-	if err := database.Database[M](ctx).WithExpand(expands).Get(m, m.GetID()); err != nil {
-		return zero, failDatabase(ctx, log, err)
-	}
-	// 3.Perform business logic processing after get resource.
-	if err := a.traceServiceHook(ctx, apiaction.GetAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.GetAfter(sc, m)
-	}); err != nil {
-		return zero, failService(ctx, log, err)
-	}
-	// A model without an id or creation time holds no stored record (a
-	// missing row already failed above with ErrRecordNotFound), so answer
-	// 404 instead of an empty resource.
-	if len(m.GetID()) == 0 || m.GetCreatedAt().Equal(time.Time{}) {
-		return zero, reportFailure(log, trace.SpanFromContext(ctx), notFoundMsg, nil, notFound(nil))
-	}
-
-	// 4.record the operation in the operation log.
-	if err := auditLog.RecordOperation(ctx, m, a.phase,
-		func() audit.Event {
-			return operationEvent(ctx, a.name)
+		// 1.Perform business logic processing before get resource.
+		if err := a.traceServiceHook(ctx, apiaction.GetBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.GetBefore(sc, m)
 		}); err != nil {
-		log.Warnz("record operation log failed", zap.Error(err))
-	}
-	return m, nil
+			return failService(ctx, log, err)
+		}
+		// 2.Get resource from database. The database layer answers existence:
+		// database.ErrRecordNotFound renders 404 instead of the server's own
+		// failure.
+		if err := database.Database[M](ctx).WithExpand(expands).Get(m, m.GetID()); err != nil {
+			return failDatabase(ctx, log, err)
+		}
+		// 3.Perform business logic processing after get resource.
+		if err := a.traceServiceHook(ctx, apiaction.GetAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.GetAfter(sc, m)
+		}); err != nil {
+			return failService(ctx, log, err)
+		}
+		// A model without an id or creation time holds no stored record (a
+		// missing row already failed above with ErrRecordNotFound), so answer
+		// 404 instead of an empty resource.
+		if len(m.GetID()) == 0 || m.GetCreatedAt().Equal(time.Time{}) {
+			return reportFailure(log, trace.SpanFromContext(ctx), notFoundMsg, nil, notFound(nil))
+		}
+		record = m
+		return nil
+	})
+	return record, err
 }

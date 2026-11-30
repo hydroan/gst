@@ -11,12 +11,12 @@ const (
 	AUDIT_EXCLUDE_OPERATIONS = "AUDIT_EXCLUDE_OPERATIONS"
 )
 
-// Audit configures the operation log: whether the framework records what its
-// handlers did, and which operations it leaves out. An operation is handed
-// to the registered sink in the request that performed it, before the
-// request answers; one the sink fails to store is counted and logged, and
-// the request answers all the same. An enabled audit needs that sink: a
-// process with none registered fails to start.
+// Audit configures the operation log: whether the framework records the
+// operations its handlers run, however they end, and which operations it
+// leaves out. An operation is handed to the registered sink in the request
+// that ran it, before the request answers; one the sink fails to store is
+// counted and logged, and the request answers all the same. An enabled audit
+// needs that sink: a process with none registered fails to start.
 type Audit struct {
 	Enabled           bool              `json:"enabled" mapstructure:"enabled" ini:"enabled" yaml:"enabled"`
 	ExcludeOperations []apiaction.Phase `json:"exclude_operations" mapstructure:"exclude_operations" ini:"exclude_operations" yaml:"exclude_operations"`

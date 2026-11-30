@@ -18,8 +18,6 @@ import (
 	"github.com/hydroan/gst/internal/audit"
 )
 
-// TODO: Record failed operations.
-
 var (
 	// auditLog records the operation log of the flows.
 	auditLog *audit.Recorder

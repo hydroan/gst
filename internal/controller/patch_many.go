@@ -2,16 +2,13 @@ package controller
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	"go.uber.org/zap"
 )
 
 // patchManyFlow runs the batch patch flow on the items of req: it loads the
@@ -33,90 +30,92 @@ import (
 // changed, even different ones, and both answer success. A model that needs
 // the stale write refused instead declares model.Version.
 func (a *action[M, REQ, RSP]) patchManyFlow(ctx context.Context, newServiceContext serviceContextFunc, req *batch[M], fieldSets []patchFieldSet) (batch[M], error) {
-	var zero batch[M]
-	log := logger.Controller.WithContext(ctx, apiaction.PatchMany)
-	svc := a.service()
+	var answer batch[M]
+	err := a.recordOperation(ctx, func(op *operation) error {
+		log := logger.Controller.WithContext(ctx, apiaction.PatchMany)
+		svc := a.service()
 
-	if len(req.Items) == 0 {
-		return zero, failWith(ctx, log, "batch patch without items", nil, badRequest(missingItemsMsg))
-	}
-	if err := req.repeatedID(); err != nil {
-		return zero, failWith(ctx, log, "batch patch naming a record twice", err, invalidArgument(err))
-	}
-	// An item without an id names no record: a defective request, refused
-	// before any record is read with the sentence PatchItem refuses it with
-	// for the generated handler (see itemWithoutID). Setting an empty id on
-	// a UUID-keyed model would mint a fresh one instead.
-	for i, m := range req.Items {
-		if len(m.GetID()) == 0 {
-			err := errors.Wrapf(database.ErrIDRequired, "patch many %s item %d", a.name, i)
-			return zero, failWith(ctx, log, "batch patch item without its id", err, itemWithoutID(i))
+		if len(req.Items) == 0 {
+			return failWith(ctx, log, "batch patch without items", nil, badRequest(missingItemsMsg))
 		}
-	}
-	// One statement reads the records of the batch, pinned to the primary:
-	// each row read here is merged with its patch and written straight back,
-	// so a stale one would write the untouched fields back as they were on
-	// the replica.
-	stored, err := a.recordsByID(database.Database[M](ctx).WithReplica(false), req.itemIDs())
-	if err != nil {
-		return zero, failDatabase(ctx, log, err)
-	}
-	patched := make([]M, 0, len(req.Items))
-	for i, m := range req.Items {
-		current, ok := stored[m.GetID()]
-		if !ok {
-			err := errors.Wrapf(database.ErrRecordNotFound, "patch many %s id=%s", a.name, m.GetID())
-			return zero, failWith(ctx, log, "partial update resource not found", err, databaseError(err))
+		if err := req.repeatedID(); err != nil {
+			return failWith(ctx, log, "batch patch naming a record twice", err, invalidArgument(err))
 		}
-		fields := patchFieldSet{}
-		if i < len(fieldSets) {
-			fields = fieldSets[i]
+		// An item without an id names no record: a defective request, refused
+		// before any record is read with the sentence PatchItem refuses it with
+		// for the generated handler (see itemWithoutID). Setting an empty id on
+		// a UUID-keyed model would mint a fresh one instead.
+		for i, m := range req.Items {
+			if len(m.GetID()) == 0 {
+				err := errors.Wrapf(database.ErrIDRequired, "patch many %s item %d", a.name, i)
+				return failWith(ctx, log, "batch patch item without its id", err, itemWithoutID(i))
+			}
 		}
-		applyPatch(log, a.typ, reflect.ValueOf(current).Elem(), reflect.ValueOf(m).Elem(), fields)
-		// The updater is the write's to name, as in patchFlow.
-		current.SetUpdatedBy("")
-		patched = append(patched, current)
-	}
+		// One statement reads the records of the batch, pinned to the primary:
+		// each row read here is merged with its patch and written straight back,
+		// so a stale one would write the untouched fields back as they were on
+		// the replica.
+		stored, err := a.recordsByID(database.Database[M](ctx).WithReplica(false), req.itemIDs())
+		if err != nil {
+			return failDatabase(ctx, log, err)
+		}
+		// The operation log takes the records as stored, before the patches
+		// are applied onto them; an item naming none fails the batch below.
+		if op != nil {
+			before := make([]M, 0, len(req.Items))
+			for _, m := range req.Items {
+				if record, ok := stored[m.GetID()]; ok {
+					before = append(before, record)
+				}
+			}
+			op.before(before)
+		}
+		patched := make([]M, 0, len(req.Items))
+		for i, m := range req.Items {
+			current, ok := stored[m.GetID()]
+			if !ok {
+				err := errors.Wrapf(database.ErrRecordNotFound, "patch many %s id=%s", a.name, m.GetID())
+				return failWith(ctx, log, "partial update resource not found", err, databaseError(err))
+			}
+			fields := patchFieldSet{}
+			if i < len(fieldSets) {
+				fields = fieldSets[i]
+			}
+			applyPatch(log, a.typ, reflect.ValueOf(current).Elem(), reflect.ValueOf(m).Elem(), fields)
+			// The updater is the write's to name, as in patchFlow.
+			current.SetUpdatedBy("")
+			patched = append(patched, current)
+		}
 
-	// 1.Perform business logic processing before batch patch resource.
-	if err := a.traceServiceHook(ctx, apiaction.PatchManyBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.PatchManyBefore(sc, patched...)
-	}); err != nil {
-		return zero, failService(ctx, log, err)
-	}
-	// 2.Batch partial update resource in database. The rows were loaded
-	// above, so ErrRecordNotFound only fires when one vanished in between;
-	// unique-key collisions from the patched values render 409. Either way
-	// the transaction rolls the whole batch back.
-	if err := database.Database[M](ctx).Update(patched...); err != nil {
-		return zero, failDatabase(ctx, log, err)
-	}
-	// 3.Perform business logic processing after batch patch resource.
-	if err := a.traceServiceHook(ctx, apiaction.PatchManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
-		return svc.PatchManyAfter(sc, patched...)
-	}); err != nil {
-		return zero, failService(ctx, log, err)
-	}
-
-	// The response carries the patched records, whose fields the hooks
-	// may have set, not the items of the request.
-	rsp := *req
-	rsp.Items = patched
-
-	// 4.record the operation in the operation log. Record and Request both
-	// carry the request payload, so one marshal feeds both fields; Response
-	// carries the patched records instead.
-	if err := auditLog.RecordOperation(ctx, a.newModel(), a.phase,
-		func() audit.Event {
-			record, _ := json.Marshal(req)
-			respData, _ := json.Marshal(rsp)
-			event := operationEvent(ctx, a.name)
-			event.Record = bytesToString(record)
-			event.Request = bytesToString(record)
-			event.Response = bytesToString(respData)
-			return event
+		// 1.Perform business logic processing before batch patch resource.
+		if err := a.traceServiceHook(ctx, apiaction.PatchManyBefore, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.PatchManyBefore(sc, patched...)
 		}); err != nil {
-		log.Warnz("record operation log failed", zap.Error(err))
-	}
-	return rsp, nil
+			return failService(ctx, log, err)
+		}
+		// 2.Batch partial update resource in database. The rows were loaded
+		// above, so ErrRecordNotFound only fires when one vanished in between;
+		// unique-key collisions from the patched values render 409. Either way
+		// the transaction rolls the whole batch back.
+		if err := database.Database[M](ctx).Update(patched...); err != nil {
+			return failDatabase(ctx, log, err)
+		}
+		// 3.Perform business logic processing after batch patch resource. The
+		// operation log takes the records as the write and the hook left
+		// them, whether the hook failed or not: the batch is stored by now.
+		hookErr := a.traceServiceHook(ctx, apiaction.PatchManyAfter, svc, newServiceContext, func(sc *gst.ServiceContext) error {
+			return svc.PatchManyAfter(sc, patched...)
+		})
+		op.after(patched)
+		if hookErr != nil {
+			return failService(ctx, log, hookErr)
+		}
+
+		// The response carries the patched records, whose fields the hooks
+		// may have set, not the items of the request.
+		answer = *req
+		answer.Items = patched
+		return nil
+	})
+	return answer, err
 }
