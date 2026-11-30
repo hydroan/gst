@@ -65,6 +65,11 @@ type Event struct {
 	// read, an import, an export and a stream.
 	Before json.RawMessage
 	After  json.RawMessage
+	// Truncated reports that Before and After were left out for their size:
+	// together they held more than an event holds of what an operation
+	// changed, 100 KiB. The operation is recorded all the same, without
+	// them.
+	Truncated bool
 	// Annotations hold what the code serving the operation told of it beside
 	// the rest, by key (see Annotate); nil when it told nothing.
 	Annotations map[string]string

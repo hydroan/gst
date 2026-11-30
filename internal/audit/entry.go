@@ -11,6 +11,14 @@ import (
 	"github.com/hydroan/gst/internal/gst"
 )
 
+// maxDocumentsSize is the most an event holds of what an operation changed,
+// Before and After together, in bytes. An entry is told whole records, and a
+// batch or a service tells as many as it writes: without a bound, an
+// operation repeated would grow the log faster than the tables it writes.
+// Documents past the bound are left out of the event, which says so (see
+// Event.Truncated).
+const maxDocumentsSize = 100 << 10
+
 // Entry is the event of an operation that has not ended. The controller
 // begins one for an operation the log records (see NewContext), with what
 // the request tells of it; the code serving the operation — the flow, its
@@ -73,7 +81,9 @@ func (e *Entry) SetRecord(record gst.Model) {
 // SetBefore tells the entry what was stored before the operation, a record or
 // the records of a batch, serialized as it is now: what becomes of stored
 // afterwards changes nothing of the document. No value, a nil one included
-// (see absent), and one that does not serialize, tells nothing.
+// (see absent), and one that does not serialize, tells nothing. The event
+// holds the document as long as it and the one of SetAfter fit what an event
+// holds (see maxDocumentsSize).
 func (e *Entry) SetBefore(stored any) {
 	if data := e.document(stored); data != nil {
 		e.mu.Lock()
@@ -139,9 +149,11 @@ func (e *Entry) Annotate(key, value string) {
 }
 
 // ended returns the event of the entry as the operation ended, with status
-// and message, having run since the entry began. The event shares nothing
-// the entry may still be told: its annotations are a copy, and a document
-// told later replaces the one the event holds rather than changing it.
+// and message, having run since the entry began, and without its documents
+// when they hold more together than maxDocumentsSize. The event shares
+// nothing the entry may still be told: its annotations are a copy, and a
+// document told later replaces the one the event holds rather than changing
+// it.
 func (e *Entry) ended(status int, message string) Event {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -150,6 +162,9 @@ func (e *Entry) ended(status int, message string) Event {
 	event.Duration = time.Since(e.began)
 	event.Status, event.Message = status, message
 	event.Annotations = maps.Clone(e.event.Annotations)
+	if len(event.Before)+len(event.After) > maxDocumentsSize {
+		event.Before, event.After, event.Truncated = nil, nil, true
+	}
 	return event
 }
 

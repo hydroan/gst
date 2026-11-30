@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -188,6 +189,50 @@ func TestRecordOperationEndsTheEvent(t *testing.T) {
 	require.Equal(t, began, event.Time, "the instant the operation began is the one its entry began with")
 	require.GreaterOrEqual(t, event.Duration, ran)
 	require.Equal(t, map[string]string{"reason": "requested"}, event.Annotations)
+}
+
+// TestRecordOperationLeavesOutDocumentsPastWhatAnEventHolds pins the most an
+// event holds of what an operation changed: Before and After together up to
+// 100 KiB, the byte that fills it included. Documents past that are both left
+// out, whichever of them is the large one, and the event says so; the rest of
+// the event is recorded all the same.
+func TestRecordOperationLeavesOutDocumentsPastWhatAnEventHolds(t *testing.T) {
+	const held = 100 << 10
+	// document returns a JSON document of size bytes, a string.
+	document := func(size int) json.RawMessage {
+		return json.RawMessage(`"` + strings.Repeat("a", size-2) + `"`)
+	}
+
+	for name, tt := range map[string]struct {
+		before, after int
+		truncated     bool
+	}{
+		"documents filling what an event holds": {before: held - 40<<10, after: 40 << 10},
+		"a byte past it":                        {before: held - 40<<10, after: 40<<10 + 1, truncated: true},
+		"one document past it on its own":       {before: 2, after: held + 1, truncated: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink, stored := keepingSink()
+			recorder := newRecorder(t, &config.Audit{Enabled: true}, sink)
+			ctx, entry := begun(context.Background(), audit.Event{Operation: apiaction.UpdateMany, RecordID: "s-4"})
+			entry.SetBefore(document(tt.before))
+			entry.SetAfter(document(tt.after))
+			entry.Annotate("reason", "requested")
+
+			require.NoError(t, recorder.RecordOperation(ctx, entry, 200, ""))
+			event := (*stored)[0]
+			require.Equal(t, tt.truncated, event.Truncated)
+			if tt.truncated {
+				require.Empty(t, event.Before)
+				require.Empty(t, event.After)
+			} else {
+				require.Len(t, event.Before, tt.before)
+				require.Len(t, event.After, tt.after)
+			}
+			require.Equal(t, "s-4", event.RecordID)
+			require.Equal(t, map[string]string{"reason": "requested"}, event.Annotations)
+		})
+	}
 }
 
 // begun returns a context carrying the entry of the operation event

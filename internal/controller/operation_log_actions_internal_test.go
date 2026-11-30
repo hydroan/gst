@@ -3,10 +3,12 @@ package controller
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -781,6 +783,64 @@ func TestStreamCallsRecordTheirOperationOnceTheyAreOver(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestOperationLeavesOutDocumentsPastWhatAnEventHolds pins that an operation
+// whose documents hold more together than an event does, 100 KiB, is recorded
+// without them and says so, whichever told them: a batch flow of the
+// framework, by the records it wrote, and a service, by what it told.
+func TestOperationLeavesOutDocumentsPastWhatAnEventHolds(t *testing.T) {
+	useAudit(t, config.Audit{Enabled: true})
+	t.Cleanup(func() { told.serve = nil })
+
+	t.Run("a batch the framework writes", func(t *testing.T) {
+		a := newAction[*flowSample, *flowSample, *flowSample]("flow-samples", apiaction.CreateMany)
+		ctx, username := actingAs("writing a large batch")
+		items := make([]*flowSample, 600)
+		for i := range items {
+			items[i] = &flowSample{Name: uniqueFlowName("batched") + " " + strconv.Itoa(i) + " " + strings.Repeat("x", 120)}
+		}
+
+		require.NoError(t, a.createManyFlow(ctx, plainServiceContext, &batch[*flowSample]{Items: items}))
+		written, err := json.Marshal(items)
+		require.NoError(t, err)
+		require.Greater(t, len(written), 100<<10, "the batch serializes past what an event holds")
+
+		events := operationLogEventsBy(username)
+		require.Len(t, events, 1)
+		require.True(t, events[0].Truncated)
+		require.Empty(t, events[0].After)
+		require.Equal(t, http.StatusOK, events[0].Status)
+	})
+	t.Run("a service telling a large document", func(t *testing.T) {
+		told.serve = func(ctx *gst.ServiceContext) error {
+			audit.SetBefore(ctx, map[string]string{"name": "before"})
+			audit.SetAfter(ctx, strings.Repeat("a", 100<<10))
+			return nil
+		}
+		mark := operationLogMark()
+
+		require.Equal(t, http.StatusOK, serveTold(toldEngine(), http.MethodPost, "/"+toldRoute, `{"name":"filed"}`).Code)
+
+		events := operationLogSince(mark)
+		require.Len(t, events, 1)
+		require.True(t, events[0].Truncated)
+		require.Empty(t, events[0].Before, "the documents are left out together")
+		require.Empty(t, events[0].After)
+	})
+	t.Run("documents an event holds", func(t *testing.T) {
+		record := &flowSample{Name: uniqueFlowName("held")}
+		record.SetID("held-1")
+		told.serve = tellOfTheSample(record)
+		mark := operationLogMark()
+
+		require.Equal(t, http.StatusOK, serveTold(toldEngine(), http.MethodPost, "/"+toldRoute, `{"name":"filed"}`).Code)
+
+		events := operationLogSince(mark)
+		require.Len(t, events, 1)
+		require.False(t, events[0].Truncated)
+		require.NotEmpty(t, events[0].After)
+	})
 }
 
 // TestActionTheLogDoesNotRecordRunsWithoutAnEntry pins what an action costs

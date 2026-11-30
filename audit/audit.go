@@ -31,6 +31,8 @@
 // service calls them whatever the configuration. The payload and the result
 // of a service's action are no part of its event, nor are the rows of an
 // import or an export: an event holds what its service told, and no more.
+// What was stored before an operation and what it left are held up to 100 KiB
+// together: past that both are left out, and the event says so, Truncated.
 //
 // What a sink does with an event is its own: write a row, append to a file,
 // send it on, or leave out the events of a route it does not keep.
