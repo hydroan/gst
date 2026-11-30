@@ -11,21 +11,25 @@ import (
 var AuditCols = struct {
 	Action    gst.Column[string]
 	Actor     gst.Column[string]
+	ClientIP  gst.Column[string]
 	CreatedAt gst.TimeColumn
 	CreatedBy gst.Column[string]
 	DeletedAt gst.TimeColumn
 	ID        gst.Column[string]
-	TicketID  gst.Column[string]
+	RecordID  gst.Column[string]
+	TraceID   gst.Column[string]
 	UpdatedAt gst.TimeColumn
 	UpdatedBy gst.Column[string]
 }{
 	Action:    gst.NewColumn[*Audit, string]("action"),
 	Actor:     gst.NewColumn[*Audit, string]("actor"),
+	ClientIP:  gst.NewColumn[*Audit, string]("client_ip"),
 	CreatedAt: gst.NewTimeColumn[*Audit]("created_at"),
 	CreatedBy: gst.NewColumn[*Audit, string]("created_by"),
 	DeletedAt: gst.NewTimeColumn[*Audit]("deleted_at"),
 	ID:        gst.NewColumn[*Audit, string]("id"),
-	TicketID:  gst.NewColumn[*Audit, string]("ticket_id"),
+	RecordID:  gst.NewColumn[*Audit, string]("record_id"),
+	TraceID:   gst.NewColumn[*Audit, string]("trace_id"),
 	UpdatedAt: gst.NewTimeColumn[*Audit]("updated_at"),
 	UpdatedBy: gst.NewColumn[*Audit, string]("updated_by"),
 }

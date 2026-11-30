@@ -18,7 +18,17 @@ import (
 // the request that performed the operation, so the row is written the way a
 // service writes one. An error it returns is counted and logged by the
 // framework, and the request is answered all the same.
+//
+// The event names the operation and the table, create and tickets, which the
+// row keeps as one action, create_tickets, and tells the rest of the row as
+// well: the record, the user, the address the request came from and its
+// trace.
 func auditOperation(ctx context.Context, event audit.Event) error {
-	row := &model.Audit{Action: string(event.Operation) + "_" + event.Table, Actor: event.Username}
-	return database.Database[*model.Audit](ctx).Create(row)
+	return database.Database[*model.Audit](ctx).Create(&model.Audit{
+		Action:   string(event.Operation) + "_" + event.Table,
+		RecordID: event.RecordID,
+		Actor:    event.Username,
+		ClientIP: event.ClientIP,
+		TraceID:  event.TraceID,
+	})
 }

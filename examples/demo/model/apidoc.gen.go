@@ -6,9 +6,10 @@ import "github.com/hydroan/gst/apidoc"
 
 func init() {
 	apidoc.Register("demo/model", "Audit", apidoc.StructDoc{
-		Comment: "Audit is one row per ticket filed, written by the service that files it,\none per login lifecycle moment, a login that succeeded or failed and a\nlogout, written by the login observer in module, and one per operation\nthe framework records, written by the operation log sink in module: a\ntable with no API of its own, so its design declares Migrate and no\naction, and no route is generated for it. The job in cronjob purges the\nold rows.",
+		Comment: "Audit is one row per ticket filed, written by the service that files it,\none per login lifecycle moment, a login that succeeded or failed and a\nlogout, written by the login observer in module, and one per operation\nthe framework records, written by the operation log sink in module: a\ntable with no API of its own, so its design declares Migrate and no\naction, and no route is generated for it. The job in cronjob purges the\nold rows.\n\nA row says what was done, to which record, by whom, from where, and in\nwhich trace, the id the logs and the spans of the same request carry.",
 		Fields: map[string]string{
-			"TicketID": "set for a ticket filed, empty for every other row",
+			"Actor":    "the user's name: the one logging in for a login, empty for an operation of an anonymous request",
+			"RecordID": "the record the action was about, empty for a login, a read and an operation on a batch",
 		},
 	})
 	apidoc.Register("demo/model", "Meeting", apidoc.StructDoc{

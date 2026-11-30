@@ -26,7 +26,7 @@ func TestCreate(t *testing.T) {
 
 	stored := testutil.RequireGet[model.Ticket](t, ticket.ID)
 	require.Equal(t, "first", stored.Title)
-	require.Equal(t, 1, testutil.RequireCount[model.Audit](t, &model.Audit{TicketID: ticket.ID, Action: "create", Actor: account.Username}))
+	require.Equal(t, 1, testutil.RequireCount[model.Audit](t, &model.Audit{RecordID: ticket.ID, Action: "create_tickets", Actor: account.Username}))
 
 	other := testsupport.Login(t)
 	ticket, err = account.Client.Post[model.Ticket](t.Context(), "/api/tickets", map[string]any{"title": "second", "user_id": other.UserID})

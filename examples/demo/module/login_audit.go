@@ -16,7 +16,12 @@ import (
 // way a service writes one; it answers nothing, so a write that fails is
 // logged and the login goes on.
 func auditLogin(ctx *gst.ServiceContext, event authn.LoginEvent) {
-	audit := &model.Audit{Action: "login_" + string(event.Kind), Actor: event.Username}
+	audit := &model.Audit{
+		Action:   "login_" + string(event.Kind),
+		Actor:    event.Username,
+		ClientIP: event.ClientIP,
+		TraceID:  ctx.TraceID(),
+	}
 	if err := database.Database[*model.Audit](ctx).Create(audit); err != nil {
 		logger.App().Errorz("audit login", zap.String("username", event.Username), zap.Error(err))
 	}
