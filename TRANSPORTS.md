@@ -256,6 +256,7 @@ call --> client : OK，或映射后的 status；取消答 Canceled，停机答 U
 - 访问日志：HTTP 写 access.log，gRPC 由 requestScope 写 grpc.log，每次请求一条；两条线共用的键里，internal/logfield 声明过的经它的构造函数写出，ip、user_agent、error 写的是字面量，每个键只有一种类型由 selfcheck 守住；HTTP 的 status 是数字状态码，gRPC 的状态码名记在 grpc_code（两套码不共用一个键），失败再加 error 字段。拦截器以非 status 错误拒绝时，原因连同 trace_id 记在框架日志（全局 logger），级别按下一条的规则定，不进 grpc.log。
 - 失败日志：controller 对它作答的每一次失败记一条，级别两边同一条规则，按答复的 HTTP 状态定（`gst.FailureLevel`）。服务端自己的故障（5xx，或没带状态的错误）记 Error，并记进 controller 与 service 的 span。客户端原因的失败不记进这两个 span：403、408、412、429 记 Warn，其余 4xx 记 Info，三种 409（重复键、乐观锁冲突、外键不满足）也在其中。408 与 504 在 gRPC 上同映射到 DeadlineExceeded，级别照状态分开：408 是客户端没按时送到，记 Warn；504 是服务端没按时答完，记 Error。
 - 客户端地址：两边对同名的转发头部都把多行（gRPC 是多个元数据值）用逗号合起来读，再按 server.trusted_proxies 从右往左认。
+- 操作审计：开着 `audit.enabled` 时，每个动作结束记一条事件交给项目登记的出口，两条线记同一条。记录点在 controller 里只有一处（`recordOperation`）：十个流程包住流程体，自定义动作与流包住 service 的方法；结果取答复的 HTTP 状态与那句话，gRPC 的状态码由它映射而来、不进事件。动作开始之前被拒的请求两边都不记。流在结束时记一条，客户端结束或停机收尾算成功，service 的错误记它的状态；gRPC 上 service 调了只有 HTTP 才有的方法，记成它答的服务端故障。service 用 `audit.SetRecord`、`SetBefore`、`SetAfter`、`Annotate` 往事件里补信息，两边同一份实现。Import、Export、SSE 只有 HTTP 承载，事件也只来自 HTTP。有意的差异：事件里的 `Method`、`RequestURI` 各写自己传输看到的（gRPC 是动作的 HTTP 方法与调用的全名）。
 - 指标：HTTP 是 `gst_backend_*`，gRPC 保持库默认 `grpc_server_*`，方便现成看板。
 - 追踪：HTTP 的 tracing 中间件与 gRPC 的 otelgrpc 各起服务端 span，trace id 都盖进 ctx；没带 W3C 头时两边都认 X-Trace-ID，但只认 W3C trace id 形态的值、其他值另生成（`execctx.TraceIDOf`，开关 OTel 都是这一条），并都把 trace id 回写给客户端（HTTP 的 `X-Trace-ID` 头、gRPC 的 `x-trace-id` 元数据）。服务端 span 的状态两边同口径（OTel HTTP 语义约定，otelgrpc 也照它）：成功和 4xx 留 Unset，5xx 或处理器在 ctx 上报了错设 Error，不设 Ok。
 - panic：两边共用 logger.Recovery 写 recovery.log，并记在 span 上；HTTP 在响应还没写出时答信封，已经开始写出（流式）时不再追加任何内容，只把 panic 记到 ctx 上让访问日志与 span 带上。
@@ -275,10 +276,11 @@ call --> client : OK，或映射后的 status；取消答 Canceled，停机答 U
 | `internal/gghelper` | 共用 | gg 的运行帮手；`PinnedCommand` 把固定版本的 protoc 插件与 golangci-lint 编到用户缓存目录再运行 |
 | `router` → `internal/router` | HTTP | gin 引擎、路由注册、认证组、Run / Stop |
 | `middleware` → `internal/middleware` | HTTP | 内建链、`Register / RegisterAuth`；公开包另带项目挂的中间件 |
-| `internal/controller` | 共用 | HTTP handler、gRPC 调用工厂、流的运行时、十个 CRUD 流程、校验与错误映射；文件名以 `_http.go` 结尾的只服务 HTTP，以 `_grpc.go` 结尾的只服务 gRPC，其余两条线共用，引用方向由 lint 守住 |
+| `internal/controller` | 共用 | HTTP handler、gRPC 调用工厂、流的运行时、十个 CRUD 流程、操作审计的记录点、校验与错误映射；文件名以 `_http.go` 结尾的只服务 HTTP，以 `_grpc.go` 结尾的只服务 gRPC，其余两条线共用，引用方向由 lint 守住 |
 | `grpc` → `internal/grpcserver`（调用函数与流经 `internal/controller`；转换函数与 `Bearer` 实现在本包） | gRPC | 生成代码与项目用的入口：`Register`、`Method`、十个 `XxxCall`、`ServiceCall`、三种流的调用、转换函数、`Bearer / WithCaller / CallerOf / Route / StatusError` |
 | `interceptor` → `internal/grpcserver`（`Register / RegisterAuth`；项目挂的拦截器实现在本包） | gRPC | `Register / RegisterAuth` 与项目挂的拦截器，随 module copy 复制进项目的拦截器也以本包为源 |
 | `internal/grpcserver` | gRPC | 监听、拦截器链、requestScope、recovery、指标、health 与反射、状态映射、Drain / Stop |
+| `audit` → `internal/audit` | 共用 | 操作审计：进行中的事件、项目登记的出口、service 往事件里补信息的四个函数 |
 | `internal/requestctx`、`internal/gst` | 共用 | 请求元数据与 `ServiceContext`、流对象接口，两种传输各自填充 |
 | `authz/rbac` | 共用 | `Enforce`：授权判定的唯一实现 |
 | `testutil` | 共用 | 真容器、两个监听、`GRPCTarget()` |

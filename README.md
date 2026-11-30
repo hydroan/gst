@@ -1171,6 +1171,66 @@ service 和 hook 不写租户条件，也到不了别的租户。请求所在的
 [examples/multitenant](./examples/multitenant/README.md) 把这些用法写成八组照着敲就能核对的场景：登录选租户、行级隔离、租户内的权限、
 system root、网关头、gRPC、请求之外、工具链。
 
+## 操作审计
+
+框架能把每个接口被调用的事实记成一条事件，交给项目登记的函数去存：存进哪张表、写文件还是发到别处，都由项目定。默认关闭，打开要两步：
+
+1. 配置里 `audit.enabled = true`（环境变量 `AUDIT_ENABLED`）。
+2. 在 `init()` 里登记一个出口，整个进程只有一个。打开了却没登记，启动直接报错退出。
+
+```go
+func init() {
+	audit.Register(storeOperation)
+}
+
+// storeOperation 把一条事件存成一行。它在产生事件的那个请求里被调用；
+// 它返回的错误只会被计数和记日志，不改变请求的答复。
+func storeOperation(ctx context.Context, event audit.Event) error {
+	return database.Database[*model.Entry](ctx).Create(&model.Entry{
+		Action:   string(event.Operation),
+		Route:    event.Route,
+		RecordID: event.RecordID,
+		Status:   event.Status,
+		Actor:    event.Username,
+	})
+}
+```
+
+记什么：
+
+- 每个动作结束时记一条，成功失败都记：框架自带的增删改查（含批量）、自定义动作、导入、导出、Stream。
+  请求在动作开始之前就被拒的不记：没登录、没权限、请求体读不出来、校验不过。
+- 默认不记 `list`、`get`、`sse`。`audit.exclude_operations`（环境变量 `AUDIT_EXCLUDE_OPERATIONS`，逗号分隔）列出不记的动作，
+  写了不是动作的名字启动报错。想按接口丢弃，在出口里看 `event.Route`。
+- 事件里有：开始时刻与耗时、动作、路由、表、记录 ID、答复的状态码与失败时给客户端的那句话、
+  谁（用户 ID、用户名、租户、是否跨租户）、从哪来（地址、方法、请求地址、User-Agent）、trace id。
+- 框架自带的增删改查还带改前、改后的记录（JSON）。更新和删除为此多读一次库，只在这个动作要记的时候读。
+- 自定义动作的请求体、响应体不进事件，导入、导出的数据也不进。一条 Stream 或 SSE 连接记一条，在连接结束时；
+  连接打开之后客户端离开、服务停机收尾，都算成功。
+
+service 往自己这条事件里补信息，方法里、hook 里都可以。审计没开或这个动作不记时，这几个函数什么都不做，不用为此分支：
+
+```go
+func (s *Approver) Create(ctx *gst.ServiceContext, req *model.SampleApproveReq) (*model.SampleApproveRsp, error) {
+	sample := new(model.Sample)
+	if err := database.Database[*model.Sample](ctx).Get(sample, ctx.Param("id")); err != nil {
+		return nil, err
+	}
+	audit.SetRecord(ctx, sample) // 操作的是哪条记录：它的表名和 ID
+	audit.SetBefore(ctx, sample) // 改之前的样子，这一刻就序列化成 JSON
+	sample.Approved = true
+	if err := database.Database[*model.Sample](ctx).Update(sample); err != nil {
+		return nil, err
+	}
+	audit.SetAfter(ctx, sample)               // 改之后的样子
+	audit.Annotate(ctx, "reason", req.Reason) // 再补一对键值，同一个键以后写的为准
+	return &model.SampleApproveRsp{}, nil
+}
+```
+
+不要把口令、令牌这类值交给这几个函数。[examples/demo](./examples/demo/README.md) 有完整的例子：
+`module/operation_audit.go` 是出口，`service/ticket` 下的 service 往事件里补信息。
+
 ## 多副本部署
 
 同一个项目可以起多个副本而不改代码。需要"整个部署只做一次"的能力都建在主库的一张租约表 `gst_leases`
