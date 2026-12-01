@@ -43,7 +43,7 @@ var (
 		Help: "Number of streams that are currently open on the server.",
 	}, []string{labelTransport})
 
-	streamConnectionDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+	streamConnectionDuration = NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "gst_stream_connection_duration_seconds",
 		Help:    "The duration of streams on the server.",
 		Buckets: []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300},

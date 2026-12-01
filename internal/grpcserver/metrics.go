@@ -6,7 +6,7 @@ import (
 
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -33,7 +33,7 @@ const systemName = "grpc"
 // list for a server (see observeCall), is the call's error type as well.
 //
 // The buckets are the ones the conventions advise for the metric.
-var callDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+var callDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 	Name: "rpc_server_call_duration_seconds",
 	Help: "Measures the duration of an incoming Remote Procedure Call (RPC).",
 	Buckets: []float64{
@@ -43,20 +43,22 @@ var callDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 }, []string{labelSystemName, labelMethod, labelStatusCode, metrics.LabelErrorType})
 
 // observeCall records the call of fullMethod, which ended with status and
-// took elapsed, in callDuration. The method is labeled the way the
-// conventions write one, the service and the method without the slash
-// grpc-go leads a full method with; the status by the name the protocol
-// gives the code, which the code's own String does not spell.
-func observeCall(fullMethod string, status codes.Code, elapsed time.Duration) {
+// took elapsed, in callDuration, the trace id of span its exemplar when the
+// trace is sampled (see metrics.ObserveWithExemplar). The method is labeled
+// the way the conventions write one, the service and the method without the
+// slash grpc-go leads a full method with; the status by the name the
+// protocol gives the code, which the code's own String does not spell.
+func observeCall(fullMethod string, status codes.Code, elapsed time.Duration, span trace.SpanContext) {
 	name := code.Code(status).String() //nolint:gosec // G115: a status code is one of the protocol's seventeen; any other prints as its number.
 	var errorType string
 	switch status {
 	case codes.Unknown, codes.DeadlineExceeded, codes.Unimplemented, codes.Internal, codes.Unavailable, codes.DataLoss:
 		errorType = name
 	}
-	callDuration.
-		WithLabelValues(systemName, strings.TrimPrefix(fullMethod, "/"), name, errorType).
-		Observe(elapsed.Seconds())
+	metrics.ObserveWithExemplar(
+		callDuration.WithLabelValues(systemName, strings.TrimPrefix(fullMethod, "/"), name, errorType),
+		elapsed.Seconds(), span,
+	)
 }
 
 // presetCalls gives every method srv serves its series of calls that ended

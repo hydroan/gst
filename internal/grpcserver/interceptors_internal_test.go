@@ -47,6 +47,7 @@ func TestCallsAreTimedInTheCallDuration(t *testing.T) {
 		})
 	}
 	require.NotNil(t, sample("Timed", "OK", ""), "a method the server serves has its series before its first call")
+	require.NotNil(t, sample("Timed", "OK", "").GetHistogram().Schema, "the histogram is a native one as well")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -143,6 +144,16 @@ func TestCallsAreTracedWithTracingOn(t *testing.T) {
 		require.Equal(t, span.SpanContext().TraceID(), got.span.TraceID())
 		require.Equal(t, span.SpanContext().TraceID().String(), got.traceID, "the execution's trace id is the span's")
 		require.Equal(t, []string{got.traceID}, header.Get("x-trace-id"))
+		// The call is sampled, and its duration names its trace: the
+		// exemplar of rpc_server_call_duration_seconds.
+		var exemplars []string
+		timed := metricSample(t, "rpc_server_call_duration_seconds", map[string]string{labelMethod: "gst.test.Echo/Look", labelStatusCode: "OK"})
+		for _, bucket := range timed.GetHistogram().GetBucket() {
+			for _, label := range bucket.GetExemplar().GetLabel() {
+				exemplars = append(exemplars, label.GetName()+"="+label.GetValue())
+			}
+		}
+		require.Equal(t, []string{"trace_id=" + got.traceID}, exemplars)
 		// The attributes are the ones the semantic conventions otelgrpc
 		// follows name: the rpc.method is the full method.
 		attrs := attributesOf(span)

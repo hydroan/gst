@@ -180,7 +180,7 @@ func TestTheHandshakeOfAStreamIsTimedInTheRequestDuration(t *testing.T) {
 // http_client_request_duration_seconds holds under each combination of
 // method, status, error type and version of HTTP, the four written with bars
 // between them, having checked that each series has the buckets the
-// conventions advise for the metric.
+// conventions advise for the metric and is a native histogram as well.
 func requestsTimed(t *testing.T, serverURL string) map[string]uint64 {
 	t.Helper()
 
@@ -206,6 +206,7 @@ func requestsTimed(t *testing.T, serverURL string) map[string]uint64 {
 				bounds = append(bounds, bucket.GetUpperBound())
 			}
 			require.Equal(t, []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10}, bounds)
+			require.NotNil(t, series.GetHistogram().Schema, "the histogram is a native one as well")
 			key := strings.Join([]string{
 				labels["http_request_method"], labels["http_response_status_code"], labels["error_type"], labels["network_protocol_version"],
 			}, "|")

@@ -10,6 +10,7 @@ import (
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // The labels of requestDuration that only a request served carries, the
@@ -32,7 +33,7 @@ const (
 // 500 or above, carries that status as its error type as well.
 //
 // The buckets are the ones the conventions advise for the metric.
-var requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+var requestDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 	Name:    "http_server_request_duration_seconds",
 	Help:    "Duration of HTTP server requests.",
 	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10},
@@ -61,18 +62,18 @@ func requestScheme(c *gin.Context) string {
 }
 
 // observeRequest records the request c answered, of method and scheme as
-// its labels name them and which took elapsed, in requestDuration.
-func observeRequest(c *gin.Context, method, scheme string, elapsed time.Duration) {
+// its labels name them and which took elapsed, in requestDuration, the trace
+// id of span its exemplar when the trace is sampled (see
+// metrics.ObserveWithExemplar).
+func observeRequest(c *gin.Context, method, scheme string, elapsed time.Duration, span trace.SpanContext) {
 	status := c.Writer.Status()
 	code := strconv.Itoa(status)
 	var errorType string
 	if status >= http.StatusInternalServerError {
 		errorType = code
 	}
-	requestDuration.
-		WithLabelValues(
-			method, scheme, c.FullPath(), code, errorType,
-			metrics.NetworkProtocolVersion(c.Request.ProtoMajor, c.Request.ProtoMinor),
-		).
-		Observe(elapsed.Seconds())
+	metrics.ObserveWithExemplar(requestDuration.WithLabelValues(
+		method, scheme, c.FullPath(), code, errorType,
+		metrics.NetworkProtocolVersion(c.Request.ProtoMajor, c.Request.ProtoMinor),
+	), elapsed.Seconds(), span)
 }

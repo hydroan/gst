@@ -7,10 +7,12 @@
 // taken twice — ends the process as it starts. What two packages have to
 // write the same lives here, so that neither owns it: the labels they share
 // and what the values of those are read from (see HTTPRequestMethod,
-// NetworkProtocolVersion and ErrorType), and the metrics more than one of
-// them records — the streams the server holds (see StreamOpened), the panics
-// it recovered from (see PanicRecovered) and the operations it runs against a
-// database, an SQL one or Redis (see DBClientOperationDuration).
+// NetworkProtocolVersion and ErrorType), what every histogram is built with
+// and how a request is observed in one (see NewHistogramVec and
+// ObserveWithExemplar), and the metrics more than one of them records — the
+// streams the server holds (see StreamOpened), the panics it recovered from
+// (see PanicRecovered) and the operations it runs against a database, an SQL
+// one or Redis (see DBClientOperationDuration).
 //
 // The metrics of what the OpenTelemetry semantic conventions name — an HTTP
 // request served or sent, a gRPC call served, a database operation run —

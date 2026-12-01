@@ -31,6 +31,7 @@ func TestStreamOpenedCountsTheStreamUntilItIsOver(t *testing.T) {
 		require.True(t, ok, "a series of a histogram is a metric")
 		var sample io_prometheus_client.Metric
 		require.NoError(t, series.Write(&sample))
+		require.NotNil(t, sample.GetHistogram().Schema, "the histogram is a native one as well")
 		return sample.GetHistogram().GetSampleCount()
 	}
 	held, normally, byShutdown := open(), lasted(statusNormalClosure), lasted(statusAppShutdown)
@@ -111,6 +112,7 @@ func TestDBClientOperationDurationLabelsAnOperation(t *testing.T) {
 		bounds = append(bounds, bucket.GetUpperBound())
 	}
 	require.Equal(t, []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10}, bounds)
+	require.NotNil(t, ran.Schema, "the histogram is a native one as well")
 
 	t.Run("the_port_labels_an_operation_only_where_it_is_not_the_default", func(t *testing.T) {
 		NewDBClientOperationDuration(system, "ports", "db.internal", 3306, 3306).Record("", "", "", nil, time.Millisecond)

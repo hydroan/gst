@@ -16,6 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 )
 
@@ -114,6 +115,40 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 	require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
 }
 
+// TestTheDurationOfASampledRequestNamesItsTrace pins the exemplars of
+// http_server_request_duration_seconds: the duration of a request whose trace
+// is sampled carries the trace id as its exemplar, and the duration of a
+// request of a trace that is not sampled, or of no trace, carries none.
+func TestTheDurationOfASampledRequestNamesItsTrace(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	originalLogger := logger.HTTP
+	logger.HTTP = zap.NewNop()
+	t.Cleanup(func() { logger.HTTP = originalLogger })
+	router := gin.New()
+	router.Use(accessLogger())
+	router.GET("/api/traced-samples", func(c *gin.Context) { c.Status(http.StatusOK) })
+	router.GET("/api/untraced-samples", func(c *gin.Context) { c.Status(http.StatusOK) })
+	traceID, err := trace.TraceIDFromHex("0af7651916cd43dd8448eb211c80319c")
+	require.NoError(t, err)
+	spanID, err := trace.SpanIDFromHex("b7ad6b7169203331")
+	require.NoError(t, err)
+	serve := func(target string, flags trace.TraceFlags) *io_prometheus_client.Histogram {
+		span := trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: flags})
+		r := httptest.NewRequest(http.MethodGet, target, nil)
+		router.ServeHTTP(httptest.NewRecorder(), r.WithContext(trace.ContextWithSpanContext(r.Context(), span)))
+		return histogramOf(t, requestDuration.With(prometheus.Labels{
+			metrics.LabelHTTPRequestMethod: "GET", labelURLScheme: "http", labelRoute: target,
+			metrics.LabelHTTPResponseStatusCode: "200", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "1.1",
+		}))
+	}
+
+	require.Equal(t, []string{"0af7651916cd43dd8448eb211c80319c"}, exemplarTraceIDs(serve("/api/traced-samples", trace.FlagsSampled)))
+
+	require.Empty(t, exemplarTraceIDs(serve("/api/untraced-samples", 0)), "a trace that is not sampled is no exemplar")
+	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/untraced-samples", nil))
+	require.Empty(t, exemplarTraceIDs(serve("/api/untraced-samples", 0)), "nor is a request of no trace")
+}
+
 // TestRequestsInFlightAreCountedInTheActiveRequests pins
 // http_server_active_requests, the conventions' http.server.active_requests:
 // a request counts, under its method and the scheme it arrived over, from
@@ -193,9 +228,31 @@ func TestPanicsTheListenerRecoveredFromAreCounted(t *testing.T) {
 // histogramCount returns how many observations the series holds.
 func histogramCount(t *testing.T, series prometheus.Observer) uint64 {
 	t.Helper()
+	return histogramOf(t, series).GetSampleCount()
+}
+
+// histogramOf returns what the series of a histogram holds, having checked
+// that it is a native histogram as well as a classic one.
+func histogramOf(t *testing.T, series prometheus.Observer) *io_prometheus_client.Histogram {
+	t.Helper()
 	histogram, ok := series.(prometheus.Metric)
 	require.True(t, ok, "a series of a histogram is a metric")
 	var sample io_prometheus_client.Metric
 	require.NoError(t, histogram.Write(&sample))
-	return sample.GetHistogram().GetSampleCount()
+	require.NotNil(t, sample.GetHistogram().Schema, "the histogram is a native one as well")
+	return sample.GetHistogram()
+}
+
+// exemplarTraceIDs returns the trace ids the buckets of histogram carry as
+// exemplars.
+func exemplarTraceIDs(histogram *io_prometheus_client.Histogram) []string {
+	var ids []string
+	for _, bucket := range histogram.GetBucket() {
+		for _, label := range bucket.GetExemplar().GetLabel() {
+			if label.GetName() == "trace_id" {
+				ids = append(ids, label.GetValue())
+			}
+		}
+	}
+	return ids
 }

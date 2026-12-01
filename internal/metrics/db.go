@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // dbClientOperationDuration times the operations the process runs against a
@@ -17,7 +16,7 @@ import (
 // error rate are read off the one metric.
 //
 // The buckets are the ones the conventions advise for it.
-var dbClientOperationDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+var dbClientOperationDuration = NewHistogramVec(prometheus.HistogramOpts{
 	Name:    "db_client_operation_duration_seconds",
 	Help:    "Duration of database client operations.",
 	Buckets: []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10},

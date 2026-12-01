@@ -36,6 +36,7 @@ import (
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
@@ -203,12 +204,21 @@ func Init() error {
 	//                          by level; process memory and CPU, the Go
 	//                          runtime, and the build: the module the
 	//                          binary was built from and the version,
-	//                          revision and branch of the application.
+	//                          revision and branch of the application. The
+	//                          durations of the sampled requests and calls
+	//                          carry their trace ids as exemplars. A scraper
+	//                          is answered in the format it accepts:
+	//                          OpenMetrics and protobuf hold the exemplars,
+	//                          the text format of Prometheus none, and
+	//                          protobuf the native histograms.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and
 	//                          nothing beyond it.
-	root.GET("/metrics", gin.WrapH(promhttp.Handler()))
+	root.GET("/metrics", gin.WrapH(promhttp.InstrumentMetricHandler(
+		prometheus.DefaultRegisterer,
+		promhttp.HandlerFor(prometheus.DefaultGatherer, promhttp.HandlerOpts{EnableOpenMetrics: true}),
+	)))
 	root.GET("/-/healthz", healthz)
 	root.GET("/-/readyz", readyz)
 	root.GET("/openapi.json", gin.WrapH(openapigen.DocumentHandler()))

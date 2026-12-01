@@ -1,6 +1,7 @@
 package cronjob
 
 import (
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
@@ -27,7 +28,7 @@ var (
 	// histogram is the count of the rounds. The buckets are the framework's
 	// own, no convention naming any: a round takes anything from a fraction
 	// of a second to an hour.
-	runDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+	runDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "gst_cronjob_run_duration_seconds",
 		Help:    "Duration of the rounds of a cronjob this process ran, by how they ended.",
 		Buckets: []float64{0.1, 0.5, 1, 5, 10, 30, 60, 300, 600, 1800, 3600},

@@ -37,12 +37,13 @@ func accessLogger() gin.HandlerFunc {
 		defer active.Dec()
 		c.Next()
 
-		// The duration the metric records is the one the entry logs.
+		// The duration the metric records is the one the entry logs, and the
+		// trace it names the one the entry does.
 		elapsed := time.Since(start)
-		observeRequest(c, method, scheme, elapsed)
+		span := requestSpan(c)
+		observeRequest(c, method, scheme, elapsed, span.SpanContext())
 
 		// Add tracing information to logs.
-		span := requestSpan(c)
 		traceID := c.GetString(execctx.KeyTraceID)
 		var spanID string
 		if span != nil && span.IsRecording() {

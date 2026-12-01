@@ -7,7 +7,6 @@ import (
 
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // What the port label of a request is read from when the address of its
@@ -42,7 +41,7 @@ const (
 // out of the client's timeout then fails with one of several errors.
 //
 // The buckets are the ones the conventions advise for the metric.
-var requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+var requestDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 	Name:    "http_client_request_duration_seconds",
 	Help:    "Duration of HTTP client requests.",
 	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10},

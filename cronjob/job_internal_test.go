@@ -686,6 +686,7 @@ func TestInstantsPassingDuringARunAreSkipped(t *testing.T) {
 	var sample io_prometheus_client.Metric
 	require.NoError(t, timed.Write(&sample))
 	require.Less(t, sample.GetHistogram().GetSampleSum(), 5.0, "the two rounds took a moment of real time, in seconds")
+	require.NotNil(t, sample.GetHistogram().Schema, "the histogram is a native one as well")
 	skipped, _ := gathered(t, "gst_cronjob_skipped_instants_total", job)
 	require.InDelta(t, 3, skipped, 0)
 	active, _ := gathered(t, "gst_cronjob_active_runs", job)

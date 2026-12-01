@@ -181,7 +181,7 @@ func (s *callScope) leave(err error) error {
 	}
 	st := statusOf(answer)
 	elapsed := time.Since(s.start)
-	observeCall(s.fullMethod, st.Code(), elapsed)
+	observeCall(s.fullMethod, st.Code(), elapsed, trace.SpanContextFromContext(s.ctx))
 	if logger.GRPC == nil {
 		// A process that never initialized its loggers, which bootstrap
 		// always does before Run; its other loggers drop entries too.
