@@ -181,6 +181,17 @@
 // file declares; and a translation under a constant nothing but the
 // registrations uses, the sentence no client is answered with.
 //
+// # Histograms
+//
+// Every histogram of the framework carries a native histogram beside its
+// classic buckets, so that a scraper reading native histograms finds each of
+// them one. What makes a histogram native is three options a call of
+// client_golang's constructors may leave out without a word, so the
+// framework builds its histograms through one constructor that sets them,
+// NewHistogramVec of internal/metrics, and checkHistograms reports a call to
+// a histogram constructor of client_golang's anywhere else in the framework,
+// test files excepted.
+//
 // # Layout
 //
 // Each check lives in the file named after it, testplacement.go for the
@@ -230,6 +241,7 @@ var checks = []check{
 	{name: "msgconst", run: checkMsgConst},
 	{name: "msgreach", run: checkMsgReach},
 	{name: "translations", run: checkTranslations},
+	{name: "histograms", run: checkHistograms},
 }
 
 func main() {
