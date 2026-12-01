@@ -178,9 +178,16 @@ func Init() error {
 	//                          and lost; the authorization decisions by
 	//                          outcome, and whether the policy in memory
 	//                          still agrees with storage; the audit events
-	//                          that never reached the sink; the database
-	//                          connection pools; process memory and CPU, the
-	//                          Go runtime and build info.
+	//                          that never reached the sink; the statements
+	//                          run against the database and the commands
+	//                          run against Redis, with their counts and
+	//                          latencies by database, table, operation,
+	//                          status and server address; the connection
+	//                          pools of both; the in-memory caches, by the
+	//                          name of their value type, with their hits,
+	//                          misses, evictions and sizes, and the events
+	//                          a replicated cache lost; process memory and
+	//                          CPU, the Go runtime and build info.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and

@@ -1648,14 +1648,14 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | 端点 | 暴露什么 |
 | --- | --- |
 | `/-/healthz`、`/-/readyz` | 进程是否存活、是否正在停机，此外没有别的 |
-| `/metrics` | 已被访问过的路由（gin 路由模式）和 gRPC 方法及其请求数与延迟分布、正在处理的请求数与打开着的长连接数、接住的 panic 数、权限判定的结果分布、数据库连接池、进程内存与 CPU、构建信息；清单见下面「指标」一节 |
+| `/metrics` | 已被访问过的路由（gin 路由模式）和 gRPC 方法及其请求数与延迟分布、正在处理的请求数与打开着的长连接数、接住的 panic 数、权限判定的结果分布、数据库语句与 Redis 命令的耗时（带库名、表名、命令名和服务器地址）、数据库与 Redis 的连接池、内存缓存的命中情况（带缓存的值类型名）、进程内存与 CPU、构建信息；清单见下面「指标」一节 |
 | `/openapi.json` | 本服务注册的全部路由，以及每个路由的请求模型、成功响应与会答的失败状态 |
 | `/docs` | 同一份文档的 Swagger UI 渲染；页面资源编译进二进制，不从任何 CDN 加载脚本，离线可用 |
 | gRPC 的 `grpc.health.v1.Health` 与反射服务 | 进程和每个服务是否在服务，以及注册了哪些服务和消息；不经过项目挂的任何拦截器，`Register` 的通用拦截器和 `RegisterAuth` 的认证拦截器都不经过 |
 
 ### 指标
 
-`/metrics` 按 Prometheus 的格式给出下面这些指标。请求一类的名字和标签照 OpenTelemetry 语义约定，写成 Prometheus 的写法（点换成下划线，名字后带单位）；框架特有的以 `gst_` 开头。项目自己的指标直接用 Prometheus 官方客户端登记到默认注册表，会出现在同一个端点上。
+`/metrics` 按 Prometheus 的格式给出下面这些指标。请求和数据库操作的名字和标签照 OpenTelemetry 语义约定，写成 Prometheus 的写法（点换成下划线，名字后带单位）；框架特有的以 `gst_` 开头。项目自己的指标直接用 Prometheus 官方客户端登记到默认注册表，会出现在同一个端点上。
 
 | 指标 | 说明 | 标签 |
 | --- | --- | --- |
@@ -1666,10 +1666,15 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_stream_connection_duration_seconds` | 一条长连接从打开到结束的时长（直方图，次数即结束的连接数） | `transport`、`status`（`normal_closure` 正常结束，`app_shutdown` 服务停机时结束） |
 | `gst_panics_recovered_total` | 接住的 panic 数；客户端断开连接引起的不算 | `kind`（`http`、`grpc`） |
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
+| `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
+| `gst_cache_gets_total` | 内存缓存（`cache.Cache`）的读取次数 | `cache`（缓存的值类型，Go 打印出来的写法，如 `*rate.Limiter`）、`result`（`hit` 命中，`miss` 没有或已过期） |
+| `gst_cache_evictions_total`、`gst_cache_entries` | 内存缓存因为放满而淘汰的条目数、现有的条目数 | `cache` |
+| `gst_dcache_events_dropped_total`、`gst_dcache_events_failed_total` | 多副本缓存（`dcache`）没能同步给其他副本的写入与删除：发布池已满而丢掉的、Kafka 没收下的 | `cache`（缓存的值类型） |
 | `gst_authz_decisions_total` | 权限判定次数 | `effect`、`allowed_by`、`denied_by` |
 | `gst_authz_policy_diverged` | 本进程内存里的权限策略是否已与存储不一致，1 为不一致 | 无 |
 | `gst_audit_write_failures_total` | 没能交给出口的审计事件数 | 无 |
 | `go_sql_*` | 数据库连接池，Prometheus 官方客户端的标准采集器 | `db_name` |
+| `redis_client_pool_*` | Redis 连接池，go-redis 自带的采集器：取连接时有空闲连接的次数 `hit_total`、没有的次数 `miss_total`、等连接超时的次数 `timeout_total`、现有连接数 `conn_total_current`、空闲连接数 `conn_idle_current`、回收的失效连接数 `conn_stale_total` | 无 |
 | `go_*`、`process_*`、`go_build_info` | Go 运行时、进程、构建信息，同上 | 各自的 |
 
 ### 为什么 `gg gen` 之后 `go test` 是红的？
