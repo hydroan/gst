@@ -13,9 +13,12 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/tlsconfig"
 	jsoniter "github.com/json-iterator/go"
+	"github.com/prometheus/client_golang/prometheus"
 	redisotel "github.com/redis/go-redis/extra/redisotel/v9"
+	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
 )
@@ -42,9 +45,11 @@ var (
 )
 
 // Init connects the process-wide client and verifies it with a ping, then
-// instruments it for tracing when tracing is configured on. A deployment
-// that leaves Redis disabled keeps no handle, which every operation reports
-// through Client. A second call on a connected process does nothing.
+// instruments it for tracing when tracing is configured on and serves its
+// connection pool on the metrics endpoint, as redis_client_pool_hit_total
+// and the rest of go-redis's own collector. A deployment that leaves Redis
+// disabled keeps no handle, which every operation reports through Client. A
+// second call on a connected process does nothing.
 func Init() (err error) {
 	cfg := config.App.Redis
 	if !cfg.Enabled {
@@ -80,16 +85,17 @@ func Init() (err error) {
 		return errors.Wrap(err, "failed to ping redis")
 	}
 	// Instrumentation follows the configured flag for the reason
-	// dbruntime.InstallTracing gives for the database handles: the client
+	// dbruntime.InstrumentTracing gives for the database handles: the client
 	// connects before the tracing package initializes, and the hook binds
 	// its tracer when installed. Left on regardless, every command would
 	// still format its full statement and open a non-recording span for
 	// nobody, nine allocations per command measured on a SET.
 	//
-	// No metrics hook is installed. The framework never installs an
-	// OpenTelemetry meter provider — its metrics are served through the
-	// metrics package — so the hook would only build an attribute set for a
-	// no-op meter on every command, four allocations more.
+	// No OpenTelemetry metrics hook is installed. The framework never
+	// installs a meter provider, so the hook would only build an attribute
+	// set for a no-op meter on every command, four allocations more; the
+	// commands are measured by the hook New and NewCluster give every
+	// client (see durationHook).
 	if config.App.OTEL.Enabled {
 		// Caller attributes are left off the command spans: redisotel
 		// resolves them to the first frame outside go-redis, which is always
@@ -104,12 +110,22 @@ func Init() (err error) {
 		}
 	}
 
+	// A pool the registry refuses is only logged: the client serves its
+	// commands without its pool being scraped.
+	poolCollector = redisprometheus.NewCollector(poolMetricsNamespace, poolMetricsSubsystem, cli)
+	if refused := prometheus.Register(poolCollector); refused != nil {
+		zap.S().Warnw("failed to register redis pool metrics collector", "error", refused)
+		poolCollector = nil
+	}
+
 	return nil
 }
 
 // New builds a standalone client from cfg without installing it as the
 // process-wide handle. Init builds its handle with it, and a caller needing a
 // connection of its own — one pointed at another database, say — can too.
+// Every command the client runs is recorded under
+// db_client_operation_duration_seconds (see durationHook).
 func New(cfg config.Redis) (*redis.Client, error) {
 	opts := &redis.Options{
 		Addr:     cfg.Addr,
@@ -149,11 +165,14 @@ func New(cfg config.Redis) (*redis.Client, error) {
 		opts.TLSConfig = tlsConfig
 	}
 
-	return redis.NewClient(opts), nil
+	client := redis.NewClient(opts)
+	client.AddHook(newDurationHook(cfg.Addr, cfg.DB))
+	return client, nil
 }
 
 // NewCluster is New for a cluster deployment, reading cfg.Addrs instead of
-// the single address.
+// the single address. Its commands are recorded with no server named, a
+// cluster client being configured for several.
 func NewCluster(cfg config.Redis) (*redis.ClusterClient, error) {
 	opts := &redis.ClusterOptions{
 		Addrs:    cfg.Addrs,
@@ -192,7 +211,9 @@ func NewCluster(cfg config.Redis) (*redis.ClusterClient, error) {
 		opts.TLSConfig = tlsConfig
 	}
 
-	return redis.NewClusterClient(opts), nil
+	client := redis.NewClusterClient(opts)
+	client.AddHook(durationHook{duration: metrics.NewDBClientOperationDuration(dbSystemName, clusterDatabase, "", 0, 0)})
+	return client, nil
 }
 
 // Client returns the initialized Redis client handle, standalone or
@@ -243,13 +264,18 @@ func Health(ctx context.Context) error {
 
 // Close releases the connection and drops the handle, so operations that
 // arrive afterwards report ErrDisabled instead of reaching a closed
-// connection. A process that never connected reports no error.
+// connection, and takes the connection pool off the metrics endpoint. A
+// process that never connected reports no error.
 func Close() error {
 	mu.Lock()
 	defer mu.Unlock()
 
 	if cli == nil {
 		return nil
+	}
+	if poolCollector != nil {
+		prometheus.Unregister(poolCollector)
+		poolCollector = nil
 	}
 	err := cli.Close()
 	cli = nil

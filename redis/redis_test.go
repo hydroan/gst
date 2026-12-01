@@ -75,7 +75,8 @@ func TestInitInstrumentsTracingWithoutCallerAttributes(t *testing.T) {
 
 // TestInitLeavesCommandsBareWhenTracingIsOff pins the other side of the
 // gate: with tracing configured off, a command on the client Init connected
-// costs exactly what it costs on a bare client from New, because no hook
+// costs exactly what it costs on a client fresh from New, which carries the
+// hook that records the command and nothing of tracing, because no hook
 // formats the statement or opens a span for nobody.
 func TestInitLeavesCommandsBareWhenTracingIsOff(t *testing.T) {
 	require.False(t, config.App.OTEL.Enabled, "the suite runs with tracing configured off")
@@ -99,13 +100,13 @@ func TestInitLeavesCommandsBareWhenTracingIsOff(t *testing.T) {
 			}
 		}))
 	}
-	require.Equal(t, allocsPerSet(bare), allocsPerSet(connected), "a command on the connected client must cost what it costs on a bare client")
+	require.Equal(t, allocsPerSet(bare), allocsPerSet(connected), "a command on the connected client must cost what it costs on a client fresh from New")
 }
 
 // BenchmarkCommandInstrumentation prices what Init's instrumentation adds to
-// one command: the same SET runs on the client Init connected and on a bare
-// client from New, which carries no hooks. The gap between the two is the
-// hooks' share; with tracing configured off there is none to pay.
+// one command: the same SET runs on the client Init connected and on a client
+// fresh from New, which carries no tracing hook. The gap between the two is
+// the tracing hook's share; with tracing configured off there is none to pay.
 func BenchmarkCommandInstrumentation(b *testing.B) {
 	instrumented, err := gstredis.Client()
 	require.NoError(b, err)
