@@ -1688,6 +1688,10 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 
 定时任务、选主、锁和租约这几项，每个副本只报自己的。看整个部署要按 `name` 汇总：轮数和次数求和，最近成功的时刻取最大值（`max by (name)`），一项选主工作有没有副本在领导取各副本之和。
 
+耗时类的指标（上表里的直方图）除了固定的桶，还带原生直方图：桶按 10% 的比例自动划分，分位数更准。Prometheus 默认不抓原生直方图，在抓取配置里写 `scrape_native_histograms: true` 才抓；抓了之后同一个指标只存原生的那一份，还在用 `_bucket` 序列的面板和告警要再加 `always_scrape_classic_histograms: true`。
+
+HTTP 请求和 gRPC 调用的耗时，在请求被追踪采样到时带 exemplar：那次请求的 `trace_id`，面板上可以从一段延迟直接打开那次请求的链路。exemplar 在 OpenMetrics 和 protobuf 两种格式里有，纯文本格式里没有；`/metrics` 按抓取方接受的格式应答：Prometheus 默认用 OpenMetrics 抓，打开原生直方图之后改用 protobuf，两种都带 exemplar。Prometheus 要带 `--enable-feature=exemplar-storage` 启动才会保存 exemplar。
+
 ### 为什么 `gg gen` 之后 `go test` 是红的？
 
 `gg gen` 每新建一个 service 文件，就在旁边生成同名的 `_test.go` 骨架（外部测试包）：
