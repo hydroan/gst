@@ -11,6 +11,7 @@ package freelru
 import (
 	"context"
 	"hash/maphash"
+	"reflect"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -30,10 +31,14 @@ var (
 
 type cache[T any] struct {
 	c *freelru.ShardedLRU[string, T]
+	// name is the name the cache reports its statistics under, the one T
+	// prints as.
+	name string
 }
 
 // Cache returns the process-wide freelru cache of type T, creating it on
-// first use.
+// first use. From then on the cache is one of those the cache metrics
+// describe, under the name T prints as (see Stats).
 func Cache[T any]() gst.Cache[T] {
 	return registry.Load(store, func() gst.Cache[T] {
 		// NewSharded applies the backend's own sizing: one lock domain per
@@ -44,7 +49,7 @@ func Cache[T any]() gst.Cache[T] {
 		if err != nil {
 			panic(err) // unreachable: the capacity is clamped to a positive range
 		}
-		return &cache[T]{c: c}
+		return &cache[T]{c: c, name: reflect.TypeFor[T]().String()}
 	})
 }
 
@@ -89,6 +94,15 @@ func (c *cache[T]) Delete(_ context.Context, key string) error {
 
 func (c *cache[T]) Exists(_ context.Context, key string) (bool, error) {
 	return c.c.Contains(key), nil
+}
+
+// Stats reports the cache to the cache metrics (see registry.StatGetter):
+// the reads, by whether they found their entry, and the evictions the
+// backend counts for itself, each shard under the lock it already takes for
+// the operation counted, and the entries it holds.
+func (c *cache[T]) Stats() registry.Stats {
+	counted := c.c.Metrics()
+	return registry.Stats{Name: c.name, Hits: counted.Hits, Misses: counted.Misses, Evictions: counted.Evictions, Entries: c.c.Len()}
 }
 
 func hashKey(key string) uint32 {

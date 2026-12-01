@@ -6,7 +6,9 @@ import (
 	"testing"
 
 	_ "github.com/hydroan/gst/authz/rbac"
+	_ "github.com/hydroan/gst/dcache"
 	_ "github.com/hydroan/gst/internal/audit"
+	_ "github.com/hydroan/gst/internal/cache/registry"
 	_ "github.com/hydroan/gst/internal/grpcserver"
 	_ "github.com/hydroan/gst/internal/middleware"
 	_ "github.com/hydroan/gst/internal/sse"
@@ -40,7 +42,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		found := described.FindStringSubmatch(desc.String())
 		require.NotNil(t, found, desc.String())
 		name := found[1]
-		if !strings.HasPrefix(name, "gst_") && !strings.HasPrefix(name, "http_server_") && !strings.HasPrefix(name, "rpc_server_") {
+		if !strings.HasPrefix(name, "gst_") && !strings.HasPrefix(name, "http_server_") && !strings.HasPrefix(name, "rpc_server_") && !strings.HasPrefix(name, "db_client_") {
 			continue
 		}
 		labels := []string{}
@@ -54,13 +56,22 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"http_server_request_duration_seconds": {
 			"http_request_method", "url_scheme", "http_route", "http_response_status_code", "error_type", "network_protocol_version",
 		},
-		"http_server_active_requests":            {"http_request_method", "url_scheme"},
-		"rpc_server_call_duration_seconds":       {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
+		"http_server_active_requests":      {"http_request_method", "url_scheme"},
+		"rpc_server_call_duration_seconds": {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
+		"db_client_operation_duration_seconds": {
+			"db_system_name", "db_namespace", "db_collection_name", "db_operation_name",
+			"db_response_status_code", "error_type", "server_address", "server_port",
+		},
 		"gst_stream_active_connections":          {"transport"},
 		"gst_stream_connection_duration_seconds": {"transport", "status"},
 		"gst_panics_recovered_total":             {"kind"},
 		"gst_sse_events_published_total":         {},
 		"gst_sse_events_dropped_total":           {},
+		"gst_cache_gets_total":                   {"cache", "result"},
+		"gst_cache_evictions_total":              {"cache"},
+		"gst_cache_entries":                      {"cache"},
+		"gst_dcache_events_dropped_total":        {"cache"},
+		"gst_dcache_events_failed_total":         {"cache"},
 		"gst_authz_decisions_total":              {"effect", "allowed_by", "denied_by"},
 		"gst_authz_policy_diverged":              {},
 		"gst_audit_write_failures_total":         {},

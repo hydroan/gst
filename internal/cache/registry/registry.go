@@ -1,7 +1,9 @@
 // Package registry provides the shared per-type singleton store used by the
 // in-memory cache backends. Every backend package keeps one cache instance per
 // value type; this package holds the lookup and double-checked creation logic
-// so the backends do not each carry their own copy.
+// so the backends do not each carry their own copy. It also defines the cache
+// metrics, and serves them for the caches that report statistics (see
+// StatGetter).
 package registry
 
 import (
@@ -37,7 +39,8 @@ func New() *Store {
 }
 
 // Load returns the instance registered under type C, creating it with create
-// on first use. Create runs at most once per type.
+// on first use. Create runs at most once per type. An instance that reports
+// statistics is from then on one the cache metrics describe (see StatGetter).
 func Load[C any](s *Store, create func() C) C {
 	key := reflect.TypeFor[C]()
 	if v, ok := s.m.Load(key); ok {
@@ -52,13 +55,15 @@ func Load[C any](s *Store, create func() C) C {
 	}
 	v := create()
 	s.m.Store(key, v)
+	track(v)
 	return v
 }
 
 // LoadE returns the instance registered under type C, creating it with create
 // on first use. A failed create is not registered: the error is returned and
 // the next call runs create again, so a transient construction failure cannot
-// pin a broken instance for the life of the process.
+// pin a broken instance for the life of the process. An instance registered
+// is described by the cache metrics the way one Load created is.
 //
 // LoadE mirrors Load rather than sharing one implementation: expressing Load
 // through LoadE would build an adapter closure on every call, including the
@@ -81,5 +86,6 @@ func LoadE[C any](s *Store, create func() (C, error)) (C, error) {
 		return zero, err
 	}
 	s.m.Store(key, v)
+	track(v)
 	return v, nil
 }

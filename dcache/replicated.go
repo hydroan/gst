@@ -25,6 +25,7 @@ import (
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/panjf2000/ants/v2"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.uber.org/zap"
@@ -235,6 +236,12 @@ type replicatedCache[T any] struct {
 	publishDropped atomic.Int64
 	publishFailed  atomic.Int64
 
+	// eventsDropped and eventsFailed are the instance's series of the two
+	// metrics counting the events it did not get to its peers, which count
+	// beside publishDropped and publishFailed.
+	eventsDropped prometheus.Counter
+	eventsFailed  prometheus.Counter
+
 	// topic carries the set and delete events of every instance; it is
 	// resolved once at construction and the default derives from the
 	// application name.
@@ -277,15 +284,20 @@ type replicatedCache[T any] struct {
 func newReplicatedCache[T any](store gst.Cache[entry[T]]) (*replicatedCache[T], error) {
 	cacheID := uuid.NewV7()
 
+	// The series exist from here on, at zero for an instance that has lost
+	// nothing.
+	name := reflect.TypeFor[T]().String()
 	dc := &replicatedCache[T]{
-		store:   store,
-		cacheID: cacheID.String(),
-		typ:     typeName[T](),
+		store:         store,
+		cacheID:       cacheID.String(),
+		typ:           typeName[T](),
+		eventsDropped: eventsDroppedTotal.WithLabelValues(name),
+		eventsFailed:  eventsFailedTotal.WithLabelValues(name),
 	}
 	// comp marks the replicated cache name so its log lines are searchable;
 	// the process behind them is on every entry already, as the instance
 	// field every logger stamps.
-	comp := fmt.Sprintf("[%s:dcache:%s]", instance.ID(), reflect.TypeFor[T]().String())
+	comp := fmt.Sprintf("[%s:dcache:%s]", instance.ID(), name)
 	dc.logger = logger.Dcache.With(keyComp, comp)
 
 	// Undo the partially built kafka clients when a later step fails: the
@@ -702,7 +714,9 @@ func (dc *replicatedCache[T]) advanceWatermarkLocked(key string, ts int64) {
 // goroutine pool. A marshal failure is returned to the caller: the value is
 // already stored locally but can never reach the peers, and that must not
 // stay silent. A full pool drops the event with a log line instead of
-// blocking the caller, matching the documented best-effort delivery.
+// blocking the caller, matching the documented best-effort delivery. An
+// event dropped and one Kafka did not take are each counted, in the
+// instance's own counters and in the metrics (see eventsDroppedTotal).
 func (dc *replicatedCache[T]) sendEvent(evt *event) error {
 	if evt == nil {
 		return nil
@@ -740,11 +754,13 @@ func (dc *replicatedCache[T]) sendEvent(evt *event) error {
 		dc.logger.Debugz("publish event", zap.Reflect("event", eventLogView{evt}))
 		if pubErr := dc.pub.ProduceSync(context.Background(), record).FirstErr(); pubErr != nil {
 			dc.publishFailed.Add(1)
+			dc.eventsFailed.Inc()
 			dc.logger.Errorz("failed to publish event", zap.Error(pubErr), zap.Reflect("event", eventLogView{evt}))
 		}
 	})
 	if err != nil {
 		dc.publishDropped.Add(1)
+		dc.eventsDropped.Inc()
 		dc.logger.Errorz("event dropped: failed to submit it to the publishing pool", zap.Error(err), zap.Reflect("event", eventLogView{evt}))
 	}
 	return nil
