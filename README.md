@@ -1038,6 +1038,12 @@ MySQL 默认明文连接。要加密时在 `[mysql]` 节打开 `tls_enabled`，�
 `msg` 是 `request timeout`。导入、导出、报表这类接口要跑得更久，就调大 `server.write_timeout`，它对所有请求一起生效，
 设成 `0` 不限时。SSE、WebSocket 和 gRPC 的流不受这个时限约束。
 
+框架同时最多处理 `server.max_in_flight_requests` 个请求（默认 `1000`），HTTP 接口和 gRPC 的一元调用合在一起算。到了上限再来的请求
+当场被拒绝：HTTP 答 `503` 并带 `Retry-After: 1`，gRPC 答 `Unavailable`，`msg` 是 `the server is overloaded`，次数记在指标
+`gst_requests_rejected_total` 里。这样已经接下的请求仍能在时限内答完，而不是所有请求一起排队到超时。SSE、WebSocket 和 gRPC 的流
+不占名额，健康检查、`/metrics` 和接口文档不受限。到了上限以后，一个被接下的请求平均要等「上限 ÷ 服务每秒处理完的请求数」这么久，
+最慢的是它的好几倍（实测见 STRESS.md 第 10 节）；最慢的那些接近 `server.write_timeout` 时把上限调小。设成 `0` 不设上限。
+
 给客户端的提示默认是英文。用户读中文的项目在 `[app]` 节写 `language = zh`（`zh-CN`、`zh-Hans` 同义）用简体中文，
 写 `language = zh-TW`（`zh-Hant`、`zh-HK`、`zh-MO` 同义）用繁体中文，用词是台湾的习惯：框架、框架自带的中间件和模块
 给出的提示（如 `请求的资源不存在。`、登录失败的 `用户名或密码错误`），以及字段校验的句子（如 `name为必填字段`），
@@ -1665,6 +1671,7 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_stream_active_connections` | 打开着的长连接数：事件流、WebSocket 连接、gRPC 流 | `transport`（`server_sent_events`、`web_sockets`、`grpc`） |
 | `gst_stream_connection_duration_seconds` | 一条长连接从打开到结束的时长（直方图，次数即结束的连接数） | `transport`、`status`（`normal_closure` 正常结束，`app_shutdown` 服务停机时结束） |
 | `gst_panics_recovered_total` | 框架接住的 panic 数：HTTP 请求、gRPC 调用、定时任务的一轮、选主的工作；客户端断开连接引起的不算 | `kind`（`http`、`grpc`、`cronjob`、`leader`） |
+| `gst_requests_rejected_total` | 因为同时在处理的请求数到了 `server.max_in_flight_requests` 而被当场拒绝的请求数 | `transport`（`http`、`grpc`） |
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
 | `http_client_request_duration_seconds` | 框架 `client` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
