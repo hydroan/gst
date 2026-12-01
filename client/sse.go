@@ -46,7 +46,7 @@ func (c *Client) SSE(ctx context.Context, method, path string, payload any, opts
 	}
 	req.Header.Set("Accept", "text/event-stream")
 
-	httpRsp, err := c.httpClient.Do(req)
+	httpRsp, err := c.sendRequest(req)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to send the request")
 	}

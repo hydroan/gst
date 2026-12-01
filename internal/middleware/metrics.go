@@ -12,25 +12,15 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// The labels of requestDuration: the attributes the OpenTelemetry semantic
-// conventions give http.server.request.duration, written the way Prometheus
-// writes a name. The error type is the one label it shares with the metrics
-// of other packages, see metrics.LabelErrorType.
+// The labels of requestDuration that only a request served carries, the
+// attributes the OpenTelemetry semantic conventions give
+// http.server.request.duration written the way Prometheus writes a name. The
+// rest of its labels are the ones it shares with the metrics of other
+// packages, see the metrics package.
 const (
-	labelRequestMethod      = "http_request_method"
-	labelURLScheme          = "url_scheme"
-	labelRoute              = "http_route"
-	labelResponseStatusCode = "http_response_status_code"
-	labelProtocolVersion    = "network_protocol_version"
+	labelURLScheme = "url_scheme"
+	labelRoute     = "http_route"
 )
-
-// methodQuery is the QUERY method, the one method the conventions know that
-// net/http names no constant for.
-const methodQuery = "QUERY"
-
-// methodOther is the method label of a request whose method is none of
-// those the conventions know (see knownMethod), their _OTHER.
-const methodOther = "_OTHER"
 
 // requestDuration times every request the listener answered, the
 // conventions' http.server.request.duration: by method, by the scheme the
@@ -46,7 +36,10 @@ var requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 	Name:    "http_server_request_duration_seconds",
 	Help:    "Duration of HTTP server requests.",
 	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5, 5, 7.5, 10},
-}, []string{labelRequestMethod, labelURLScheme, labelRoute, labelResponseStatusCode, metrics.LabelErrorType, labelProtocolVersion})
+}, []string{
+	metrics.LabelHTTPRequestMethod, labelURLScheme, labelRoute,
+	metrics.LabelHTTPResponseStatusCode, metrics.LabelErrorType, metrics.LabelNetworkProtocolVersion,
+})
 
 // activeRequests counts the requests the listener is answering right now, a
 // stream for as long as it is open among them, the conventions'
@@ -55,7 +48,7 @@ var requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 var activeRequests = promauto.NewGaugeVec(prometheus.GaugeOpts{
 	Name: "http_server_active_requests",
 	Help: "Number of active HTTP server requests.",
-}, []string{labelRequestMethod, labelURLScheme})
+}, []string{metrics.LabelHTTPRequestMethod, labelURLScheme})
 
 // requestScheme returns the scheme label of the request c: https for one
 // that arrived over TLS, directly or as the forwarding headers of a proxy in
@@ -77,37 +70,9 @@ func observeRequest(c *gin.Context, method, scheme string, elapsed time.Duration
 		errorType = code
 	}
 	requestDuration.
-		WithLabelValues(method, scheme, c.FullPath(), code, errorType, protocolVersion(c.Request)).
+		WithLabelValues(
+			method, scheme, c.FullPath(), code, errorType,
+			metrics.NetworkProtocolVersion(c.Request.ProtoMajor, c.Request.ProtoMinor),
+		).
 		Observe(elapsed.Seconds())
-}
-
-// knownMethod returns method when it is one the conventions know — the
-// methods of RFC 9110, PATCH and QUERY — and methodOther for any other: the
-// method of a request is whatever its client wrote, and a label taking it as
-// it comes would let a client grow the series without bound.
-func knownMethod(method string) string {
-	switch method {
-	case http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions,
-		http.MethodPatch, http.MethodPost, http.MethodPut, http.MethodTrace, methodQuery:
-		return method
-	}
-	return methodOther
-}
-
-// protocolVersion returns the version of HTTP r spoke the way the
-// conventions write one — 1.0, 1.1, 2 or 3 — and nothing for a version that
-// is none of them, which no listener serves.
-func protocolVersion(r *http.Request) string {
-	switch r.ProtoMajor {
-	case 1:
-		if r.ProtoMinor == 0 {
-			return "1.0"
-		}
-		return "1.1"
-	case 2:
-		return "2"
-	case 3:
-		return "3"
-	}
-	return ""
 }

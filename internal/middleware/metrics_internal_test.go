@@ -19,6 +19,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// methodQuery is the QUERY method, which net/http names no constant for.
+const methodQuery = "QUERY"
+
 // TestRequestsAreTimedInTheRequestDuration pins
 // http_server_request_duration_seconds, the conventions'
 // http.server.request.duration: every request the listener answered is one
@@ -48,36 +51,36 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 		"a request a route served": {
 			method: http.MethodGet, target: "/api/timed-samples/7",
 			want: prometheus.Labels{
-				labelRequestMethod: "GET", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
-				labelResponseStatusCode: "200", metrics.LabelErrorType: "", labelProtocolVersion: "1.1",
+				metrics.LabelHTTPRequestMethod: "GET", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
+				metrics.LabelHTTPResponseStatusCode: "200", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "1.1",
 			},
 		},
 		"the QUERY method, which the conventions know": {
 			method: methodQuery, target: "/api/timed-samples/7",
 			want: prometheus.Labels{
-				labelRequestMethod: "QUERY", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
-				labelResponseStatusCode: "200", metrics.LabelErrorType: "", labelProtocolVersion: "1.1",
+				metrics.LabelHTTPRequestMethod: "QUERY", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
+				metrics.LabelHTTPResponseStatusCode: "200", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "1.1",
 			},
 		},
 		"a method the conventions do not know": {
 			method: "PURGE", target: "/api/timed-samples/7",
 			want: prometheus.Labels{
-				labelRequestMethod: "_OTHER", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
-				labelResponseStatusCode: "204", metrics.LabelErrorType: "", labelProtocolVersion: "1.1",
+				metrics.LabelHTTPRequestMethod: "_OTHER", labelURLScheme: "http", labelRoute: "/api/timed-samples/:id",
+				metrics.LabelHTTPResponseStatusCode: "204", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "1.1",
 			},
 		},
 		"a request no route matched": {
 			method: http.MethodGet, target: "/api/timed-samples-of-no-route/7",
 			want: prometheus.Labels{
-				labelRequestMethod: "GET", labelURLScheme: "http", labelRoute: "",
-				labelResponseStatusCode: "404", metrics.LabelErrorType: "", labelProtocolVersion: "1.1",
+				metrics.LabelHTTPRequestMethod: "GET", labelURLScheme: "http", labelRoute: "",
+				metrics.LabelHTTPResponseStatusCode: "404", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "1.1",
 			},
 		},
 		"a failure of the server's own": {
 			method: http.MethodPost, target: "/api/timed-samples",
 			want: prometheus.Labels{
-				labelRequestMethod: "POST", labelURLScheme: "http", labelRoute: "/api/timed-samples",
-				labelResponseStatusCode: "503", metrics.LabelErrorType: "503", labelProtocolVersion: "1.1",
+				metrics.LabelHTTPRequestMethod: "POST", labelURLScheme: "http", labelRoute: "/api/timed-samples",
+				metrics.LabelHTTPResponseStatusCode: "503", metrics.LabelErrorType: "503", metrics.LabelNetworkProtocolVersion: "1.1",
 			},
 		},
 		"a request over TLS speaking HTTP/2": {
@@ -87,8 +90,8 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 				r.Proto, r.ProtoMajor, r.ProtoMinor = "HTTP/2.0", 2, 0
 			},
 			want: prometheus.Labels{
-				labelRequestMethod: "GET", labelURLScheme: "https", labelRoute: "/api/timed-samples/:id",
-				labelResponseStatusCode: "200", metrics.LabelErrorType: "", labelProtocolVersion: "2",
+				metrics.LabelHTTPRequestMethod: "GET", labelURLScheme: "https", labelRoute: "/api/timed-samples/:id",
+				metrics.LabelHTTPResponseStatusCode: "200", metrics.LabelErrorType: "", metrics.LabelNetworkProtocolVersion: "2",
 			},
 		},
 	} {

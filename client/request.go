@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"strings"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/execctx"
@@ -94,6 +95,16 @@ func (c *Client) newRequest(ctx context.Context, method, path string, payload an
 	return req, nil
 }
 
+// sendRequest hands req to the client's http.Client and returns what it
+// answers, the request recorded in requestDuration as one that took from here
+// to the headers of its answer.
+func (c *Client) sendRequest(req *http.Request) (*http.Response, error) {
+	begin := time.Now()
+	rsp, err := c.httpClient.Do(req)
+	observeRequest(req, rsp, err, time.Since(begin))
+	return rsp, err
+}
+
 // roundTrip sends the request and parses the envelope.
 func (c *Client) roundTrip(req *http.Request) (*Envelope, error) {
 	if c.debug {
@@ -102,7 +113,7 @@ func (c *Client) roundTrip(req *http.Request) (*Envelope, error) {
 		}
 	}
 
-	httpRsp, err := c.httpClient.Do(req)
+	httpRsp, err := c.sendRequest(req)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to send the request")
 	}

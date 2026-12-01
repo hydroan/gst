@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/testutil"
 )
 
@@ -20,6 +21,9 @@ func TestMain(m *testing.M) {
 	// The pages of one other origin may open the streams of the server (see
 	// stream_test.go).
 	_ = os.Setenv("SERVER_WEBSOCKET_ORIGINS", "*.sample.example")
+	// The application reports the branch it was built from, which no build
+	// records and only the configuration names (see metrics_test.go).
+	_ = os.Setenv(config.APP_GIT_BRANCH, "release-sample")
 	testutil.Run(m, testutil.Server{
 		Routes: func() error {
 			registerSSERoutes()

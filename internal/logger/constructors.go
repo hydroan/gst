@@ -133,9 +133,18 @@ func streamName(file string) string {
 // sink and level cfg and opts select, with the process identity stamped on
 // every entry so the entries of replicas — on one host, or restarts of one
 // pod — can be told apart wherever they end up collected together, and the
-// error fields written as errorFieldCore says. The identity field is encoded
-// once, here, not once per entry.
+// error fields written as errorFieldCore says, and with every entry it writes
+// counted in gst_log_messages_total (see countEntry). The identity field is
+// encoded once, here, not once per entry.
+//
+// The counting hook goes around errorFieldCore, not under it: a core with
+// hooks writes nothing itself, it puts the core it wraps on the entry beside
+// itself and leaves the writing to that one, and errorFieldCore writes
+// through the core it wraps without putting it on the entry.
 func newLogCore(cfg logConfig, opts ...Option) zapcore.Core {
 	core := zapcore.NewCore(newLogEncoder(cfg, opts...), newLogWriter(cfg, opts...), newLogLevel(cfg))
-	return &errorFieldCore{Core: core.With([]zapcore.Field{zap.String(logfield.KeyInstance, instance.ID())})}
+	return zapcore.RegisterHooks(
+		&errorFieldCore{Core: core.With([]zapcore.Field{zap.String(logfield.KeyInstance, instance.ID())})},
+		countEntry,
+	)
 }

@@ -29,4 +29,9 @@
 // reads cli.Get[XxxRsp](ctx, path), and so are the three that open a stream
 // (ServerStream/ClientStream/BidiStream); entries that need no type parameter
 // (Do, Download, Upload, SSE) are plain methods.
+//
+// Metrics: every request a client sends is timed on the default Prometheus
+// registry under http_client_request_duration_seconds, by method, by the
+// server it was sent to and by what answered it, from its sending to the
+// headers of its answer.
 package client

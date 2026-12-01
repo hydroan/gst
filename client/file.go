@@ -27,7 +27,7 @@ func (c *Client) Download(ctx context.Context, path string, opts ...RequestOptio
 		return nil, err
 	}
 
-	httpRsp, err := c.httpClient.Do(req)
+	httpRsp, err := c.sendRequest(req)
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to send the request")
 	}

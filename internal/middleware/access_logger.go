@@ -7,6 +7,7 @@ import (
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/requestctx"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -30,7 +31,7 @@ func accessLogger() gin.HandlerFunc {
 		query := c.Request.URL.RawQuery
 		// The request counts as one in flight from here until the entry is
 		// written, whatever ends it.
-		method, scheme := knownMethod(c.Request.Method), requestScheme(c)
+		method, scheme := metrics.HTTPRequestMethod(c.Request.Method), requestScheme(c)
 		active := activeRequests.WithLabelValues(method, scheme)
 		active.Inc()
 		defer active.Dec()

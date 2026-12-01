@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -142,6 +143,13 @@ func Init() error {
 	root.RedirectFixedPath = false
 	root.RemoveExtraSlash = false
 
+	// The build the metrics endpoint reports is the one the configuration
+	// describes, which is read by now.
+	buildInfo.WithLabelValues(
+		config.App.AppInfo.Version, config.App.AppInfo.GitCommit, config.App.AppInfo.GitBranch,
+		runtime.Version(), runtime.GOOS, runtime.GOARCH, strings.Join(config.App.AppInfo.BuildTags, ","),
+	).Set(1)
+
 	// The operational endpoints, in one class: they are not business API, they
 	// carry no authentication, and what protects them is the network rather
 	// than this process. This is deliberate — reviewers reaching for the
@@ -189,9 +197,13 @@ func Init() error {
 	//                          a replicated cache lost; the cronjobs, the
 	//                          work led and the locks, by name, with the
 	//                          rounds run, whether this process leads, the
-	//                          tries at each lock and the leases lost;
-	//                          process memory and CPU, the Go runtime and
-	//                          build info.
+	//                          tries at each lock and the leases lost; the
+	//                          requests the framework's client sent, by
+	//                          server and status; the log entries written,
+	//                          by level; process memory and CPU, the Go
+	//                          runtime, and the build: the module the
+	//                          binary was built from and the version,
+	//                          revision and branch of the application.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and

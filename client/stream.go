@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gst"
@@ -157,15 +158,19 @@ type streamConn struct {
 }
 
 // dialStream opens the connection of the stream at path: the handshake is the
-// GET newRequest builds, so it carries what any request of the client does. A
-// handshake the server refuses is answered like the rejection of a request,
-// and returns the *Error of the envelope it answered.
+// GET newRequest builds, so it carries what any request of the client does,
+// and is recorded in requestDuration as any request is, answered with the
+// status that accepted or refused it. A handshake the server refuses is
+// answered like the rejection of a request, and returns the *Error of the
+// envelope it answered.
 func (c *Client) dialStream(ctx context.Context, path string, opts []RequestOption) (*streamConn, error) {
 	req, err := c.newRequest(ctx, http.MethodGet, path, nil, opts)
 	if err != nil {
 		return nil, err
 	}
+	begin := time.Now()
 	conn, rsp, err := websocket.Dial(ctx, c.httpClient, req.URL.String(), req.Header, c.timeout)
+	observeRequest(req, rsp, err, time.Since(begin))
 	if err != nil {
 		if rsp != nil && rsp.Body != nil {
 			body, readErr := io.ReadAll(rsp.Body)

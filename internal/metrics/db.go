@@ -1,25 +1,11 @@
 package metrics
 
 import (
-	"context"
-	"net"
 	"strconv"
 	"time"
 
-	"github.com/cockroachdb/errors"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-)
-
-// The classes of error an operation failed with when the database answered
-// it no status code, the values error_type takes then: the operation ran out
-// of time, on its context's deadline or on a deadline of the connection; the
-// context of the operation was canceled; and anything else, under the
-// conventions' fallback value of error.type.
-const (
-	errorTypeTimeout  = "timeout"
-	errorTypeCanceled = "canceled"
-	errorTypeOther    = "_OTHER"
 )
 
 // dbClientOperationDuration times the operations the process runs against a
@@ -37,7 +23,7 @@ var dbClientOperationDuration = promauto.NewHistogramVec(prometheus.HistogramOpt
 	Buckets: []float64{0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10},
 }, []string{
 	"db_system_name", "db_namespace", "db_collection_name", "db_operation_name",
-	"db_response_status_code", LabelErrorType, "server_address", "server_port",
+	"db_response_status_code", LabelErrorType, LabelServerAddress, LabelServerPort,
 })
 
 // DBClientOperationDuration records the operations of one client of a
@@ -77,23 +63,12 @@ func NewDBClientOperationDuration(systemName, namespace, serverAddress string, s
 // are answers, and are recorded with a nil failure.
 //
 // error_type is the status code where the database answered one, as the
-// conventions have it, and otherwise the class of the failure: timeout,
-// canceled or _OTHER.
+// conventions have it, and otherwise the class of the failure (see
+// ErrorType).
 func (d DBClientOperationDuration) Record(collectionName, operationName, responseStatusCode string, failure error, elapsed time.Duration) {
 	errorType := responseStatusCode
-	if errorType == "" && failure != nil {
-		// A context past its deadline fails with an error that is a timeout
-		// of the net package's kind, so the one question covers it and the
-		// deadlines of a connection.
-		var network net.Error
-		switch {
-		case errors.Is(failure, context.Canceled):
-			errorType = errorTypeCanceled
-		case errors.As(failure, &network) && network.Timeout():
-			errorType = errorTypeTimeout
-		default:
-			errorType = errorTypeOther
-		}
+	if errorType == "" {
+		errorType = ErrorType(failure)
 	}
 	dbClientOperationDuration.WithLabelValues(
 		d.systemName, d.namespace, collectionName, operationName,

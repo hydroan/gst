@@ -2,17 +2,21 @@ package metrics_test
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	_ "github.com/hydroan/gst/authz/rbac"
+	_ "github.com/hydroan/gst/client"
 	_ "github.com/hydroan/gst/cronjob"
 	_ "github.com/hydroan/gst/dcache"
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/cache/registry"
 	_ "github.com/hydroan/gst/internal/grpcserver"
 	_ "github.com/hydroan/gst/internal/lease"
+	_ "github.com/hydroan/gst/internal/logger"
 	_ "github.com/hydroan/gst/internal/middleware"
+	_ "github.com/hydroan/gst/internal/router"
 	_ "github.com/hydroan/gst/internal/sse"
 	_ "github.com/hydroan/gst/leader"
 	_ "github.com/hydroan/gst/lock"
@@ -46,7 +50,10 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		found := described.FindStringSubmatch(desc.String())
 		require.NotNil(t, found, desc.String())
 		name := found[1]
-		if !strings.HasPrefix(name, "gst_") && !strings.HasPrefix(name, "http_server_") && !strings.HasPrefix(name, "rpc_server_") && !strings.HasPrefix(name, "db_client_") {
+		if !slices.ContainsFunc(
+			[]string{"gst_", "http_server_", "http_client_", "rpc_server_", "db_client_"},
+			func(prefix string) bool { return strings.HasPrefix(name, prefix) },
+		) {
 			continue
 		}
 		labels := []string{}
@@ -60,7 +67,10 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"http_server_request_duration_seconds": {
 			"http_request_method", "url_scheme", "http_route", "http_response_status_code", "error_type", "network_protocol_version",
 		},
-		"http_server_active_requests":      {"http_request_method", "url_scheme"},
+		"http_server_active_requests": {"http_request_method", "url_scheme"},
+		"http_client_request_duration_seconds": {
+			"http_request_method", "server_address", "server_port", "http_response_status_code", "error_type", "network_protocol_version",
+		},
 		"rpc_server_call_duration_seconds": {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
 		"db_client_operation_duration_seconds": {
 			"db_system_name", "db_namespace", "db_collection_name", "db_operation_name",
@@ -86,5 +96,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"gst_authz_decisions_total":                  {"effect", "allowed_by", "denied_by"},
 		"gst_authz_policy_diverged":                  {},
 		"gst_audit_write_failures_total":             {},
+		"gst_log_messages_total":                     {"level"},
+		"gst_build_info":                             {"version", "revision", "branch", "goversion", "goos", "goarch", "tags"},
 	}, registered)
 }

@@ -137,7 +137,7 @@ func TestDBClientOperationDurationLabelsAnOperation(t *testing.T) {
 		require.Equal(t, uint64(2), failed("", errorTypeTimeout))
 
 		client.Record("", "", "", errors.New("invalid connection"), time.Millisecond)
-		require.Equal(t, uint64(1), failed("", errorTypeOther))
+		require.Equal(t, uint64(1), failed("", valueOther))
 	})
 
 	problems, err := testutil.CollectAndLint(dbClientOperationDuration)
