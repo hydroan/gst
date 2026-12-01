@@ -1667,6 +1667,7 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_panics_recovered_total` | 框架接住的 panic 数：HTTP 请求、gRPC 调用、定时任务的一轮、选主的工作；客户端断开连接引起的不算 | `kind`（`http`、`grpc`、`cronjob`、`leader`） |
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
+| `http_client_request_duration_seconds` | 框架 `client` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
 | `gst_cache_gets_total` | 内存缓存（`cache.Cache`）的读取次数 | `cache`（缓存的值类型，Go 打印出来的写法，如 `*rate.Limiter`）、`result`（`hit` 命中，`miss` 没有或已过期） |
 | `gst_cache_evictions_total`、`gst_cache_entries` | 内存缓存因为放满而淘汰的条目数、现有的条目数 | `cache` |
 | `gst_dcache_events_dropped_total`、`gst_dcache_events_failed_total` | 多副本缓存（`dcache`）没能同步给其他副本的写入与删除：发布池已满而丢掉的、Kafka 没收下的 | `cache`（缓存的值类型） |
@@ -1679,9 +1680,11 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_authz_decisions_total` | 权限判定次数 | `effect`、`allowed_by`、`denied_by` |
 | `gst_authz_policy_diverged` | 本进程内存里的权限策略是否已与存储不一致，1 为不一致 | 无 |
 | `gst_audit_write_failures_total` | 没能交给出口的审计事件数 | 无 |
+| `gst_log_messages_total` | 写出的日志条数，各个日志流合计；低于配置的级别、没有写出的不算 | `level`（`debug`、`info`、`warn`、`error`） |
+| `gst_build_info` | 应用的构建信息，值恒为 1 | `version`、`revision`、`branch`（配置 `app` 一节的版本、提交与分支；版本和提交缺省取 Go 记在二进制里的，分支只有配置了才有）、`goversion`、`goos`、`goarch`、`tags`（构建标签，逗号分隔） |
 | `go_sql_*` | 数据库连接池，Prometheus 官方客户端的标准采集器 | `db_name` |
 | `redis_client_pool_*` | Redis 连接池，go-redis 自带的采集器：取连接时有空闲连接的次数 `hit_total`、没有的次数 `miss_total`、等连接超时的次数 `timeout_total`、现有连接数 `conn_total_current`、空闲连接数 `conn_idle_current`、回收的失效连接数 `conn_stale_total` | 无 |
-| `go_*`、`process_*`、`go_build_info` | Go 运行时、进程、构建信息，同上 | 各自的 |
+| `go_*`、`process_*`、`go_build_info` | Go 运行时、进程、二进制的主模块路径与版本，同上 | 各自的 |
 
 定时任务、选主、锁和租约这几项，每个副本只报自己的。看整个部署要按 `name` 汇总：轮数和次数求和，最近成功的时刻取最大值（`max by (name)`），一项选主工作有没有副本在领导取各副本之和。
 
