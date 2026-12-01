@@ -226,12 +226,15 @@ func newElector(works []*work) *elector {
 	return &elector{works: works, done: make(chan struct{})}
 }
 
-// start spawns a campaign loop per work on a context derived from ctx.
+// start spawns a campaign loop per work on a context derived from ctx. Every
+// work is on the metrics endpoint from here on, as one this process does not
+// lead, until it wins a campaign.
 func (e *elector) start(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(ctx)
 	e.cancel = cancel
 	for _, w := range e.works {
 		log.Infoz("campaigning for leadership", zap.String("name", w.name))
+		isLeader.WithLabelValues(w.name).Set(0)
 		e.loops.Go(func() { w.loop(loopCtx) })
 	}
 	go func() {

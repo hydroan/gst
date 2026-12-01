@@ -55,10 +55,20 @@ func TestStreamOpenedCountsTheStreamUntilItIsOver(t *testing.T) {
 }
 
 // TestPanicRecoveredCountsThePanicUnderItsKind pins gst_panics_recovered_total:
-// a panic counts under the kind of server that recovered from it and under no
-// other, and each kind has its count from the start.
+// a panic counts under the kind of work it was recovered from and under no
+// other, and each of the four kinds, a request, a call, a round of a cronjob
+// and the work of a leader, has its count from the start.
 func TestPanicRecoveredCountsThePanicUnderItsKind(t *testing.T) {
-	require.Equal(t, 2, testutil.CollectAndCount(panicsRecovered), "each kind has its count from the start")
+	series := make(chan prometheus.Metric, 8)
+	panicsRecovered.Collect(series)
+	close(series)
+	var kinds []string
+	for counted := range series {
+		var sample io_prometheus_client.Metric
+		require.NoError(t, counted.Write(&sample))
+		kinds = append(kinds, sample.GetLabel()[0].GetValue())
+	}
+	require.ElementsMatch(t, []string{KindHTTP, KindGRPC, KindCronjob, KindLeader}, kinds, "each kind has its count from the start")
 	recovered := func(kind string) float64 { return testutil.ToFloat64(panicsRecovered.WithLabelValues(kind)) }
 	overHTTP, overGRPC := recovered(KindHTTP), recovered(KindGRPC)
 

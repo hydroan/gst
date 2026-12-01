@@ -357,7 +357,10 @@ func newScheduler(jobs []*job) *scheduler {
 }
 
 // start spawns a loop per job on a context derived from ctx and, when a job
-// runs under a lease, the sweep that finds the jobs' rounds cut short.
+// runs under a lease, the sweep that finds the jobs' rounds cut short. Every
+// job is on the metrics endpoint from here on, before it has run a round:
+// its rounds that succeeded, its rounds in flight and its skipped instants,
+// each at zero.
 func (s *scheduler) start(ctx context.Context) {
 	loopCtx, cancel := context.WithCancel(ctx)
 	s.cancel = cancel
@@ -367,6 +370,9 @@ func (s *scheduler) start(ctx context.Context) {
 	for _, j := range s.jobs {
 		next := j.schedule.Next(now)
 		log.Infoz("scheduled cronjob", zap.String("name", j.name), zap.String("spec", j.spec), zap.Bool("per_instance", j.perInstance), zap.Time("next", next))
+		runDuration.WithLabelValues(j.name, outcomeSuccess)
+		activeRuns.WithLabelValues(j.name)
+		skippedInstants.WithLabelValues(j.name)
 		var found chan lease.Unfinished
 		if !j.perInstance {
 			found = make(chan lease.Unfinished, 1)

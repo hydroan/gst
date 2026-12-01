@@ -24,6 +24,8 @@ import (
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/hydroan/gst/internal/testutil/testcontainer"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
+	"github.com/prometheus/client_golang/prometheus"
+	prometheustest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 	"gorm.io/gorm"
@@ -121,6 +123,7 @@ func TestLostLeaseEndsTheTenure(t *testing.T) {
 				causes <- context.Cause(ctx)
 				return tc.returns(ctx)
 			}, "lost-work")
+			lost, _ := gathered(t, "gst_lease_lost_total", map[string]string{"name": "leader:lost-work"})
 			startInstances(t, 1)
 			tenures.awaitBegin(t)
 
@@ -129,6 +132,10 @@ func TestLostLeaseEndsTheTenure(t *testing.T) {
 			require.NoError(t, other.Release(context.Background()))
 			tenures.awaitBegin(t)
 			require.Equal(t, 2, tenures.started(), "the replica campaigns again after losing the lease")
+			require.InDelta(t, 1, leading("lost-work"), 0, "the replica leads again once it has won the name back")
+			lostNow, found := gathered(t, "gst_lease_lost_total", map[string]string{"name": "leader:lost-work"})
+			require.True(t, found)
+			require.InDelta(t, lost+1, lostNow, 0, "the lease lost is counted")
 
 			logger.Clean()
 			// The work returned its context's own ending, which is how a tenure
@@ -215,7 +222,8 @@ func TestWorkThatReturnsIsCampaignedForAgain(t *testing.T) {
 
 // TestWorkPanicIsRecoveredAndLogged proves a panic in the work neither takes
 // the process down nor ends the elections: it is logged with the stack of
-// the panic site, and the work is started again.
+// the panic site, counted with the panics the framework recovered from, as
+// one of a leader's work, and the work is started again.
 func TestWorkPanicIsRecoveredAndLogged(t *testing.T) {
 	dir := withLeaderLoggerConfig(t)
 	resetLeaderState(t)
@@ -226,10 +234,14 @@ func TestWorkPanicIsRecoveredAndLogged(t *testing.T) {
 		runs <- struct{}{}
 		panic("sample panic")
 	}, "panicking-work")
+	recovered, _ := gathered(t, "gst_panics_recovered_total", map[string]string{"kind": "leader"})
 	startInstances(t, 1)
 
 	awaitSignal(t, runs, "the work")
 	awaitSignal(t, runs, "the work, again")
+	recoveredNow, found := gathered(t, "gst_panics_recovered_total", map[string]string{"kind": "leader"})
+	require.True(t, found)
+	require.GreaterOrEqual(t, recoveredNow, recovered+1, "the panic of the first run is counted by the time the second begins")
 
 	logger.Clean()
 	entry := readLogEntry(t, filepath.Join(dir, "leader.log"), "leader work panicked")
@@ -240,7 +252,9 @@ func TestWorkPanicIsRecoveredAndLogged(t *testing.T) {
 
 // TestStopEndsTheTenureAndReleasesTheName proves shutdown reaches the work —
 // its context ends, without ErrLost — and hands the name back at once, so
-// another replica takes it over without waiting the lease out.
+// another replica takes it over without waiting the lease out. The process
+// is the leader of the name in gst_leader_is_leader for as long as the
+// tenure lasts, and no longer.
 func TestStopEndsTheTenureAndReleasesTheName(t *testing.T) {
 	withLeaderLoggerConfig(t)
 	resetLeaderState(t)
@@ -255,14 +269,44 @@ func TestStopEndsTheTenureAndReleasesTheName(t *testing.T) {
 	}, "stopped-work")
 	require.NoError(t, start(context.Background()))
 	awaitSignal(t, entered, "the tenure")
+	require.InDelta(t, 1, leading("stopped-work"), 0)
 
 	require.NoError(t, stop(context.Background()))
 	require.ErrorIs(t, awaitCause(t, causes), context.Canceled)
+	require.InDelta(t, 0, leading("stopped-work"), 0)
 
 	h, claimed, err := lease.Claim(context.Background(), "leader:stopped-work")
 	require.NoError(t, err)
 	require.True(t, claimed, "the name must be free the moment the leader stopped")
 	require.NoError(t, h.Release(context.Background()))
+}
+
+// TestWorkLedElsewhereIsServedAsNotLed proves a registered work is on the
+// metrics endpoint before this process has won it: a name held elsewhere has
+// its series in gst_leader_is_leader, at zero, from the start of the
+// elector. The metric is named and described the way Prometheus asks.
+func TestWorkLedElsewhereIsServedAsNotLed(t *testing.T) {
+	withLeaderLoggerConfig(t)
+	resetLeaderState(t)
+
+	elsewhere, claimed, err := lease.Claim(context.Background(), "leader:work-led-elsewhere")
+	require.NoError(t, err)
+	require.True(t, claimed)
+	t.Cleanup(func() { _ = elsewhere.Release(context.Background()) })
+
+	Register(func(ctx context.Context) error {
+		<-ctx.Done()
+		return nil
+	}, "work-led-elsewhere")
+	require.NoError(t, start(context.Background()))
+	t.Cleanup(func() { require.NoError(t, stop(context.Background())) })
+
+	led, found := gathered(t, "gst_leader_is_leader", map[string]string{labelName: "work-led-elsewhere"})
+	require.True(t, found, "a registered work has its series from the start")
+	require.InDelta(t, 0, led, 0)
+	problems, err := prometheustest.CollectAndLint(isLeader)
+	require.NoError(t, err)
+	require.Empty(t, problems)
 }
 
 // TestStopGivesUpOnWorkThatIgnoresItsContext proves stop is bounded by its
@@ -709,4 +753,39 @@ func readLogEntry(t *testing.T, path, msg string) map[string]any {
 	}
 	require.Failf(t, "missing log entry", "no entry with msg %q in %s", msg, path)
 	return nil
+}
+
+// leading returns what the metric says of this process leading the work
+// named name: 1 while it does, 0 otherwise.
+func leading(name string) float64 {
+	return prometheustest.ToFloat64(isLeader.WithLabelValues(name))
+}
+
+// gathered returns the value of the series of metric that carries labels, as
+// the default registry serves it — a counter's count, a gauge's value, the
+// number of observations of a histogram — and whether there is such a series.
+func gathered(t *testing.T, metric string, labels map[string]string) (float64, bool) {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != metric {
+			continue
+		}
+	series:
+		for _, series := range family.GetMetric() {
+			carried := map[string]string{}
+			for _, label := range series.GetLabel() {
+				carried[label.GetName()] = label.GetValue()
+			}
+			for name, value := range labels {
+				if carried[name] != value {
+					continue series
+				}
+			}
+			return series.GetCounter().GetValue() + series.GetGauge().GetValue() + float64(series.GetHistogram().GetSampleCount()), true
+		}
+	}
+	return 0, false
 }

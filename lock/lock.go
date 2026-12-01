@@ -178,7 +178,8 @@ func New(name string) *Lock {
 
 // start checks the declarations: one that could not be honored fails the
 // start, and so does any lock at all on a primary database that cannot carry
-// a lease.
+// a lease. Every lock declared is on the metrics endpoint from here on, its
+// tries counted by how they ended, each count at zero.
 func start(context.Context) error {
 	mu.Lock()
 	err := errDeclare
@@ -198,6 +199,9 @@ func start(context.Context) error {
 
 	for _, l := range declared {
 		packageLogger().Infoz("declared lock", zap.String("name", l.name))
+		for _, outcome := range []string{outcomeRan, outcomeHeld, outcomeLost, outcomeFailed} {
+			triesTotal.WithLabelValues(l.name, outcome)
+		}
 	}
 	return nil
 }
@@ -215,16 +219,19 @@ const releaseTimeout = 5 * time.Second
 // identity ctx carried: the request's, the round's. A panic in fn is
 // recovered into an error carrying its stack. fn that has not returned 5
 // seconds after its context ended by a lost lease fails the process, see the
-// package documentation.
+// package documentation. A try that got as far as claiming the lock is
+// counted in the metrics by how it ended (see triesTotal).
 func (l *Lock) TryRun(ctx context.Context, fn func(ctx context.Context) error) error {
 	if dbruntime.InTransaction(ctx) {
 		return errors.Wrapf(ErrInTransaction, "lock %q", l.name)
 	}
 	h, won, err := lease.Claim(ctx, l.leaseName())
 	if err != nil {
+		triesTotal.WithLabelValues(l.name, outcomeFailed).Inc()
 		return errors.Wrapf(err, "lock %q", l.name)
 	}
 	if !won {
+		triesTotal.WithLabelValues(l.name, outcomeHeld).Inc()
 		return errors.Wrapf(ErrHeld, "lock %q", l.name)
 	}
 
@@ -236,8 +243,10 @@ func (l *Lock) TryRun(ctx context.Context, fn func(ctx context.Context) error) e
 		// The name is no longer this holder's to give back, and the work's
 		// result is not the whole story: another holder may have started the
 		// same work since.
+		triesTotal.WithLabelValues(l.name, outcomeLost).Inc()
 		return errors.Join(errors.Wrapf(ErrLost, "lock %q", l.name), err)
 	}
+	triesTotal.WithLabelValues(l.name, outcomeRan).Inc()
 
 	// The release outlives ctx on purpose: at shutdown ctx is already gone,
 	// and the name must still be handed back so the next try need not wait

@@ -13,6 +13,9 @@ import (
 	"github.com/hydroan/gst/internal/lease"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/trace"
@@ -629,6 +632,11 @@ func TestNextInstantGivesUpARoundCutShort(t *testing.T) {
 // instant after the run ended, and logs how many instants the run cost. A
 // round overrunning three instants is followed by one run, not four, and by
 // a warning naming the three.
+//
+// The metrics tell the same story: the job is served from the start of the
+// scheduler, with no round yet; a round in flight is one of its active runs;
+// the two rounds are two that succeeded, the later of them the job's last
+// success, and the three instants are three skipped.
 func TestInstantsPassingDuringARunAreSkipped(t *testing.T) {
 	dir := withCronjobLoggerConfig(t)
 	resetCronjobState(t)
@@ -645,10 +653,22 @@ func TestInstantsPassingDuringARunAreSkipped(t *testing.T) {
 		}
 		return nil
 	}, "@every 1m", "overrun-job")
+	began := time.Now()
 	require.NoError(t, start(context.Background()))
+	job := map[string]string{labelName: "overrun-job"}
+	for _, metric := range []string{"gst_cronjob_run_duration_seconds", "gst_cronjob_active_runs", "gst_cronjob_skipped_instants_total"} {
+		value, found := gathered(t, metric, job)
+		require.True(t, found, "%s serves the job from the start", metric)
+		require.InDelta(t, 0, value, 0, metric)
+	}
+	_, found := gathered(t, "gst_cronjob_last_success_timestamp_seconds", job)
+	require.False(t, found, "a job that has not succeeded yet has no last success")
 
 	clock.Advance(time.Minute)
 	awaitSignal(t, entered, "the first round")
+	// Read here and asserted once the round is released: a test that ended
+	// with the round still held would wait on it for good.
+	inFlight, _ := gathered(t, "gst_cronjob_active_runs", job)
 	// Three instants pass while the first round is still in flight.
 	clock.Advance(3 * time.Minute)
 	close(release)
@@ -659,6 +679,26 @@ func TestInstantsPassingDuringARunAreSkipped(t *testing.T) {
 	awaitSignal(t, entered, "the round after the overrun")
 	require.NoError(t, stop(context.Background()))
 	require.EqualValues(t, 2, runs.Load(), "the instants overrun by the first round must be skipped")
+	require.InDelta(t, 1, inFlight, 0, "the round in flight was an active run")
+	require.InDelta(t, 2, rounds(t, "overrun-job", outcomeSuccess), 0)
+	timed, ok := runDuration.WithLabelValues("overrun-job", outcomeSuccess).(prometheus.Metric)
+	require.True(t, ok, "a series of a histogram is a metric")
+	var sample io_prometheus_client.Metric
+	require.NoError(t, timed.Write(&sample))
+	require.Less(t, sample.GetHistogram().GetSampleSum(), 5.0, "the two rounds took a moment of real time, in seconds")
+	skipped, _ := gathered(t, "gst_cronjob_skipped_instants_total", job)
+	require.InDelta(t, 3, skipped, 0)
+	active, _ := gathered(t, "gst_cronjob_active_runs", job)
+	require.InDelta(t, 0, active, 0)
+	succeeded, found := gathered(t, "gst_cronjob_last_success_timestamp_seconds", job)
+	require.True(t, found)
+	require.GreaterOrEqual(t, succeeded, float64(began.Unix()), "the last success is the moment it happened, on the clock of the process")
+	require.LessOrEqual(t, succeeded, float64(time.Now().Unix()+1))
+	for _, collector := range []prometheus.Collector{runDuration, lastSuccess, activeRuns, skippedInstants} {
+		problems, err := testutil.CollectAndLint(collector)
+		require.NoError(t, err)
+		require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
+	}
 
 	logger.Clean()
 	entry := readLogEntry(t, filepath.Join(dir, "cronjob.log"), "cronjob skipped instants")
@@ -823,7 +863,8 @@ func TestRoundThatLosesItsLeaseWhileWindingDownIsLoggedAsALoss(t *testing.T) {
 // trace: the job returned the context's own cancellation, which is what it
 // is asked to do when the process shuts down, and every rolling deployment
 // ends a long round this way. The round's span carries the interruption as
-// an event and no error status, so a search for failed rounds skips it.
+// an event and no error status, so a search for failed rounds skips it, and
+// the metrics count the round as one interrupted.
 func TestRoundInterruptedAtShutdownIsAWarning(t *testing.T) {
 	dir := withCronjobLoggerConfig(t)
 	tracingtest.Enable(t)
@@ -838,12 +879,15 @@ func TestRoundInterruptedAtShutdownIsAWarning(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}, "@every 1m", "interrupted-job")
+	interrupted := rounds(t, "interrupted-job", outcomeInterrupted)
 	require.NoError(t, start(context.Background()))
 
 	clock.untilWaiting(t)
 	clock.Advance(time.Minute)
 	awaitSignal(t, entered, "the round")
 	require.NoError(t, stop(context.Background()))
+	require.InDelta(t, interrupted+1, rounds(t, "interrupted-job", outcomeInterrupted), 0)
+	require.InDelta(t, 0, rounds(t, "interrupted-job", outcomeSuccess), 0)
 
 	logger.Clean()
 	entry := readLogEntry(t, filepath.Join(dir, "cronjob.log"), "cronjob interrupted")
@@ -896,12 +940,16 @@ func TestNeverMatchingScheduleEndsItsLoop(t *testing.T) {
 // of its failure, so the entry has to point at the failing line, not just
 // name the job: the returned error goes out as a typed error field, and a
 // panic becomes an error whose stack still points at the line that panicked.
+// Either round is counted in the metrics as one that failed, never as the
+// job's last success, and the panic with the panics the framework recovered
+// from, as one of a cronjob.
 func TestRunLogsFailureWithErrorStack(t *testing.T) {
 	cases := []struct {
-		name string
-		job  func() error
-		msg  string
-		err  string
+		name   string
+		job    func() error
+		msg    string
+		err    string
+		panics float64
 	}{
 		{
 			name: "returned error",
@@ -910,10 +958,11 @@ func TestRunLogsFailureWithErrorStack(t *testing.T) {
 			err:  "sample failure",
 		},
 		{
-			name: "panic",
-			job:  func() error { panic("sample panic") },
-			msg:  "cronjob panicked",
-			err:  "sample panic",
+			name:   "panic",
+			job:    func() error { panic("sample panic") },
+			msg:    "cronjob panicked",
+			err:    "sample panic",
+			panics: 1,
 		},
 	}
 	for _, tc := range cases {
@@ -928,6 +977,8 @@ func TestRunLogsFailureWithErrorStack(t *testing.T) {
 				entered <- struct{}{}
 				return tc.job()
 			}, "* * * * * *", "failing-job")
+			failed := rounds(t, "failing-job", outcomeFailure)
+			recovered, _ := gathered(t, "gst_panics_recovered_total", map[string]string{"kind": "cronjob"})
 			require.NoError(t, start(context.Background()))
 
 			clock.Advance(time.Second)
@@ -936,6 +987,11 @@ func TestRunLogsFailureWithErrorStack(t *testing.T) {
 			// written before the round returns.
 			require.NoError(t, stop(context.Background()))
 			logger.Clean()
+			require.InDelta(t, failed+1, rounds(t, "failing-job", outcomeFailure), 0)
+			recoveredNow, _ := gathered(t, "gst_panics_recovered_total", map[string]string{"kind": "cronjob"})
+			require.InDelta(t, recovered+tc.panics, recoveredNow, 0)
+			_, succeeded := gathered(t, "gst_cronjob_last_success_timestamp_seconds", map[string]string{labelName: "failing-job"})
+			require.False(t, succeeded, "a round that failed is no success")
 
 			entry := readLogEntry(t, filepath.Join(dir, "cronjob.log"), tc.msg)
 			require.Equal(t, tc.err, entry["error"])

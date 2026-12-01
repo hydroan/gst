@@ -9,6 +9,7 @@ import (
 	"github.com/hydroan/gst/internal/lease"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logfield"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/operation"
 	"github.com/hydroan/gst/internal/tracing"
 	"github.com/robfig/cron/v3"
@@ -88,7 +89,7 @@ func (j *job) loop(ctx context.Context, next time.Time, cutShort <-chan lease.Un
 // nextAfter returns the instant to wait for once the round for ran ended:
 // the first instant after now — never before ran itself, so a wall clock
 // set back cannot hand the same instant out again — logging the instants
-// the round overran.
+// the round overran, and counting them (see skippedInstants).
 func (j *job) nextAfter(ran time.Time) time.Time {
 	after := clk.Now()
 	if after.Before(ran) {
@@ -96,6 +97,7 @@ func (j *job) nextAfter(ran time.Time) time.Time {
 	}
 	following := j.schedule.Next(after)
 	if skipped := j.instantsBetween(ran, following); skipped > 0 {
+		skippedInstants.WithLabelValues(j.name).Add(float64(skipped))
 		log.Warnz("cronjob skipped instants", zap.String("name", j.name), zap.String("spec", j.spec), zap.Int("skipped", skipped), zap.Time("after", ran), zap.Time("next", following))
 	}
 	return following
@@ -344,8 +346,12 @@ func (j *job) warnWhileOverrunning(ctx context.Context, at time.Time, fields ...
 }
 
 // run executes the round scheduled for at and returns its outcome, logged
-// already. Round identity, panic recovery, timing and outcome logging live
-// here; fields are added to every outcome entry.
+// already and recorded in the metrics: the round is one of the job's rounds
+// in flight while it runs, and one observation of how long a round took,
+// under the way it ended, once it is over; one that succeeded is the job's
+// last success, and a panic is counted with the panics the framework
+// recovered from. Round identity, panic recovery, timing and outcome logging
+// live here; fields are added to every outcome entry.
 //
 // A failure goes out as a typed error field, never formatted into the
 // message: the logging layer derives error_stack from that field, and for a
@@ -356,18 +362,43 @@ func (j *job) warnWhileOverrunning(ctx context.Context, at time.Time, fields ...
 func (j *job) run(ctx context.Context, at time.Time, fields ...zap.Field) (runErr error) {
 	ctx, traceID, end := beginRound(ctx, j.name)
 	round := append([]zap.Field{zap.String("name", j.name), zap.String("spec", j.spec), logfield.TraceID(traceID), zap.Time("at", at)}, fields...)
+	active := activeRuns.WithLabelValues(j.name)
+	active.Inc()
+	begin := time.Now()
+	// elapsed is how long the job ran, read once, as it returns, for the
+	// log and the metric alike; a job that panicked is timed up to its
+	// recovery.
+	var elapsed time.Duration
 	// Registered before the recovery below so that it runs after it: a
-	// panic is recorded on the round's span as its outcome.
-	defer func() { end(runErr, interruption(ctx, runErr)) }()
+	// panic is recorded as the round's outcome, in the metrics and on the
+	// round's span.
+	defer func() {
+		active.Dec()
+		if elapsed == 0 {
+			elapsed = time.Since(begin)
+		}
+		reason := interruption(ctx, runErr)
+		outcome := outcomeFailure
+		switch {
+		case runErr == nil:
+			outcome = outcomeSuccess
+			lastSuccess.WithLabelValues(j.name).SetToCurrentTime()
+		case reason != "":
+			outcome = outcomeInterrupted
+		}
+		runDuration.WithLabelValues(j.name, outcome).Observe(elapsed.Seconds())
+		end(runErr, reason)
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			runErr = lifecycle.PanicError(r)
+			metrics.PanicRecovered(metrics.KindCronjob)
 			log.Errorz("cronjob panicked", append([]zap.Field{zap.Error(runErr)}, round...)...)
 		}
 	}()
-	begin := time.Now()
 	runErr = j.fn(ctx)
-	round = append(round, logfield.Duration(time.Since(begin)))
+	elapsed = time.Since(begin)
+	round = append(round, logfield.Duration(elapsed))
 	switch reason := interruption(ctx, runErr); {
 	case runErr == nil:
 		log.Infoz("finished cronjob", round...)

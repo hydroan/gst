@@ -24,6 +24,8 @@ import (
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/hydroan/gst/internal/testutil/testcontainer"
+	"github.com/prometheus/client_golang/prometheus"
+	prometheustest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -69,6 +71,8 @@ func run(m *testing.M) int {
 // TestTryRunRunsTheWorkUnderTheLock proves the ordinary try: the work runs
 // under the lease — its term readable from the context, the caller's
 // identity kept — and the name is free again the moment the work returns.
+// The try is counted in gst_lock_tries_total as one whose work ran, and a
+// try whose claim the database did not answer as one that failed.
 func TestTryRunRunsTheWorkUnderTheLock(t *testing.T) {
 	withLockLoggerConfig(t)
 	resetLockState(t)
@@ -86,16 +90,28 @@ func TestTryRunRunsTheWorkUnderTheLock(t *testing.T) {
 	require.True(t, seen.leased, "the work runs under its lease")
 	require.EqualValues(t, 1, seen.term)
 	require.Equal(t, "trace-lock", seen.identity.TraceID, "the work keeps the caller's identity")
+	require.InDelta(t, 1, tries("sample-work", outcomeRan), 0)
 
 	h, claimed, err := lease.Claim(context.Background(), "lock:sample-work")
 	require.NoError(t, err)
 	require.True(t, claimed, "the name must be free the moment the work returned")
 	require.NoError(t, h.Release(context.Background()))
+
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	require.ErrorIs(t, l.TryRun(canceled, noopWork), context.Canceled)
+	require.InDelta(t, 1, tries("sample-work", outcomeFailed), 0)
+	require.InDelta(t, 1, tries("sample-work", outcomeRan), 0)
+
+	problems, err := prometheustest.CollectAndLint(triesTotal)
+	require.NoError(t, err)
+	require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
 }
 
 // TestTryRunRefusesAHeldLock proves the try never waits: while the work runs
 // under the lock, another try is refused at once with ErrHeld, and once the
-// work has returned the next try runs.
+// work has returned the next try runs. The refused try is counted as one
+// that found the lock held, and the two whose work ran as that.
 func TestTryRunRefusesAHeldLock(t *testing.T) {
 	withLockLoggerConfig(t)
 	resetLockState(t)
@@ -116,10 +132,13 @@ func TestTryRunRefusesAHeldLock(t *testing.T) {
 	begin := time.Now()
 	require.ErrorIs(t, l.TryRun(context.Background(), noopWork), ErrHeld)
 	require.Less(t, time.Since(begin), time.Second, "a held lock must be refused at once")
+	require.InDelta(t, 1, tries("held-work", outcomeHeld), 0)
+	require.InDelta(t, 0, tries("held-work", outcomeRan), 0, "the work under the lock has not returned yet")
 
 	close(release)
 	require.NoError(t, awaitError(t, first))
 	require.NoError(t, l.TryRun(context.Background(), noopWork), "the next try runs once the work has returned")
+	require.InDelta(t, 2, tries("held-work", outcomeRan), 0)
 }
 
 // TestTryRunRefusesAnOpenTransaction proves a try made inside an open
@@ -182,6 +201,10 @@ func TestTryRunRefusesAnOpenTransaction(t *testing.T) {
 		return nil
 	}))
 	require.EqualValues(t, 1, term, "the refused tries must not have claimed the name")
+	for _, outcome := range []string{outcomeHeld, outcomeLost, outcomeFailed} {
+		require.InDelta(t, 0, tries("transactional-work", outcome), 0, "a try refused inside a transaction is not counted")
+	}
+	require.InDelta(t, 1, tries("transactional-work", outcomeRan), 0)
 }
 
 // TestTryRunRunsAfterTheTransactionCommits proves the order the refusal asks
@@ -222,7 +245,9 @@ func TestTryRunReturnsTheWorkErrorAndRecoversAPanic(t *testing.T) {
 // lease: once another holder has taken the name — the lease ended behind the
 // work's back — the work's context ends with ErrLost as the cause, and the
 // try reports ErrLost even though the work returned nothing, since another
-// holder may have started the same work since.
+// holder may have started the same work since. The try is counted as one
+// that lost its lease and not as one whose work ran, and the lease as one
+// lost.
 func TestTryRunReportsLostEvenWhenTheWorkSucceeded(t *testing.T) {
 	withLockLoggerConfig(t)
 	resetLockState(t)
@@ -245,6 +270,11 @@ func TestTryRunReportsLostEvenWhenTheWorkSucceeded(t *testing.T) {
 	takeOver(t, "lock:lost-work")
 	require.ErrorIs(t, awaitError(t, causes), lease.ErrLost)
 	require.ErrorIs(t, awaitError(t, tried), ErrLost, "work cut short by a lost lease is reported lost, whatever it returned")
+	require.InDelta(t, 1, tries("lost-work", outcomeLost), 0)
+	require.InDelta(t, 0, tries("lost-work", outcomeRan), 0)
+	lost, found := gathered(t, "gst_lease_lost_total", map[string]string{"name": "lock:lost-work"})
+	require.True(t, found)
+	require.InDelta(t, 1, lost, 0)
 }
 
 // TestDeclarationErrorsFailStartup proves a declaration that cannot be
@@ -299,8 +329,9 @@ func TestStartRefusesAClickhousePrimary(t *testing.T) {
 // enables locks: init registered them as a lifecycle component whose Start
 // and logger binding are this package's, so bootstrap checks the
 // declarations once the tables are ready and hands the package the dedicated
-// lock.log. The component is driven directly — a lifecycle stage starts once
-// per process, which would make the test unrepeatable.
+// lock.log, and every lock declared is on the metrics endpoint from then on,
+// its tries counted at zero. The component is driven directly — a lifecycle
+// stage starts once per process, which would make the test unrepeatable.
 func TestLocksAreALifecycleComponent(t *testing.T) {
 	dir := withLockLoggerConfig(t)
 	resetLockState(t)
@@ -319,6 +350,11 @@ func TestLocksAreALifecycleComponent(t *testing.T) {
 	component.SetLogger(logger.New("bound_lock.log"))
 	require.NoError(t, component.Start(context.Background()))
 	require.True(t, started, "the locks must have been checked through the component")
+	for _, outcome := range []string{outcomeRan, outcomeHeld, outcomeLost, outcomeFailed} {
+		tried, found := gathered(t, "gst_lock_tries_total", map[string]string{labelName: "component-work", labelOutcome: outcome})
+		require.True(t, found, "a declared lock has its count of tries that ended %s from the start", outcome)
+		require.InDelta(t, 0, tried, 0)
+	}
 
 	logger.Clean()
 	entry := readLogEntry(t, filepath.Join(dir, "bound_lock.log"), "declared lock")
@@ -518,4 +554,39 @@ func readLogEntry(t *testing.T, path, msg string) map[string]any {
 	}
 	require.Failf(t, "missing log entry", "no entry with msg %q in %s", msg, path)
 	return nil
+}
+
+// tries returns how many tries at the lock named name the metric holds as
+// ended in outcome.
+func tries(name, outcome string) float64 {
+	return prometheustest.ToFloat64(triesTotal.WithLabelValues(name, outcome))
+}
+
+// gathered returns the value of the series of metric that carries labels, as
+// the default registry serves it — a counter's count, a gauge's value, the
+// number of observations of a histogram — and whether there is such a series.
+func gathered(t *testing.T, metric string, labels map[string]string) (float64, bool) {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != metric {
+			continue
+		}
+	series:
+		for _, series := range family.GetMetric() {
+			carried := map[string]string{}
+			for _, label := range series.GetLabel() {
+				carried[label.GetName()] = label.GetValue()
+			}
+			for name, value := range labels {
+				if carried[name] != value {
+					continue series
+				}
+			}
+			return series.GetCounter().GetValue() + series.GetGauge().GetValue() + float64(series.GetHistogram().GetSampleCount()), true
+		}
+	}
+	return 0, false
 }

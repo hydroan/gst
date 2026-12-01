@@ -12,6 +12,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -185,7 +186,9 @@ func TestHoldKeepsTheLeaseBetweenTransactionsOnOneConnection(t *testing.T) {
 }
 
 // TestHoldEndsWithItsParent proves the held context ends with the context
-// it derives from, so shutdown reaches the work under a lease.
+// it derives from, so shutdown reaches the work under a lease. A lease held
+// is one gst_lease_lost_total has a series for from then on, at zero, and
+// one that ended with its parent was not lost.
 func TestHoldEndsWithItsParent(t *testing.T) {
 	withFastProtocol(t)
 	ctx := context.Background()
@@ -197,16 +200,21 @@ func TestHoldEndsWithItsParent(t *testing.T) {
 	t.Cleanup(func() { _ = holder.Release(ctx) })
 
 	parent, cancelParent := context.WithCancel(ctx)
+	counted := testutil.CollectAndCount(lostTotal)
 	held, stop := Hold(parent, holder, newHolderLog())
 	defer stop()
+	require.Equal(t, counted+1, testutil.CollectAndCount(lostTotal), "the lease has its series from the moment it is held")
 
 	cancelParent()
 	awaitDone(held, t)
 	require.ErrorIs(t, context.Cause(held), context.Canceled)
+	require.InDelta(t, 0, testutil.ToFloat64(lostTotal.WithLabelValues(name)), 0)
 }
 
 // TestHoldEndsWhenTheLeaseIsTakenAway proves the context Hold hands out
-// ends with ErrLost once a renewal finds the lease gone, on every dialect.
+// ends with ErrLost once a renewal finds the lease gone, on every dialect,
+// and that the loss is counted under the lease's name in gst_lease_lost_total,
+// a metric named and described the way Prometheus asks.
 func TestHoldEndsWhenTheLeaseIsTakenAway(t *testing.T) {
 	withFastProtocol(t)
 	ctx := context.Background()
@@ -233,6 +241,10 @@ func TestHoldEndsWhenTheLeaseIsTakenAway(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the held context must end once the lease is gone")
 	}
+	require.InDelta(t, 1, testutil.ToFloat64(lostTotal.WithLabelValues(name)), 0)
+	problems, err := testutil.CollectAndLint(lostTotal)
+	require.NoError(t, err)
+	require.Empty(t, problems)
 }
 
 // sampleHandle is a handle for work run outside the claim protocol: a name

@@ -18,6 +18,7 @@ import (
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/lease"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -501,4 +502,41 @@ func readLogEntries(t *testing.T, path, msg string) []map[string]any {
 		}
 	}
 	return entries
+}
+
+// gathered returns the value of the series of metric that carries labels, as
+// the default registry serves it — a counter's count, a gauge's value, the
+// number of observations of a histogram — and whether there is such a series.
+func gathered(t *testing.T, metric string, labels map[string]string) (float64, bool) {
+	t.Helper()
+
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, family := range families {
+		if family.GetName() != metric {
+			continue
+		}
+	series:
+		for _, series := range family.GetMetric() {
+			carried := map[string]string{}
+			for _, label := range series.GetLabel() {
+				carried[label.GetName()] = label.GetValue()
+			}
+			for name, value := range labels {
+				if carried[name] != value {
+					continue series
+				}
+			}
+			return series.GetCounter().GetValue() + series.GetGauge().GetValue() + float64(series.GetHistogram().GetSampleCount()), true
+		}
+	}
+	return 0, false
+}
+
+// rounds returns how many rounds of the job named name the metrics hold as
+// ended in outcome.
+func rounds(t *testing.T, name, outcome string) float64 {
+	t.Helper()
+	recorded, _ := gathered(t, "gst_cronjob_run_duration_seconds", map[string]string{labelName: name, labelOutcome: outcome})
+	return recorded
 }

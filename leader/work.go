@@ -10,6 +10,7 @@ import (
 	"github.com/hydroan/gst/internal/lease"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logfield"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/operation"
 	"go.uber.org/zap"
 )
@@ -99,6 +100,8 @@ func wait(ctx context.Context, d time.Duration) bool {
 // database.Transaction calls verify the lease first, it carries the tenure's
 // identity — with tracing on, a root span's, see operation.Begin — and work
 // that will not stop once the lease is lost fails the process, see lease.Run.
+// The process is the leader of the name in the metrics for as long as the
+// work runs (see isLeader).
 func (w *work) lead(ctx context.Context, h *lease.Handle) {
 	held, stopHold := lease.Hold(ctx, h, log)
 	traced, span, traceID := operation.Begin(held, "leader", w.name)
@@ -110,9 +113,12 @@ func (w *work) lead(ctx context.Context, h *lease.Handle) {
 	tenure := execctx.WithLeader(lease.WithHandle(traced, h), w.name, traceID)
 	fields := []zap.Field{zap.String("name", w.name), zap.Uint64("term", h.Term()), logfield.TraceID(traceID)}
 	log.Infoz("elected leader", fields...)
+	leading := isLeader.WithLabelValues(w.name)
+	leading.Set(1)
 
 	begin := time.Now()
 	err := lease.Run(tenure, h, log, w.run)
+	leading.Set(0)
 	// Read before the renewals stop: stopping them ends the held context
 	// too, and would make every tenure look like a shutdown.
 	reason, lost := tenureEnd(held, h)
@@ -163,11 +169,13 @@ func tenureEnd(held context.Context, h *lease.Handle) (reason string, lost bool)
 // run executes the work on the tenure's context, recovering a panic into an
 // error carrying the stack of the panic site: the leader log is the only
 // record of the work's failure, so the entry has to locate the failing line
-// and not just name the work.
+// and not just name the work. The panic is counted with the panics the
+// framework recovered from.
 func (w *work) run(ctx context.Context) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = lifecycle.PanicError(r)
+			metrics.PanicRecovered(metrics.KindLeader)
 			log.Errorz("leader work panicked", zap.Error(err), zap.String("name", w.name))
 		}
 	}()

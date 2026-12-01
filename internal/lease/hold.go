@@ -13,7 +13,8 @@ import (
 // ends the moment the lease is known to be lost — a renewal reports it gone,
 // or none succeeds within localDeadline of the start of the last one that
 // did — with ErrLost as the cause; parent ending ends it too. The work under
-// the lease runs on that context: the transactions it opens end with it.
+// the lease runs on that context: the transactions it opens end with it. A
+// lease lost is counted in the metrics (see lostTotal).
 //
 // A renewal is due renewInterval after the previous attempt started, the
 // claim counting as the first, and a renewal that failed is tried again at
@@ -52,6 +53,9 @@ func Hold(parent context.Context, h *Handle, log gst.Logger) (ctx context.Contex
 	// not end them; stop does.
 	renewing, stopRenewing := context.WithCancel(context.WithoutCancel(parent))
 	interval, deadline := renewInterval, localDeadline
+	// The lease is counted among the ones lost once it is; its series is
+	// there from now, at zero, so the first loss is an increase to see.
+	lost := lostTotal.WithLabelValues(h.name)
 	// lose records the loss on the handle before it ends ctx, so whoever sees
 	// ctx end with ErrLost finds the handle lost as well. The reason travels
 	// with it — as the context's cause and as the holder's own entry —
@@ -61,6 +65,7 @@ func Hold(parent context.Context, h *Handle, log gst.Logger) (ctx context.Contex
 	// and one passed with none even attempted means this process was held up.
 	lose := func(reason error) {
 		h.markLost()
+		lost.Inc()
 		log.Warnw("lease lost", "component", "lease", "lease", h.name, "reason", reason)
 		cancel(reason)
 	}

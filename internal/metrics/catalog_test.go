@@ -6,12 +6,16 @@ import (
 	"testing"
 
 	_ "github.com/hydroan/gst/authz/rbac"
+	_ "github.com/hydroan/gst/cronjob"
 	_ "github.com/hydroan/gst/dcache"
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/cache/registry"
 	_ "github.com/hydroan/gst/internal/grpcserver"
+	_ "github.com/hydroan/gst/internal/lease"
 	_ "github.com/hydroan/gst/internal/middleware"
 	_ "github.com/hydroan/gst/internal/sse"
+	_ "github.com/hydroan/gst/leader"
+	_ "github.com/hydroan/gst/lock"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
@@ -62,18 +66,25 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 			"db_system_name", "db_namespace", "db_collection_name", "db_operation_name",
 			"db_response_status_code", "error_type", "server_address", "server_port",
 		},
-		"gst_stream_active_connections":          {"transport"},
-		"gst_stream_connection_duration_seconds": {"transport", "status"},
-		"gst_panics_recovered_total":             {"kind"},
-		"gst_sse_events_published_total":         {},
-		"gst_sse_events_dropped_total":           {},
-		"gst_cache_gets_total":                   {"cache", "result"},
-		"gst_cache_evictions_total":              {"cache"},
-		"gst_cache_entries":                      {"cache"},
-		"gst_dcache_events_dropped_total":        {"cache"},
-		"gst_dcache_events_failed_total":         {"cache"},
-		"gst_authz_decisions_total":              {"effect", "allowed_by", "denied_by"},
-		"gst_authz_policy_diverged":              {},
-		"gst_audit_write_failures_total":         {},
+		"gst_stream_active_connections":              {"transport"},
+		"gst_stream_connection_duration_seconds":     {"transport", "status"},
+		"gst_panics_recovered_total":                 {"kind"},
+		"gst_sse_events_published_total":             {},
+		"gst_sse_events_dropped_total":               {},
+		"gst_cache_gets_total":                       {"cache", "result"},
+		"gst_cache_evictions_total":                  {"cache"},
+		"gst_cache_entries":                          {"cache"},
+		"gst_dcache_events_dropped_total":            {"cache"},
+		"gst_dcache_events_failed_total":             {"cache"},
+		"gst_cronjob_run_duration_seconds":           {"name", "outcome"},
+		"gst_cronjob_last_success_timestamp_seconds": {"name"},
+		"gst_cronjob_active_runs":                    {"name"},
+		"gst_cronjob_skipped_instants_total":         {"name"},
+		"gst_leader_is_leader":                       {"name"},
+		"gst_lease_lost_total":                       {"name"},
+		"gst_lock_tries_total":                       {"name", "outcome"},
+		"gst_authz_decisions_total":                  {"effect", "allowed_by", "denied_by"},
+		"gst_authz_policy_diverged":                  {},
+		"gst_audit_write_failures_total":             {},
 	}, registered)
 }
