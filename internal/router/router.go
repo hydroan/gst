@@ -186,8 +186,12 @@ func Init() error {
 	//                          pools of both; the in-memory caches, by the
 	//                          name of their value type, with their hits,
 	//                          misses, evictions and sizes, and the events
-	//                          a replicated cache lost; process memory and
-	//                          CPU, the Go runtime and build info.
+	//                          a replicated cache lost; the cronjobs, the
+	//                          work led and the locks, by name, with the
+	//                          rounds run, whether this process leads, the
+	//                          tries at each lock and the leases lost;
+	//                          process memory and CPU, the Go runtime and
+	//                          build info.
 	//   /openapi.json          Every route this server registers, with the
 	//                          request and response models of each.
 	//   /docs                  Swagger UI rendering that same document, and
