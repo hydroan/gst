@@ -75,7 +75,10 @@ func ParseReplicaEndpoint(endpoint string) (host string, port uint, err error) {
 //     TraceResolverMode cannot do this: it only prefixes the logged SQL
 //     text with [source] or [replica], keeps the role under a context key
 //     it does not export, and leaves the statements of a transaction
-//     unmarked;
+//     unmarked. A handle that is traced as well is instrumented first (see
+//     InstrumentTracing): the observer marks the role once more after the
+//     tracing plugin's callbacks, which run in the order they were
+//     registered in and take the first mark off the context;
 //   - the handle's nodes are registered under the pinned handle pointer, so
 //     database.Stats and the pool metrics see every pool;
 //   - the returned handle carries the Write pin that keeps reads on the
@@ -121,45 +124,75 @@ func AttachResolver(db *gorm.DB, replicas []gorm.Dialector) (*gorm.DB, error) {
 	return pinned, nil
 }
 
-// installRoleObserver registers the role-stamping callbacks. They run after
-// the resolver's own callbacks — "*"-anchored callbacks sort first — so the
-// statement's ConnPool is already the pool that will serve it.
+// The names the role observer registers its callbacks under: the one that
+// stamps the role before a statement runs, and the one that stamps it again
+// for the SQL log once the statement has run.
+const (
+	roleCallback    = "gst:db_role"
+	roleLogCallback = "gst:db_role_log"
+)
+
+// installRoleObserver registers the role-stamping callbacks. The one before
+// a statement runs after the resolver's own callbacks — "*"-anchored
+// callbacks sort first — so the statement's ConnPool is already the pool that
+// will serve it. The one after a statement runs once every callback
+// registered before it has, the tracing plugin's among them: the plugin ends
+// its span by putting the statement's context back to what it was before the
+// span, which is before the role was stamped, and gorm hands the SQL log the
+// context only after that.
 func installRoleObserver(db *gorm.DB, primaryPool gorm.ConnPool) error {
 	mark := func(stmt *gorm.DB) { markStatementRole(stmt, primaryPool) }
-	for _, register := range []func() error{
-		func() error { return db.Callback().Create().Before("gorm:create").Register("gst:db_role", mark) },
-		func() error { return db.Callback().Query().Before("gorm:query").Register("gst:db_role", mark) },
-		func() error { return db.Callback().Update().Before("gorm:update").Register("gst:db_role", mark) },
-		func() error { return db.Callback().Delete().Before("gorm:delete").Register("gst:db_role", mark) },
-		func() error { return db.Callback().Row().Before("gorm:row").Register("gst:db_role", mark) },
-		func() error { return db.Callback().Raw().Before("gorm:raw").Register("gst:db_role", mark) },
+	remark := func(stmt *gorm.DB) {
+		if dbnode.RoleFromContext(stmt.Statement.Context) == "" {
+			stmt.Statement.Context = dbnode.WithRole(stmt.Statement.Context, statementRole(stmt, primaryPool))
+		}
+	}
+	callbacks := db.Callback()
+	for _, statement := range []struct {
+		before, after func(name string, fn func(*gorm.DB)) error
+	}{
+		{callbacks.Create().Before("gorm:create").Register, callbacks.Create().After("gorm:create").Register},
+		{callbacks.Query().Before("gorm:query").Register, callbacks.Query().After("gorm:query").Register},
+		{callbacks.Update().Before("gorm:update").Register, callbacks.Update().After("gorm:update").Register},
+		{callbacks.Delete().Before("gorm:delete").Register, callbacks.Delete().After("gorm:delete").Register},
+		{callbacks.Row().Before("gorm:row").Register, callbacks.Row().After("gorm:row").Register},
+		{callbacks.Raw().Before("gorm:raw").Register, callbacks.Raw().After("gorm:raw").Register},
 	} {
-		if err := register(); err != nil {
+		if err := statement.before(roleCallback, mark); err != nil {
+			return errors.Wrap(err, "failed to register database role observer")
+		}
+		if err := statement.after(roleLogCallback, remark); err != nil {
 			return errors.Wrap(err, "failed to register database role observer")
 		}
 	}
 	return nil
 }
 
-// markStatementRole resolves which role serves the statement and stamps it
-// into the statement context, plus onto the active operation span. A
-// transaction connection always answers primary — transactions never leave
-// it — and everything else compares against the primary pool, unwrapped from
-// the prepared-statement layer the resolver puts around the pool it picks for
-// a session opened with PrepareStmt.
+// markStatementRole stamps the role that serves the statement into the
+// statement context, plus onto the active span.
 func markStatementRole(stmt *gorm.DB, primaryPool gorm.ConnPool) {
-	pool := stmt.Statement.ConnPool
-	role := dbnode.RolePrimary
-	if _, inTx := pool.(gorm.TxCommitter); !inTx {
-		if prepared, ok := pool.(*gorm.PreparedStmtDB); ok {
-			pool = prepared.ConnPool
-		}
-		if pool != primaryPool {
-			role = dbnode.RoleReplica
-		}
-	}
+	role := statementRole(stmt, primaryPool)
 	stmt.Statement.Context = dbnode.WithRole(stmt.Statement.Context, role)
 	if span := trace.SpanFromContext(stmt.Statement.Context); span.IsRecording() {
 		span.SetAttributes(attribute.String("db.role", role))
 	}
+}
+
+// statementRole resolves which role serves the statement. A transaction
+// connection always answers primary — transactions never leave it — and
+// everything else compares against the primary pool, unwrapped from the
+// prepared-statement layer the resolver puts around the pool it picks for a
+// session opened with PrepareStmt.
+func statementRole(stmt *gorm.DB, primaryPool gorm.ConnPool) string {
+	pool := stmt.Statement.ConnPool
+	if _, inTx := pool.(gorm.TxCommitter); inTx {
+		return dbnode.RolePrimary
+	}
+	if prepared, ok := pool.(*gorm.PreparedStmtDB); ok {
+		pool = prepared.ConnPool
+	}
+	if pool != primaryPool {
+		return dbnode.RoleReplica
+	}
+	return dbnode.RolePrimary
 }

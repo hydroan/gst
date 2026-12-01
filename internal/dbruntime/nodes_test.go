@@ -1,14 +1,19 @@
 package dbruntime_test
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/dbruntime/dbnode"
+	"github.com/hydroan/gst/internal/testutil/tracingtest"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+	"gorm.io/plugin/dbresolver"
 )
 
 func TestAttachNodesRoundTrip(t *testing.T) {
@@ -127,4 +132,68 @@ func TestAttachResolverMarksThePrimaryUnderAPreparedSession(t *testing.T) {
 	require.NoError(t, prepared.Find(&found).Error)
 	require.Len(t, found, 1, "the read is served by the primary, which holds the row")
 	require.Equal(t, []string{dbnode.RolePrimary, dbnode.RolePrimary}, roles)
+}
+
+// roleLogger stands in for the SQL log: it keeps the role the context of
+// each statement carries as gorm hands the statement over to be logged.
+type roleLogger struct {
+	gormlogger.Interface
+	roles []string
+}
+
+func (l *roleLogger) Trace(ctx context.Context, _ time.Time, _ func() (string, int64), _ error) {
+	l.roles = append(l.roles, dbnode.RoleFromContext(ctx))
+}
+
+// TestAttachResolverTellsTheSQLLogTheRoleWithTracingOn pins that the role of
+// the node that served a statement reaches the SQL log on a handle that is
+// traced as well, a read on the primary and one sent to a replica alike. The
+// tracing plugin ends a statement by putting back the context the statement
+// had before the plugin's own span, which is before the role was marked on
+// it, so the role is marked again once the plugin is done. The span of the
+// statement carries the role too, as db.role: the mark made before the
+// statement lands on the span the plugin opened for it.
+func TestAttachResolverTellsTheSQLLogTheRoleWithTracingOn(t *testing.T) {
+	type tracedRecord struct {
+		ID   uint
+		Name string
+	}
+	tracingtest.Enable(t)
+	recorder := tracingtest.Record(t)
+	dir := t.TempDir()
+	logged := &roleLogger{Interface: gormlogger.Discard}
+	primary, err := gorm.Open(sqlite.Open(filepath.Join(dir, "primary.db")), &gorm.Config{Logger: logged})
+	require.NoError(t, err)
+	dbruntime.InstrumentTracing(primary)
+	handle, err := dbruntime.AttachResolver(primary, []gorm.Dialector{sqlite.Open(filepath.Join(dir, "replica.db"))})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		for _, node := range dbruntime.NodesFor(handle) {
+			require.NoError(t, node.DB.Close())
+		}
+		dbruntime.AttachNodes(handle, nil)
+	})
+	require.NoError(t, handle.AutoMigrate(&tracedRecord{}))
+	require.NoError(t, handle.Clauses(dbresolver.Read).AutoMigrate(&tracedRecord{}))
+
+	logged.roles = nil
+	var found []tracedRecord
+	require.NoError(t, handle.Find(&found).Error)
+	require.NoError(t, handle.Clauses(dbresolver.Read).Find(&found).Error)
+
+	require.Equal(t, []string{dbnode.RolePrimary, dbnode.RoleReplica}, logged.roles)
+
+	var onSpans []string
+	for _, span := range recorder.Ended() {
+		if span.Name() != "gorm.Query" {
+			continue
+		}
+		for _, attr := range span.Attributes() {
+			if attr.Key == "db.role" {
+				onSpans = append(onSpans, attr.Value.AsString())
+			}
+		}
+	}
+	require.GreaterOrEqual(t, len(onSpans), 2, "the spans of the two reads carry the role")
+	require.Equal(t, []string{dbnode.RolePrimary, dbnode.RoleReplica}, onSpans[len(onSpans)-2:])
 }
