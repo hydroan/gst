@@ -188,9 +188,11 @@ func TestHoldKeepsTheLeaseBetweenTransactionsOnOneConnection(t *testing.T) {
 // TestHoldEndsWithItsParent proves the held context ends with the context
 // it derives from, so shutdown reaches the work under a lease. A lease held
 // is one gst_lease_lost_total has a series for from then on, at zero, and
-// one that ended with its parent was not lost.
+// one that ended with its parent was not lost. It runs on the tolerant
+// timings: what it proves is what ended the lease, and a machine too busy to
+// renew within the fast ones would end it first.
 func TestHoldEndsWithItsParent(t *testing.T) {
-	withFastProtocol(t)
+	withTolerantProtocol(t)
 	ctx := context.Background()
 	name := uniqueName(t)
 
