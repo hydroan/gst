@@ -2,8 +2,11 @@ package middleware
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"syscall"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -89,7 +92,9 @@ func TestRecoveryLeavesAStartedResponseAlone(t *testing.T) {
 // recovery writes: logger.Recovery, the logger the gRPC listener's panics go
 // to as well, with the panic and its stack in the message and the trace id
 // of the request as a field, so one search of the file finds the panic that
-// explains a response.
+// explains a response. A panic that is the connection breaking under the
+// handler is gin's recovery's to end: it is reported on the context, and
+// nothing is logged and nothing written for it.
 func TestRecoveryLogsThePanicToTheRecoveryLogger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	core, logs := observer.New(zapcore.DebugLevel)
@@ -98,8 +103,18 @@ func TestRecoveryLogsThePanicToTheRecoveryLogger(t *testing.T) {
 	t.Cleanup(func() { logger.Recovery = saved })
 
 	engine := gin.New()
-	engine.Use(func(c *gin.Context) { c.Set(execctx.KeyTraceID, "trace-panic") }, recovery())
+	// reported is what the request's context carries as errors once the
+	// recovery is done with it.
+	var reported []string
+	engine.Use(func(c *gin.Context) {
+		c.Set(execctx.KeyTraceID, "trace-panic")
+		c.Next()
+		reported = c.Errors.Errors()
+	}, recovery())
 	engine.GET("/panic", func(*gin.Context) { panic("boom") })
+	engine.GET("/gone", func(*gin.Context) {
+		panic(&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)})
+	})
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/panic", nil))
 
@@ -111,6 +126,13 @@ func TestRecoveryLogsThePanicToTheRecoveryLogger(t *testing.T) {
 	require.Contains(t, entries[0].Message, "GET /panic")
 	require.Contains(t, entries[0].Message, "goroutine ", "the stack of the panic")
 	require.Equal(t, "trace-panic", entries[0].ContextMap()[execctx.KeyTraceID])
+
+	gone := httptest.NewRecorder()
+	engine.ServeHTTP(gone, httptest.NewRequest(http.MethodGet, "/gone", nil))
+	require.Len(t, logs.All(), 1, "a broken connection is not logged as a panic")
+	require.Empty(t, gone.Body.String(), "nothing is written to a connection that is gone")
+	require.Len(t, reported, 1)
+	require.Contains(t, reported[0], "broken pipe")
 }
 
 // TestRecoveryRecordsThePanicOnTheRequestSpan pins what a recovered panic
