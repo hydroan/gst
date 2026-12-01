@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 )
 
 // startStreamServer starts a real HTTP server with aggressively short

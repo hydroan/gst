@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/internal/metrics"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	io_prometheus_client "github.com/prometheus/client_model/go"

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 )
 
 func TestNew_WatchesTheServerOnce(t *testing.T) {

@@ -21,7 +21,7 @@ import (
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/metrics"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -59,6 +59,7 @@ func reset(t *testing.T) {
 	config.App.GRPC = config.GRPC{Listen: "127.0.0.1", Reflection: true}
 	config.App.Server.TrustedProxies = nil
 	config.App.Server.WriteTimeout = 0
+	config.App.Server.MaxInFlightRequests = 0
 	accessLog = observe(t, &logger.GRPC)
 	recoveryLog = observe(t, &logger.Recovery)
 }

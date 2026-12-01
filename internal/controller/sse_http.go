@@ -12,7 +12,7 @@ import (
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/response"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )

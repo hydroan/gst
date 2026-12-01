@@ -91,16 +91,19 @@ func RegisterAuth(middlewares ...gin.HandlerFunc) {
 
 // Attach hands the router being built what goes on its groups: common
 // attaches a middleware to every API route, auth one to the routes of the
-// authenticated group. The mark of a route requiring authentication goes on
-// the authenticated group first (see authMarker), then the registered
-// middlewares in registration order, the common ones ahead of the ones of the
-// authenticated group. It reports whether a middleware was registered for
-// the authenticated group, which the mark, guarding nothing, is not one of.
-// It closes the registration: the groups take their routes next.
+// authenticated group. What the framework mounts on the groups itself goes
+// first: the mark of a route requiring authentication on the authenticated
+// group (see authMarker), and the limit on the requests answered at once on
+// every API route (see inFlightLimit). The registered middlewares follow in
+// registration order, the common ones ahead of the ones of the authenticated
+// group. It reports whether a middleware was registered for the
+// authenticated group, which the mark, guarding nothing, is not one of. It
+// closes the registration: the groups take their routes next.
 func Attach(common, auth func(gin.HandlerFunc)) (guarded bool) {
 	middlewareMu.Lock()
 	defer middlewareMu.Unlock()
 	auth(authMarker())
+	common(inFlightLimit())
 	for _, middleware := range commonMiddlewares {
 		common(middleware)
 	}

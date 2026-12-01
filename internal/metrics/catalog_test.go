@@ -18,6 +18,7 @@ import (
 	_ "github.com/hydroan/gst/internal/middleware"
 	_ "github.com/hydroan/gst/internal/router"
 	_ "github.com/hydroan/gst/internal/sse"
+	_ "github.com/hydroan/gst/internal/transport/inflight"
 	_ "github.com/hydroan/gst/leader"
 	_ "github.com/hydroan/gst/lock"
 	"github.com/prometheus/client_golang/prometheus"
@@ -79,6 +80,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"gst_stream_active_connections":              {"transport"},
 		"gst_stream_connection_duration_seconds":     {"transport", "status"},
 		"gst_panics_recovered_total":                 {"kind"},
+		"gst_requests_rejected_total":                {"transport"},
 		"gst_sse_events_published_total":             {},
 		"gst_sse_events_dropped_total":               {},
 		"gst_cache_gets_total":                       {"cache", "result"},

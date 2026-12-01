@@ -38,6 +38,8 @@ const (
 	SERVER_READ_TIMEOUT  = "SERVER_READ_TIMEOUT"
 	SERVER_WRITE_TIMEOUT = "SERVER_WRITE_TIMEOUT"
 	SERVER_IDLE_TIMEOUT  = "SERVER_IDLE_TIMEOUT"
+
+	SERVER_MAX_IN_FLIGHT_REQUESTS = "SERVER_MAX_IN_FLIGHT_REQUESTS"
 )
 
 type Server struct {
@@ -96,6 +98,25 @@ type Server struct {
 	// alike, and zero or less holds no request to any.
 	WriteTimeout time.Duration `json:"write_timeout" mapstructure:"write_timeout" ini:"write_timeout" yaml:"write_timeout"`
 	IdleTimeout  time.Duration `json:"idle_timeout" mapstructure:"idle_timeout" ini:"idle_timeout" yaml:"idle_timeout"`
+
+	// MaxInFlightRequests is the most requests the process answers at once,
+	// over both listeners together, 1000 by default: one that arrives while
+	// that many are being answered is refused at once, an HTTP request with
+	// 503 and a Retry-After of one second, a unary gRPC call with
+	// Unavailable, and counted in gst_requests_rejected_total. A stream
+	// takes no place among them, Server-Sent Events, a WebSocket connection
+	// and a streaming rpc alike, nor does what the listeners serve of their
+	// own: the probes, the metrics and the documentation of the HTTP
+	// listener, the health and the reflection service of the gRPC server.
+	// Zero or less refuses no request.
+	//
+	// Once the limit is reached, a request taken spends on average the limit
+	// over the requests the process finishes a second in it, and the slowest
+	// several times that: the requests waiting on a connection of a pool are
+	// not served in the order they arrived (STRESS.md, scenario 10, has the
+	// measurements). A process sets the limit lower when several times that
+	// average comes near the time server.write_timeout gives a request.
+	MaxInFlightRequests int `json:"max_in_flight_requests" mapstructure:"max_in_flight_requests" ini:"max_in_flight_requests" yaml:"max_in_flight_requests"`
 }
 
 func (*Server) setDefaults(v *viper.Viper) {
@@ -109,4 +130,5 @@ func (*Server) setDefaults(v *viper.Viper) {
 	v.SetDefault("server.read_timeout", 15*time.Second)
 	v.SetDefault("server.write_timeout", 15*time.Second)
 	v.SetDefault("server.idle_timeout", 60*time.Second)
+	v.SetDefault("server.max_in_flight_requests", 1000)
 }

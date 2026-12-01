@@ -21,7 +21,7 @@ import (
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/service"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"

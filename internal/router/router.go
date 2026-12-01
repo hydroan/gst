@@ -34,7 +34,7 @@ import (
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/response"
 	"github.com/hydroan/gst/internal/service"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -181,7 +181,8 @@ func Init() error {
 	//   /metrics               The routes that have actually been served, as
 	//                          gin route patterns, and the gRPC methods, with
 	//                          their request counts and latencies by status;
-	//                          how many requests are being answered and how
+	//                          how many requests are being answered, how many
+	//                          were refused for the limit on those, and how
 	//                          many streams are open; the panics the servers
 	//                          recovered from; the events the hubs published
 	//                          and lost; the authorization decisions by
@@ -235,11 +236,13 @@ func Init() error {
 	// Public does not.
 	auth = root.Group("")
 	public = root.Group("")
-	// The mark of a route requiring authentication and the middleware the
-	// project registered go on the groups before any route does: gin fixes
-	// the chain of a route as the route registers. What Attach reports,
-	// whether the project registered a middleware for the authenticated
-	// group, is what warnUnguardedRoutes goes by.
+	// What the framework mounts on the groups itself, the mark of a route
+	// requiring authentication and the limit on the requests answered at
+	// once, and the middleware the project registered go on the groups
+	// before any route does: gin fixes the chain of a route as the route
+	// registers. What Attach reports, whether the project registered a
+	// middleware for the authenticated group, is what warnUnguardedRoutes
+	// goes by.
 	authGuarded.Store(middleware.Attach(
 		func(mid gin.HandlerFunc) {
 			auth.Use(mid)

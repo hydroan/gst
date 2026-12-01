@@ -23,7 +23,7 @@ import (
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/middleware"
 	"github.com/hydroan/gst/internal/requestctx"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"

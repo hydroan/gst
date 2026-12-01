@@ -27,7 +27,7 @@ import (
 	coderwebsocket "github.com/coder/websocket"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
-	"github.com/hydroan/gst/internal/streamctx"
+	"github.com/hydroan/gst/internal/transport/streamctx"
 )
 
 // maxMessageBytes is the largest message a connection reads. A larger one

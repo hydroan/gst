@@ -17,16 +17,25 @@ func TestGetFunctionNameNamesClosureAfterItsConstructor(t *testing.T) {
 	require.Equal(t, "RateLimiter", getFunctionName(ratelimiter.RateLimiter()))
 }
 
-// TestAttachMountsTheMarkFirstAndReportsARegisteredAuthMiddleware pins what
-// Attach hands a router: the mark of a route requiring authentication on the
-// authenticated group ahead of everything, then the registered middlewares,
-// the common ones first, and whether one was registered for the authenticated
-// group, which the mark is not.
-func TestAttachMountsTheMarkFirstAndReportsARegisteredAuthMiddleware(t *testing.T) {
+// TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware
+// pins what Attach hands a router: what the framework mounts itself ahead of
+// everything, the mark of a route requiring authentication on the
+// authenticated group and the limit on the requests answered at once on every
+// API route; then the registered middlewares, the common ones first; and
+// whether one was registered for the authenticated group, which the mark is
+// not.
+func TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware(t *testing.T) {
+	// attached is what a run of Attach handed the router: the groups in the
+	// order each took a middleware, what each of the two took, and what
+	// Attach reported.
+	type attachment struct {
+		order            []string
+		onCommon, onAuth []gin.HandlerFunc
+		guarded          bool
+	}
 	// attach runs Attach on a registry holding what register registers and
-	// nothing else. It returns the groups in the order each took a middleware,
-	// what the authenticated one took, and what Attach reported.
-	attach := func(t *testing.T, register func()) (order []string, onAuth []gin.HandlerFunc, guarded bool) {
+	// nothing else.
+	attach := func(t *testing.T, register func()) (got attachment) {
 		t.Helper()
 		middlewareMu.Lock()
 		wasCommon, wasAuth, wasAttached := commonMiddlewares, authMiddlewares, attached
@@ -38,14 +47,17 @@ func TestAttachMountsTheMarkFirstAndReportsARegisteredAuthMiddleware(t *testing.
 			middlewareMu.Unlock()
 		})
 		register()
-		guarded = Attach(
-			func(gin.HandlerFunc) { order = append(order, "common") },
+		got.guarded = Attach(
 			func(mid gin.HandlerFunc) {
-				order = append(order, "auth")
-				onAuth = append(onAuth, mid)
+				got.order = append(got.order, "common")
+				got.onCommon = append(got.onCommon, mid)
+			},
+			func(mid gin.HandlerFunc) {
+				got.order = append(got.order, "auth")
+				got.onAuth = append(got.onAuth, mid)
 			},
 		)
-		return order, onAuth, guarded
+		return got
 	}
 	// marks reports whether mid leaves the mark on a request it runs on.
 	marks := func(mid gin.HandlerFunc) bool {
@@ -56,21 +68,23 @@ func TestAttachMountsTheMarkFirstAndReportsARegisteredAuthMiddleware(t *testing.
 	pass := func(*gin.Context) {}
 
 	t.Run("no middleware registered for the authenticated group", func(t *testing.T) {
-		order, onAuth, guarded := attach(t, func() { Register(pass) })
+		got := attach(t, func() { Register(pass) })
 
-		require.Equal(t, []string{"auth", "common"}, order)
-		require.True(t, marks(onAuth[0]))
-		require.False(t, guarded, "the mark guards nothing")
+		require.Equal(t, []string{"auth", "common", "common"}, got.order)
+		require.True(t, marks(got.onAuth[0]))
+		require.Equal(t, "inFlightLimit", getFunctionName(got.onCommon[0]))
+		require.False(t, got.guarded, "the mark guards nothing")
 	})
 
 	t.Run("one registered", func(t *testing.T) {
-		order, onAuth, guarded := attach(t, func() {
+		got := attach(t, func() {
 			Register(pass)
 			RegisterAuth(pass)
 		})
 
-		require.Equal(t, []string{"auth", "common", "auth"}, order)
-		require.True(t, marks(onAuth[0]))
-		require.True(t, guarded)
+		require.Equal(t, []string{"auth", "common", "common", "auth"}, got.order)
+		require.True(t, marks(got.onAuth[0]))
+		require.Equal(t, "inFlightLimit", getFunctionName(got.onCommon[0]))
+		require.True(t, got.guarded)
 	})
 }

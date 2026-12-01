@@ -10,7 +10,10 @@ import (
 // menu: projects never mount these pieces themselves — mounting one twice
 // double-counts metrics, double-writes logs or answers CORS twice — so the
 // individual constructors are unexported and the loggers they write to are
-// the ones the logger package builds rather than knobs.
+// the ones the logger package builds rather than knobs. The same holds for
+// what the framework mounts on the groups of the API routes alone (see
+// Attach): every middleware of the framework's own is unexported, and an
+// exported one is for a project to register (see Register and RegisterAuth).
 //
 // Order carries the semantics: tracing and the access logger come first so
 // every refusal downstream still carries a trace id and an access-log line,
