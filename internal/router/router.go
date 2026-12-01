@@ -234,20 +234,19 @@ func Init() error {
 	// one. Auth runs the authentication middleware the project registers,
 	// Public does not.
 	auth = root.Group("")
-	auth.Use(middleware.AuthMarker())
 	public = root.Group("")
-	// The middleware the project registered goes on the groups before any
-	// route does: gin fixes the chain of a route as the route registers.
-	middleware.Attach(
+	// The mark of a route requiring authentication and the middleware the
+	// project registered go on the groups before any route does: gin fixes
+	// the chain of a route as the route registers. What Attach reports,
+	// whether the project registered a middleware for the authenticated
+	// group, is what warnUnguardedRoutes goes by.
+	authGuarded.Store(middleware.Attach(
 		func(mid gin.HandlerFunc) {
 			auth.Use(mid)
 			public.Use(mid)
 		},
-		func(mid gin.HandlerFunc) {
-			auth.Use(mid)
-			authGuarded.Store(true)
-		},
-	)
+		func(mid gin.HandlerFunc) { auth.Use(mid) },
+	))
 
 	return nil
 }
@@ -391,8 +390,8 @@ func register[M gst.Model, REQ gst.Request, RSP gst.Response](router *gin.Router
 
 	// A long-lived stream, the events of an SSE action or the WebSocket
 	// connection of a Stream action, is exempt from the request-scoped
-	// treatment of a response (body capture, circuit breaking, request
-	// timeouts); the registry is how the middlewares concerned recognize one.
+	// treatment of a response (body capture, request timeouts); the registry
+	// is how the middlewares concerned recognize one.
 	if phases[apiaction.SSE] {
 		handle(apiaction.SSE, controller.SSEHandler[M, REQ, RSP](cfg...))
 		middleware.MarkStreamingRoute(apiaction.SSE.HTTPMethod(), endpoint)

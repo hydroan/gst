@@ -39,7 +39,6 @@ import (
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
-	"github.com/hydroan/gst/internal/middleware"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/router"
 	"github.com/hydroan/gst/internal/service"
@@ -157,11 +156,10 @@ func Bootstrap() error {
 // per process.
 var routerAndModulesInitialized atomic.Bool
 
-// InitRouterAndModules initializes the middleware registry and the router that
-// routes and middleware mount on, then mounts the routes of the registered
-// modules. It needs the configuration loaded. It runs once per process: a
-// second call reports an error instead of building the router again under the
-// routes already registered on it.
+// InitRouterAndModules builds the router that routes and middleware mount on,
+// then mounts the routes of the registered modules. It needs the configuration
+// loaded. It runs once per process: a second call reports an error instead of
+// building the router again under the routes already registered on it.
 //
 // Bootstrap runs it as the last step of its setup. A program that only reads
 // what the project and its modules registered, without serving it — the one gg
@@ -169,9 +167,6 @@ var routerAndModulesInitialized atomic.Bool
 func InitRouterAndModules() error {
 	if !routerAndModulesInitialized.CompareAndSwap(false, true) {
 		return errors.New("bootstrap: the router and modules were already initialized in this process")
-	}
-	if err := middleware.Init(); err != nil {
-		return err
 	}
 	if err := router.Init(); err != nil {
 		return err

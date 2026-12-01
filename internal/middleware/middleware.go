@@ -1,9 +1,8 @@
 // Package middleware holds the middleware the framework mounts itself and the
 // machinery that mounts the rest: the built-in chain ahead of every route,
 // the registry Register and RegisterAuth fill, and the registries the router
-// fills as routes register — route parameters and streaming routes — together
-// with the circuit breaker built from configuration at startup. The public
-// middleware package forwards the part a project uses.
+// fills as routes register — route parameters and streaming routes. The
+// public middleware package forwards the part a project uses.
 package middleware
 
 import (
@@ -14,16 +13,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
-	"github.com/hydroan/gst/config"
-	"github.com/sony/gobreaker"
 	"go.uber.org/zap"
 )
 
 var (
-	cb              *gobreaker.CircuitBreaker
-	RouteParamNames *RouteParamsManager
+	// RouteParamNames holds the names of the path parameters of every route,
+	// which the router adds as the routes register and routeParams reads.
+	RouteParamNames = NewRouteParamsManager()
 
 	// middlewareMu guards the three below: the middleware Register and
 	// RegisterAuth keep for Attach, and whether Attach has run.
@@ -92,13 +89,18 @@ func RegisterAuth(middlewares ...gin.HandlerFunc) {
 	}
 }
 
-// Attach hands the registered middlewares to the router being built, in
-// registration order: common attaches one to every API route, auth one to the
-// routes of the authenticated group. It closes the registration: the groups
-// take their routes next.
-func Attach(common, auth func(gin.HandlerFunc)) {
+// Attach hands the router being built what goes on its groups: common
+// attaches a middleware to every API route, auth one to the routes of the
+// authenticated group. The mark of a route requiring authentication goes on
+// the authenticated group first (see authMarker), then the registered
+// middlewares in registration order, the common ones ahead of the ones of the
+// authenticated group. It reports whether a middleware was registered for
+// the authenticated group, which the mark, guarding nothing, is not one of.
+// It closes the registration: the groups take their routes next.
+func Attach(common, auth func(gin.HandlerFunc)) (guarded bool) {
 	middlewareMu.Lock()
 	defer middlewareMu.Unlock()
+	auth(authMarker())
 	for _, middleware := range commonMiddlewares {
 		common(middleware)
 	}
@@ -106,59 +108,7 @@ func Attach(common, auth func(gin.HandlerFunc)) {
 		auth(middleware)
 	}
 	attached = true
-}
-
-// Init builds the circuit breaker from server.circuit_breaker, refusing a
-// configuration the breaker cannot run on, and starts an empty route
-// parameter registry.
-func Init() (err error) {
-	// Init circuit breaker
-	cbCfg := config.App.Server.CircuitBreaker
-	if cbCfg.MaxRequests == 0 {
-		return errors.New("circuit breaker max_requests cannot be 0")
-	}
-	if cbCfg.MinRequests == 0 {
-		return errors.New("circuit breaker min_requests cannot be 0")
-	}
-	if cbCfg.FailureRate <= 0 || cbCfg.FailureRate > 1 {
-		return errors.New("circuit breaker failure_rate must be between 0 and 1")
-	}
-
-	cb = gobreaker.NewCircuitBreaker(gobreaker.Settings{
-		Name:        cbCfg.Name,
-		MaxRequests: cbCfg.MaxRequests,
-		Interval:    cbCfg.Interval,
-		Timeout:     cbCfg.Timeout,
-		ReadyToTrip: func(counts gobreaker.Counts) bool {
-			if counts.Requests < cbCfg.MinRequests {
-				return false
-			}
-			failureRatio := float64(counts.TotalFailures) / float64(counts.Requests)
-			return failureRatio >= cbCfg.FailureRate
-		},
-		OnStateChange: func(name string, from, to gobreaker.State) {
-			zap.S().Infow(
-				"circuit breaker state changed",
-				"name", name,
-				"from", from.String(),
-				"to", to.String(),
-			)
-		},
-	})
-	zap.S().Infow(
-		"circuit breaker initialized",
-		"name", cbCfg.Name,
-		"max_requests", cbCfg.MaxRequests,
-		"min_requests", cbCfg.MinRequests,
-		"failure_rate", cbCfg.FailureRate,
-		"interval", cbCfg.Interval,
-		"timeout", cbCfg.Timeout,
-	)
-
-	// Init route params manager
-	RouteParamNames = NewRouteParamsManager()
-
-	return nil
+	return len(authMiddlewares) > 0
 }
 
 // getFunctionName extracts the function name from a gin.HandlerFunc using

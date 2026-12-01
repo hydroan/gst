@@ -4,12 +4,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
-	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
-	"github.com/sony/gobreaker"
 	"github.com/stretchr/testify/require"
 )
 
@@ -48,38 +45,4 @@ func TestBodyLoggerLeavesStreamingResponseUnwrapped(t *testing.T) {
 
 	require.False(t, streamWrapped, "a streaming response must not be teed into the body log buffer")
 	require.True(t, plainWrapped, "a regular response must still be captured")
-}
-
-func TestCircuitBreakerPassesStreamingRouteThrough(t *testing.T) {
-	originalBreaker := cb
-	t.Cleanup(func() { cb = originalBreaker })
-
-	// A breaker that opens on the first failure and stays open for the whole
-	// test: regular requests are refused, so a streaming request only gets
-	// through when the middleware skips the breaker entirely.
-	cb = gobreaker.NewCircuitBreaker(gobreaker.Settings{
-		Name:        "streaming-test",
-		Timeout:     time.Hour,
-		ReadyToTrip: func(gobreaker.Counts) bool { return true },
-	})
-	_, err := cb.Execute(func() (any, error) { return nil, errors.New("trip the breaker") })
-	require.Error(t, err)
-	require.Equal(t, gobreaker.StateOpen, cb.State())
-
-	MarkStreamingRoute(http.MethodGet, "/api/breaker/stream")
-
-	gin.SetMode(gin.TestMode)
-	router := gin.New()
-	router.Use(CircuitBreaker())
-	handle := func(c *gin.Context) { c.String(http.StatusOK, "ok") }
-	router.GET("/api/breaker/stream", handle)
-	router.GET("/api/breaker/plain", handle)
-
-	stream := httptest.NewRecorder()
-	router.ServeHTTP(stream, httptest.NewRequest(http.MethodGet, "/api/breaker/stream", nil))
-	require.Equal(t, http.StatusOK, stream.Code, "a streaming request must bypass the open breaker")
-
-	plain := httptest.NewRecorder()
-	router.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, "/api/breaker/plain", nil))
-	require.Equal(t, http.StatusServiceUnavailable, plain.Code, "a regular request must still hit the breaker")
 }

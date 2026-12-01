@@ -35,16 +35,3 @@ func Register(middlewares ...gin.HandlerFunc) {
 func RegisterAuth(middlewares ...gin.HandlerFunc) {
 	middleware.RegisterAuth(middlewares...)
 }
-
-// CircuitBreaker returns a middleware that runs each request through the
-// circuit breaker configured under server.circuit_breaker, which the framework
-// builds as it bootstraps. A request counts as failed when its handler writes
-// a response with a 5xx status, or writes nothing and records an error. Once
-// enough requests have been counted and the configured share of them failed,
-// the breaker opens: requests are refused with 503 until its timeout has
-// passed and trial requests succeed again. A request the breaker lets through
-// keeps the answer its handlers gave, failed or not. Requests to streaming
-// routes bypass the breaker.
-func CircuitBreaker() gin.HandlerFunc {
-	return middleware.CircuitBreaker()
-}

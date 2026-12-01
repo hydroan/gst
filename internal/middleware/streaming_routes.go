@@ -10,11 +10,9 @@ import (
 // The streaming route registry names the routes whose responses are
 // long-lived streams: Server-Sent Events and the WebSocket connection of a
 // Stream action. Request-scoped response treatment is wrong for those:
-// capturing the response body would tee an unbounded stream, a circuit
-// breaker would count a healthy connection as one never-returning request
-// and starve its half-open probe budget, and the deadline of a request would
-// tear the stream down mid-flight. The middlewares concerned consult the
-// registry and leave streaming requests alone.
+// capturing the response body would tee an unbounded stream, and the deadline
+// of a request would tear the stream down mid-flight. The middlewares
+// concerned consult the registry and leave streaming requests alone.
 //
 // Routes are marked as they register — the router marks every route
 // registered with the SSE or the Stream phase; tests mark theirs by hand —

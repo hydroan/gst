@@ -30,6 +30,7 @@ func TestMain(m *testing.M) {
 			registerStreamRoutes()
 			registerDocumentedRoute()
 			registerClientIPRoute()
+			registerAuthMarkerRoutes()
 
 			return nil
 		},
