@@ -8,11 +8,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// TestInstallTracingFollowsTracingConfig pins the gate: with tracing
+// TestInstrumentTracingFollowsTracingConfig pins the gate: with tracing
 // configured off the handle stays bare, and with it on the plugin's before
 // and after callbacks sit around every statement verb, which is what makes
 // each statement export a span.
-func TestInstallTracingFollowsTracingConfig(t *testing.T) {
+func TestInstrumentTracingFollowsTracingConfig(t *testing.T) {
 	setTracing := func(t *testing.T, on bool) {
 		t.Helper()
 		original := config.App.OTEL.Enabled
@@ -23,7 +23,7 @@ func TestInstallTracingFollowsTracingConfig(t *testing.T) {
 	t.Run("tracing_off_leaves_the_handle_bare", func(t *testing.T) {
 		setTracing(t, false)
 		db := newSQLiteDB(t)
-		InstallTracing(db)
+		InstrumentTracing(db)
 		for _, c := range pluginCallbacks(db) {
 			require.Nil(t, c.fn, "%s must not be registered", c.name)
 		}
@@ -32,7 +32,7 @@ func TestInstallTracingFollowsTracingConfig(t *testing.T) {
 	t.Run("tracing_on_wraps_every_statement_verb", func(t *testing.T) {
 		setTracing(t, true)
 		db := newSQLiteDB(t)
-		InstallTracing(db)
+		InstrumentTracing(db)
 		for _, c := range pluginCallbacks(db) {
 			require.NotNil(t, c.fn, "%s must be registered", c.name)
 		}

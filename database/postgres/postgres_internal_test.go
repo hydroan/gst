@@ -121,3 +121,15 @@ func TestTranslateTellsTheKeyOfAUniqueViolation(t *testing.T) {
 
 	require.NoError(t, translate(errors.New("connection refused")))
 }
+
+// TestStatusCodeReadsTheSQLSTATECodeOfTheServer pins what a statement that
+// failed is recorded under in the metrics: the SQLSTATE code PostgreSQL
+// answered, found behind what wraps the driver's error too, and no code for
+// an error that is not the server's.
+func TestStatusCodeReadsTheSQLSTATECodeOfTheServer(t *testing.T) {
+	driverErr := &pgconn.PgError{Severity: "ERROR", Code: uniqueViolation, Message: "duplicate key value violates unique constraint"}
+
+	require.Equal(t, "23505", statusCode(driverErr))
+	require.Equal(t, "23505", statusCode(errors.Wrap(driverErr, "failed to create")))
+	require.Empty(t, statusCode(errors.New("conn closed")))
+}

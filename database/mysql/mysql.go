@@ -6,6 +6,7 @@ package mysql
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/dbruntime/dberror"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/tlsconfig"
 	"go.uber.org/zap"
 	"gorm.io/driver/mysql"
@@ -43,10 +45,12 @@ func Init() error {
 // configuration. With tracing configured on, the returned handle carries the
 // GORM OpenTelemetry tracing plugin, so application-held instances passed to
 // DatabaseOn, SelectOn, UnionAllOn, TransactionOn, and CleanupOn are traced
-// like the default database. The pool runs under the connection limits of the
-// [database] configuration, the same ones the default handle runs under. A
-// configuration turning TLS on encrypts every connection of the handle, the
-// replicas' included (see registerTLS).
+// like the default database. Every statement the handle runs is recorded
+// under db_client_operation_duration_seconds (see dbruntime.InstrumentMetrics).
+// The pool runs under the connection limits of the [database] configuration,
+// the same ones the default handle runs under. A configuration turning TLS
+// on encrypts every connection of the handle, the replicas' included (see
+// registerTLS).
 func New(cfg config.MySQL) (*gorm.DB, error) {
 	tlsName, err := registerTLS(cfg)
 	if err != nil {
@@ -65,6 +69,9 @@ func New(cfg config.MySQL) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = dbruntime.InstrumentMetrics(db, metrics.NewDBClientOperationDuration(dbSystemName, cfg.Database, cfg.Host, cfg.Port, defaultPort), statusCode); err != nil {
+		return nil, err
+	}
 	if err = dbruntime.InstallErrorTranslation(db, translate); err != nil {
 		return nil, err
 	}
@@ -73,7 +80,7 @@ func New(cfg config.MySQL) (*gorm.DB, error) {
 		return nil, errors.Wrap(err, "failed to get mysql db")
 	}
 	dbruntime.ConfigurePool(pool)
-	dbruntime.InstallTracing(db)
+	dbruntime.InstrumentTracing(db)
 	return attachReplicas(db, cfg, tlsName)
 }
 
@@ -245,6 +252,25 @@ func registerTLS(cfg config.MySQL) (string, error) {
 		return "", errors.Wrap(err, "failed to register the mysql tls configuration")
 	}
 	return name, nil
+}
+
+// What the statements of a handle are labeled with in the metrics: the name
+// the OpenTelemetry semantic conventions give MySQL, and the port a server
+// listens on by default, which labels no statement.
+const (
+	dbSystemName = "mysql"
+	defaultPort  = 3306
+)
+
+// statusCode returns the error number MySQL answered a statement with, the
+// status code the statement is recorded under in the metrics, and "" for an
+// error that is not the server's.
+func statusCode(err error) string {
+	var driverErr *mysqldriver.MySQLError
+	if !errors.As(err, &driverErr) {
+		return ""
+	}
+	return strconv.FormatUint(uint64(driverErr.Number), 10)
 }
 
 // errCodes are the errors of the constraints a client's data breaks that the

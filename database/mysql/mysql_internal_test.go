@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/go-sql-driver/mysql"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/dbruntime/dberror"
@@ -139,4 +140,16 @@ func TestTranslateTellsTheKeyOfADuplicateEntry(t *testing.T) {
 	var duplicated *dberror.DuplicatedKeyError
 	require.ErrorAs(t, unreadable, &duplicated)
 	require.Empty(t, duplicated.Constraint)
+}
+
+// TestStatusCodeReadsTheErrorNumberOfTheServer pins what a statement that
+// failed is recorded under in the metrics: the error number MySQL answered,
+// found behind what wraps the driver's error too, and no code for an error
+// that is not the server's.
+func TestStatusCodeReadsTheErrorNumberOfTheServer(t *testing.T) {
+	driverErr := &mysql.MySQLError{Number: duplicateEntry, Message: "Duplicate entry 'a' for key 'records.uniq_records_code'"}
+
+	require.Equal(t, "1062", statusCode(driverErr))
+	require.Equal(t, "1062", statusCode(errors.Wrap(driverErr, "failed to create")))
+	require.Empty(t, statusCode(errors.New("invalid connection")))
 }

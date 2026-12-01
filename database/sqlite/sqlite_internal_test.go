@@ -9,6 +9,7 @@ import (
 
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
@@ -175,4 +176,40 @@ func TestBuildDSNKeepsWhatThePathAsked(t *testing.T) {
 		require.Contains(t, dsn, "_cslike=true", "LIKE compares case on the file database as on the in-memory one")
 		require.Contains(t, memoryDSN, "_cslike=true")
 	})
+}
+
+// TestNewRecordsTheStatementsOfTheHandle pins that a handle New opened is
+// measured: a statement it runs is recorded under
+// db_client_operation_duration_seconds as a statement of sqlite, and one the
+// database refused carries the extended result code sqlite answered, 1555
+// for a row colliding with the primary key, which the metrics read before
+// the error translation rewrote the error.
+func TestNewRecordsTheStatementsOfTheHandle(t *testing.T) {
+	collisions := func() uint64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		var recorded uint64
+		for _, family := range families {
+			if family.GetName() != "db_client_operation_duration_seconds" {
+				continue
+			}
+			for _, series := range family.GetMetric() {
+				labels := map[string]string{}
+				for _, label := range series.GetLabel() {
+					labels[label.GetName()] = label.GetValue()
+				}
+				if labels["db_system_name"] == dbSystemName && labels["db_response_status_code"] == "1555" && labels["error_type"] == "1555" {
+					recorded += series.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+		return recorded
+	}
+	db, _ := openMemoryDatabase(t)
+	createSampleTable(t, db, "measured_samples")
+	before := collisions()
+
+	require.Error(t, db.Exec("INSERT INTO measured_samples (id) VALUES (1)").Error)
+
+	require.Equal(t, before+1, collisions())
 }

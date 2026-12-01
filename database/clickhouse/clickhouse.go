@@ -5,11 +5,14 @@ package clickhouse
 
 import (
 	"fmt"
+	"strconv"
 
+	chdriver "github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"go.uber.org/zap"
 	"gorm.io/driver/clickhouse"
 	"gorm.io/gorm"
@@ -35,7 +38,9 @@ func Init() error {
 // New creates and returns a new ClickHouse database connection with the given
 // configuration. With tracing configured on, the returned handle carries the
 // GORM OpenTelemetry tracing plugin, so application-held instances passed to
-// DatabaseOn, SelectOn and UnionAllOn are traced like the default database. The
+// DatabaseOn, SelectOn and UnionAllOn are traced like the default database.
+// Every statement the handle runs is recorded under
+// db_client_operation_duration_seconds (see dbruntime.InstrumentMetrics). The
 // pool runs under the connection limits of the [database] configuration, the
 // same ones the default handle runs under.
 //
@@ -62,13 +67,36 @@ func New(cfg config.Clickhouse) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = dbruntime.InstrumentMetrics(db, metrics.NewDBClientOperationDuration(dbSystemName, cfg.Database, cfg.Host, cfg.Port, defaultPort), statusCode); err != nil {
+		return nil, err
+	}
 	sqlDB, err := db.DB()
 	if err != nil {
 		return nil, errors.Wrap(err, "failed to get clickhouse db")
 	}
 	dbruntime.ConfigurePool(sqlDB)
-	dbruntime.InstallTracing(db)
+	dbruntime.InstrumentTracing(db)
 	return db, nil
+}
+
+// What the statements of a handle are labeled with in the metrics: the name
+// the OpenTelemetry semantic conventions give ClickHouse, and the port a
+// server listens on by default for the protocol the DSN speaks (see
+// buildDSN), which labels no statement.
+const (
+	dbSystemName = "clickhouse"
+	defaultPort  = 9000
+)
+
+// statusCode returns the exception code ClickHouse answered a statement
+// with, the status code the statement is recorded under in the metrics, and
+// "" for an error that is not the server's.
+func statusCode(err error) string {
+	var exception *chdriver.Exception
+	if !errors.As(err, &exception) {
+		return ""
+	}
+	return strconv.Itoa(int(exception.Code))
 }
 
 // buildDSN assembles the clickhouse-go DSN, for example:

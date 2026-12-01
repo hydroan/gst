@@ -14,6 +14,7 @@ import (
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/dbruntime/dberror"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -44,8 +45,10 @@ func Init() error {
 // configuration. With tracing configured on, the returned handle carries the
 // GORM OpenTelemetry tracing plugin, so application-held instances passed to
 // DatabaseOn, SelectOn, UnionAllOn, TransactionOn, and CleanupOn are traced
-// like the default database. The pool runs under the connection limits of the
-// [database] configuration, the same ones the default handle runs under.
+// like the default database. Every statement the handle runs is recorded
+// under db_client_operation_duration_seconds (see dbruntime.InstrumentMetrics).
+// The pool runs under the connection limits of the [database] configuration,
+// the same ones the default handle runs under.
 func New(cfg config.Postgres) (*gorm.DB, error) {
 	// Statements run over pgx's simple protocol — no gorm PrepareStmt, no
 	// pgx statement cache, no server-side statement state; buildDSN explains
@@ -62,6 +65,9 @@ func New(cfg config.Postgres) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = dbruntime.InstrumentMetrics(db, metrics.NewDBClientOperationDuration(dbSystemName, cfg.Database, cfg.Host, cfg.Port, defaultPort), statusCode); err != nil {
+		return nil, err
+	}
 	if err = dbruntime.InstallErrorTranslation(db, translate); err != nil {
 		return nil, err
 	}
@@ -70,7 +76,7 @@ func New(cfg config.Postgres) (*gorm.DB, error) {
 		return nil, errors.Wrap(err, "failed to get postgres db")
 	}
 	dbruntime.ConfigurePool(pool)
-	dbruntime.InstallTracing(db)
+	dbruntime.InstrumentTracing(db)
 	return attachReplicas(db, cfg)
 }
 
@@ -165,6 +171,25 @@ func buildDSN(cfg config.Postgres) string {
 // For example, p w'd becomes 'p w\'d'.
 func dsnValue(s string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
+
+// What the statements of a handle are labeled with in the metrics: the name
+// the OpenTelemetry semantic conventions give PostgreSQL, and the port a
+// server listens on by default, which labels no statement.
+const (
+	dbSystemName = "postgresql"
+	defaultPort  = 5432
+)
+
+// statusCode returns the SQLSTATE code PostgreSQL answered a statement with,
+// the status code the statement is recorded under in the metrics, and "" for
+// an error that is not the server's.
+func statusCode(err error) string {
+	var driverErr *pgconn.PgError
+	if !errors.As(err, &driverErr) {
+		return ""
+	}
+	return driverErr.Code
 }
 
 // errCodes are the errors of the constraints a client's data breaks that the

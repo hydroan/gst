@@ -12,6 +12,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/dbruntime"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"go.uber.org/zap"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -45,15 +46,17 @@ func Init() error {
 // configuration. With tracing configured on, the returned handle carries the
 // GORM OpenTelemetry tracing plugin, so application-held instances passed to
 // DatabaseOn, SelectOn, UnionAllOn, TransactionOn, and CleanupOn are traced
-// like the default database. The pool runs under the connection limits of the
-// [database] configuration narrowed to a single connection, the same as the
-// default handle. Connections open through this package's own driver, which
-// carries the framework's REGEXP implementation and binds every time in UTC;
-// see registerRegexpFunc and utcConn. Every handle on the in-memory database
-// shares the one database of the process, which lives until the process ends;
-// see anchorMemoryDatabase. Built without cgo, the driver is a stub whose
-// connections all fail to open, so New fails with the driver's error saying the
-// binary needs cgo.
+// like the default database. Every statement the handle runs is recorded
+// under db_client_operation_duration_seconds (see dbruntime.InstrumentMetrics),
+// with no database and no server named, the database being a file. The pool
+// runs under the connection limits of the [database] configuration narrowed
+// to a single connection, the same as the default handle. Connections open
+// through this package's own driver, which carries the framework's REGEXP
+// implementation and binds every time in UTC; see registerRegexpFunc and
+// utcConn. Every handle on the in-memory database shares the one database of
+// the process, which lives until the process ends; see anchorMemoryDatabase.
+// Built without cgo, the driver is a stub whose connections all fail to open,
+// so New fails with the driver's error saying the binary needs cgo.
 func New(cfg config.Sqlite) (*gorm.DB, error) {
 	dsn := buildDSN(cfg)
 	if dsn == memoryDSN {
@@ -74,6 +77,9 @@ func New(cfg config.Sqlite) (*gorm.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = dbruntime.InstrumentMetrics(db, metrics.NewDBClientOperationDuration(dbSystemName, "", "", 0, 0), statusCode); err != nil {
+		return nil, err
+	}
 	if err = dbruntime.InstallErrorTranslation(db, translate); err != nil {
 		return nil, err
 	}
@@ -91,9 +97,13 @@ func New(cfg config.Sqlite) (*gorm.DB, error) {
 	// database outlives the pool's connection; see anchorMemoryDatabase.
 	pool.SetMaxIdleConns(1)
 	pool.SetMaxOpenConns(1)
-	dbruntime.InstallTracing(db)
+	dbruntime.InstrumentTracing(db)
 	return db, nil
 }
+
+// dbSystemName is what the statements of a handle are labeled with in the
+// metrics, the name the OpenTelemetry semantic conventions give SQLite.
+const dbSystemName = "sqlite"
 
 // memoryDSN names the in-memory database. Connections sharing its cache
 // share one database, and the name is the same everywhere in a process, so a

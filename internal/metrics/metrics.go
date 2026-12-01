@@ -7,13 +7,16 @@
 // taken twice — ends the process as it starts. What two packages have to
 // write the same lives here, so that neither owns it: a label they share, and
 // the metrics more than one of them records — the streams the server holds
-// (see StreamOpened) and the panics it recovered from (see PanicRecovered).
+// (see StreamOpened), the panics it recovered from (see PanicRecovered) and
+// the operations it runs against a database, an SQL one or Redis (see
+// DBClientOperationDuration).
 //
 // The metrics of what the OpenTelemetry semantic conventions name — an HTTP
-// request served, a gRPC call served — carry the names and the attributes the
-// conventions give them, written the way Prometheus writes a name: the dots
-// are underscores, and the unit follows the name. The metrics of what only
-// the framework has are named gst_<area>_<name>.
+// request served, a gRPC call served, a database operation run — carry the
+// names and the attributes the conventions give them, written the way
+// Prometheus writes a name: the dots are underscores, and the unit follows
+// the name. The metrics of what only the framework has are named
+// gst_<area>_<name>.
 package metrics
 
 // LabelErrorType labels a series with the class of error the operations it

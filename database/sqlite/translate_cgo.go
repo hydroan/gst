@@ -3,6 +3,7 @@
 package sqlite
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/cockroachdb/errors"
@@ -19,6 +20,17 @@ import (
 var errCodes = map[sqlite3.ErrNoExtended]error{
 	sqlite3.ErrConstraintCheck:   gorm.ErrCheckConstraintViolated,
 	sqlite3.ErrConstraintNotNull: dberror.ErrNotNullViolated,
+}
+
+// statusCode returns the extended result code sqlite answered a statement
+// with, the status code the statement is recorded under in the metrics, and
+// "" for an error that is not the database's.
+func statusCode(err error) string {
+	var driverErr sqlite3.Error
+	if !errors.As(err, &driverErr) {
+		return ""
+	}
+	return strconv.Itoa(int(driverErr.ExtendedCode))
 }
 
 // The words sqlite's message for a write colliding with a key opens the key

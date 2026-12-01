@@ -10,3 +10,8 @@ package sqlite
 func translate(error) error {
 	return nil
 }
+
+// statusCode reads no code, for the reason translate recognizes no error.
+func statusCode(error) string {
+	return ""
+}

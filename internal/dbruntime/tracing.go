@@ -7,8 +7,8 @@ import (
 	"gorm.io/gorm"
 )
 
-// InstallTracing instruments a freshly opened handle for tracing when tracing
-// is configured on, the one step every dialect's New shares: from then on
+// InstrumentTracing instruments a freshly opened handle for tracing when
+// tracing is configured on, a step every dialect's New takes: from then on
 // each statement the handle runs exports a span parented on the statement's
 // context, which is how SQL spans nest under the framework's database
 // operation spans. A failure only warns: tracing is an observability aid,
@@ -26,7 +26,7 @@ import (
 // consults first. The plugin binds its tracer when installed, so a handle
 // opened with tracing off stays untraced whatever the process does
 // afterwards.
-func InstallTracing(db *gorm.DB) {
+func InstrumentTracing(db *gorm.DB) {
 	if !config.App.OTEL.Enabled {
 		return
 	}
