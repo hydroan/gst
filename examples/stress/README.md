@@ -33,6 +33,12 @@ bash examples/stress/scripts/build.sh
 bash -c 'source examples/stress/scripts/lib.sh && infra_up'
 ```
 
+- 容器是新建的时，先起停一次服务：第一次启动建表并播种账号，场景脚本开头的灌数据要用到这些表。
+
+```bash
+bash -c 'source examples/stress/scripts/lib.sh && start_server init && stop_server'
+```
+
 ## 跑一个场景
 
 每个脚本开头的注释说明它压什么、数据怎么灌。`OUT` 指定结果目录，`ROWS` 指定 products 行数：
@@ -42,6 +48,10 @@ OUT=examples/stress/out/s2 ROWS=100000 bash examples/stress/scripts/s2_data.sh
 ```
 
 结果目录里：`run.log` 每轮一行 `RESULT`（QPS、分位、非 200、服务 CPU 核与每请求微秒，以及这一轮里服务日志的 ERROR、WARN、慢 SQL 告警条数）和 `ALLOCS`（每请求分配）；`results.tsv`、`allocs.tsv` 是同样的数字按列排好；`*.txt` 是 hey 或 k6 的原始输出，旁边的 `.idle`、`.ps` 是压测中每秒的整机空闲和每 10 秒最忙的进程；`cpu_*.pb.gz`、`allocs_*.pb.gz` 是 profile，`scripts/analyze.sh <OUT> <name>…` 把它们转成文本报告。
+
+8080 端口被别的程序占着时，在命令前加 `HTTP_PORT=18080` 换一个端口。
+
+服务默认同时最多处理 1000 个请求（`server.max_in_flight_requests`），各场景固定 50 个并发，够不着它。要量服务一个请求都不拒绝时的表现，在命令前加 `SERVER_MAX_IN_FLIGHT_REQUESTS=0`，脚本起的服务会带上它；第 10 节自己把默认上限和不设上限两种都压一遍。
 
 ## 跑整条链路
 
