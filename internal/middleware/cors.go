@@ -18,10 +18,9 @@ func cors() gin.HandlerFunc {
 
 		// A preflight is answered with a bare status by protocol: the headers
 		// set above are the whole answer, and 204 states there is no body to
-		// read. This is why the file is excluded from the lint rule that sends
-		// every other refusal through response.Abort.
+		// read.
 		if c.Request.Method == http.MethodOptions {
-			c.AbortWithStatus(http.StatusNoContent)
+			c.AbortWithStatus(http.StatusNoContent) //nolint:forbidigo // A preflight has no body to put the envelope in.
 			return
 		}
 	}
