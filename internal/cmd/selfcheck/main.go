@@ -192,6 +192,28 @@
 // a histogram constructor of client_golang's anywhere else in the framework,
 // test files excepted.
 //
+// # Import sides
+//
+// What a project and the framework both use lives in an internal package,
+// and a public package forwards the part a project uses, so such a name is
+// reachable two ways. checkImportSide leaves each file one. A file written
+// as project code, a godoc example, a module source or its test, a source
+// file a module manifest names or a program gg builds inside a project,
+// imports no internal package but the module sources. Every other file, the
+// other tests among them, is the framework's own and imports the internal
+// package: it
+// imports a public package that forwards only as an external test of that
+// package, or for a name the package declares itself, and then spells what
+// the package forwards through it, never importing the internal package of
+// the same name beside it. A name of a module source is spelt through the
+// source in every file, never through the public package of the module
+// forwarding it, which a copied module leaves behind. An import the check
+// would report says why it
+// stands at the end of its line, //gst:import <reason>. golangci-lint's
+// depguard matches the path of a file against patterns: it cannot tell a
+// name a package forwards from one it declares, nor the public package
+// from the internal one in a directory of the same name.
+//
 // # Layout
 //
 // Each check lives in the file named after it, testplacement.go for the
@@ -242,6 +264,7 @@ var checks = []check{
 	{name: "msgreach", run: checkMsgReach},
 	{name: "translations", run: checkTranslations},
 	{name: "histograms", run: checkHistograms},
+	{name: "importside", run: checkImportSide},
 }
 
 func main() {

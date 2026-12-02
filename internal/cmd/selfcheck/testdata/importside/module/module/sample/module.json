@@ -1,0 +1,5 @@
+{
+  "copy": {
+    "middleware": [{"sourceFile": "mw/sample.go", "scope": "auth", "handler": "Sample"}]
+  }
+}
