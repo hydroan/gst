@@ -13,12 +13,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-type column struct{}
-
-func (cs *column) QueryColumns(query map[string][]string, tableName string, columns []string, db ...*gorm.DB) (map[string][]string, error) {
-	return queryColumnsWithQuery(tableName, columns, query, db...)
-}
-
 // deletedAtColumn is the soft-delete timestamp a framework model carries; a
 // row that has it set is not an answer to what values a column holds now.
 const deletedAtColumn = "deleted_at"

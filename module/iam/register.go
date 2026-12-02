@@ -11,6 +11,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/model"
+	"github.com/hydroan/gst/internal/module"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamprofile "github.com/hydroan/gst/internal/modulemodel/iam/profile"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
@@ -19,7 +20,6 @@ import (
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	serviceiamuser "github.com/hydroan/gst/internal/moduleservice/iam/user"
 	"github.com/hydroan/gst/internal/router"
-	"github.com/hydroan/gst/module"
 )
 
 // Register registers IAM models and API routes.

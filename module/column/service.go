@@ -15,5 +15,5 @@ func (s *srv) Get(ctx *gst.ServiceContext, req *empty) (rsp, error) {
 		log.Warnw("not register table", "table", table)
 	}
 
-	return new(column).QueryColumns(ctx.Query(), table, columns)
+	return queryColumnsWithQuery(table, columns, ctx.Query())
 }

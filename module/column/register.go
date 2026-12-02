@@ -8,7 +8,7 @@ import (
 	"maps"
 
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/module"
+	"github.com/hydroan/gst/internal/module"
 )
 
 var tableColumns = make(map[string][]string)

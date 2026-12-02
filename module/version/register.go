@@ -1,10 +1,10 @@
 // Package versionmod provides the version API module; the name avoids
-// conflicting with the standard library "runtime/version" package.
+// conflicting with the standard library package go/version.
 package versionmod
 
 import (
 	"github.com/hydroan/gst/internal/apiaction"
-	"github.com/hydroan/gst/module"
+	"github.com/hydroan/gst/internal/module"
 )
 
 // Register registers the version module.
@@ -15,5 +15,5 @@ import (
 // Routes:
 //   - GET /api/version
 func Register() {
-	module.Use(module.NewWrapper("version", true, &VersionService{}), module.Resource(apiaction.List))
+	module.Use(module.NewWrapper("version", true, &versionService{}), module.Resource(apiaction.List))
 }

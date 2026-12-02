@@ -4,8 +4,7 @@ import "io"
 
 // Request and Response are the framework-facing types of one action's request
 // and response payloads. They constrain the REQ and RSP type parameters of
-// Service and Module; the concrete types are declared per action by the model
-// layer.
+// Service; the concrete types are declared per action by the model layer.
 type (
 	Request  any
 	Response any
@@ -94,29 +93,6 @@ type Service[M Model, REQ Request, RSP Response] interface {
 	Filter(*ServiceContext, M, QueryOptions) (M, QueryOptions, error)
 
 	Logger
-}
-
-// Module describes a registered API module: route metadata, auth exposure,
-// resource parameter name, and the service implementation used by controllers.
-//
-// Type Parameters:
-//   - M: Model type that implements Model interface
-//   - REQ: Request type for API operations
-//   - RSP: Response type for API operations
-type Module[M Model, REQ Request, RSP Response] interface {
-	// Service returns the service instance that handles business logic for this
-	// module.
-	Service() Service[M, REQ, RSP]
-
-	// Route returns the base API path for this module's endpoints.
-	Route() string
-
-	// Public determines whether the API endpoints are public or require
-	// authentication.
-	Public() bool
-
-	// Param returns the URL parameter name used for resource identification.
-	Param() string
 }
 
 // ControllerConfig customizes how router.Register builds an internal handler

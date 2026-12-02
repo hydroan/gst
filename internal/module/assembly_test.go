@@ -41,6 +41,26 @@ var moduleTreeImportPrefixes = []string{
 	"github.com/hydroan/gst/internal/moduleservice/",
 }
 
+// moduleManifestPaths returns the path of the copy manifest of every module
+// that declares one, keyed by module name. The manifest of a module lies in
+// the directory of its package.
+func moduleManifestPaths(t *testing.T) map[string]string {
+	t.Helper()
+
+	paths := make(map[string]string)
+	for _, pkg := range golist.Packages(t, frameworkImportPrefix+"module/...") {
+		path := filepath.Join(pkg.Dir, moduleManifestFilename)
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			// Not every module is copyable; only a manifest makes it one.
+			continue
+		}
+		paths[filepath.Base(pkg.Dir)] = path
+	}
+	require.NotEmpty(t, paths, "no module manifest was found to validate")
+
+	return paths
+}
+
 // copyableModuleManifests returns every module that declares a copy manifest,
 // keyed by module name. Only copyable modules are subject to the rules here:
 // an add-only module is always linked through the Register call the project
@@ -48,25 +68,15 @@ var moduleTreeImportPrefixes = []string{
 func copyableModuleManifests(t *testing.T) map[string]moduleManifest {
 	t.Helper()
 
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
-
 	manifests := make(map[string]moduleManifest)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		raw, readErr := os.ReadFile(filepath.Join(entry.Name(), moduleManifestFilename))
-		if os.IsNotExist(readErr) {
-			continue
-		}
-		require.NoError(t, readErr)
+	for name, path := range moduleManifestPaths(t) {
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
 
 		var manifest moduleManifest
 		require.NoError(t, json.Unmarshal(raw, &manifest))
-		manifests[entry.Name()] = manifest
+		manifests[name] = manifest
 	}
-	require.NotEmpty(t, manifests, "no copyable module was found to validate")
 
 	return manifests
 }
@@ -107,7 +117,7 @@ func parseModulePackages(t *testing.T, pattern string) map[string]*ast.File {
 func TestCopyableModuleServicesInstallNoHookFromInit(t *testing.T) {
 	for name := range copyableModuleManifests(t) {
 		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join("..", "internal", "moduleservice", name)
+			dir := filepath.Join("..", "moduleservice", name)
 			if _, err := os.Stat(dir); os.IsNotExist(err) {
 				return
 			}
@@ -386,7 +396,7 @@ func importPathsByLocalName(file *ast.File) map[string]string {
 func TestCopyableModuleServiceTreesAreSelfContained(t *testing.T) {
 	for name := range copyableModuleManifests(t) {
 		t.Run(name, func(t *testing.T) {
-			root := filepath.Join("..", "internal", "moduleservice", name)
+			root := filepath.Join("..", "moduleservice", name)
 			if _, err := os.Stat(root); os.IsNotExist(err) {
 				return
 			}
@@ -420,7 +430,7 @@ func TestModuleMiddlewareSourcesImportPublicFrameworkPackages(t *testing.T) {
 	for name, manifest := range copyableModuleManifests(t) {
 		t.Run(name, func(t *testing.T) {
 			for _, mw := range manifest.Copy.Middleware {
-				source := filepath.Join("..", filepath.FromSlash(mw.SourceFile))
+				source := filepath.Join("..", "..", filepath.FromSlash(mw.SourceFile))
 				file, err := parser.ParseFile(token.NewFileSet(), source, nil, parser.ImportsOnly)
 				require.NoError(t, err)
 				for _, spec := range file.Imports {

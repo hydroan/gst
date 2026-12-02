@@ -40,10 +40,10 @@ import (
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
+	"github.com/hydroan/gst/internal/module"
 	"github.com/hydroan/gst/internal/router" //nolint:depguard // bootstrap wires both listeners.
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/tracing"
-	"github.com/hydroan/gst/module"
 	gstredis "github.com/hydroan/gst/redis"
 	"go.uber.org/zap"
 )

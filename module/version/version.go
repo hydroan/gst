@@ -42,12 +42,13 @@ type VersionRsp struct {
 	Timestamp   int64  `json:"timestamp"`   // Current server timestamp
 }
 
-type VersionService struct {
+// versionService serves the version route.
+type versionService struct {
 	service.Base[*Version, *Version, *VersionRsp]
 }
 
 // List returns version information including build details and runtime info
-func (l *VersionService) List(ctx *gst.ServiceContext, req *Version) (rsp *VersionRsp, err error) {
+func (l *versionService) List(ctx *gst.ServiceContext, req *Version) (rsp *VersionRsp, err error) {
 	appInfo := config.App.AppInfo
 
 	// Calculate uptime in seconds

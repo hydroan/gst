@@ -64,29 +64,16 @@ type moduleManifest struct {
 // green — the copy suite deliberately runs on synthetic fixture modules so the
 // tooling never depends on which business modules exist.
 //
-// The test lives here, beside the modules, for the same reason: deleting a
+// The test walks the modules the tree has for the same reason: deleting a
 // module removes it from this walk instead of breaking a tooling test.
 func TestModuleManifestsMatchFrameworkTree(t *testing.T) {
-	frameworkRoot := ".."
+	frameworkRoot := filepath.Join("..", "..")
 
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
+	for name, manifestPath := range moduleManifestPaths(t) {
+		raw, err := os.ReadFile(manifestPath)
+		require.NoError(t, err)
 
-	checked := 0
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		manifestPath := filepath.Join(entry.Name(), moduleManifestFilename)
-		raw, readErr := os.ReadFile(manifestPath)
-		if os.IsNotExist(readErr) {
-			// Not every module is copyable; only a manifest makes it one.
-			continue
-		}
-		require.NoError(t, readErr)
-		checked++
-
-		t.Run(entry.Name(), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			requireKnownManifestKeys(t, manifestPath, raw)
 
 			var manifest moduleManifest
@@ -113,7 +100,6 @@ func TestModuleManifestsMatchFrameworkTree(t *testing.T) {
 			}
 		})
 	}
-	require.Positive(t, checked, "no module manifest was found to validate")
 }
 
 // requireCompilesAlone pins that the file at path compiles on its own, the
@@ -242,26 +228,17 @@ func requireFrameworkPackageFunc(t *testing.T, frameworkRoot, manifestPath, impo
 // listener gets under a name the gRPC listener gets under the same, from a
 // file found at the same place.
 func TestModuleHandlersMatchAcrossTransports(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	require.NoError(t, err)
 	paired := 0
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		manifestPath := filepath.Join(entry.Name(), moduleManifestFilename)
-		raw, readErr := os.ReadFile(manifestPath)
-		if os.IsNotExist(readErr) {
-			continue
-		}
-		require.NoError(t, readErr)
+	for name, manifestPath := range moduleManifestPaths(t) {
+		raw, err := os.ReadFile(manifestPath)
+		require.NoError(t, err)
 		var manifest moduleManifest
 		require.NoError(t, json.Unmarshal(raw, &manifest), "%s is not valid JSON", manifestPath)
 		if len(manifest.Copy.Middleware) == 0 || len(manifest.Copy.Interceptors) == 0 {
 			continue
 		}
 		paired++
-		t.Run(entry.Name(), func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			require.Len(t, manifest.Copy.Interceptors, len(manifest.Copy.Middleware), "%s: one interceptor per middleware", manifestPath)
 			for i, mw := range manifest.Copy.Middleware {
 				ic := manifest.Copy.Interceptors[i]

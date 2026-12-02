@@ -8,9 +8,9 @@ import (
 	"github.com/hydroan/gst/authn"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/model"
+	"github.com/hydroan/gst/internal/module"
 	modelmfa "github.com/hydroan/gst/internal/modulemodel/mfa"
 	servicemfa "github.com/hydroan/gst/internal/moduleservice/mfa"
-	"github.com/hydroan/gst/module"
 )
 
 // Register wires TOTP-based MFA into the application.

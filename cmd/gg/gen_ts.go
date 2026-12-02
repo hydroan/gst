@@ -48,12 +48,11 @@ writes. Import, Export, SSE and Stream actions are not in it.
 The directory is kept in step with the models: what an earlier run generated for
 a model that is now gone is removed.
 
-The routes registered at run time are covered too, the ones module.Use
-registers from the project's module package and the ones of the framework
-modules that package registers, through gg module add or by hand: the types of
-a framework module go where a copy of the module would put them, iam/account.ts
-for the accounts of the iam module. Their routes are not in the route table:
-a module names its path as the process starts.`,
+The routes registered at run time are covered too, the ones of the framework
+modules the project's module package registers, through gg module add or by
+hand: the types of a framework module go where a copy of the module would put
+them, iam/account.ts for the accounts of the iam module. Their routes are not
+in the route table: a module names its path as the process starts.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return genTypeScriptRun()
@@ -228,10 +227,11 @@ func uniqueTypeScriptRoots(roots []ts.TypeRef) []ts.TypeRef {
 }
 
 // Where the framework keeps what its modules are made of, by import path: the
-// module package, whose Use registers a route and whose tree holds a package
-// per module, and the tree of the modules' models.
+// tree holding a package per module, the package whose Use registers a
+// route, and the tree of the modules' models.
 const (
 	frameworkModuleTree = ggconst.ImportPathGst + "/" + ggconst.DirModule
+	moduleUsePackage    = ggconst.ImportPathGst + "/internal/" + ggconst.DirModule
 	funcModuleUse       = "Use"
 	frameworkModelTree  = ggconst.ImportPathGst + "/" + ggconst.DirModuleModel
 )
@@ -254,10 +254,10 @@ func typeScriptDeclaredTrees(roots []ts.TypeRef) []string {
 
 // typeScriptModuleRoots returns the types the routes registered at run time
 // exchange as JSON: the request and response types of every module.Use in
-// the project's module package, and in every framework module package whose
-// Register that package refers to, which is how gg module add registers a
-// module. A project without a module package registers none. modulePath is
-// the project's module path.
+// every framework module package whose Register the project's module package
+// refers to, which is how gg module add registers a module. A project
+// without a module package registers none. modulePath is the project's
+// module path.
 //
 // For a module package holding
 //
@@ -272,9 +272,9 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 	if !hasGoSources(ggconst.DirModule) {
 		return nil, nil
 	}
-	// The packages holding the calls are type-checked from source, for the
-	// type arguments of the calls; what they import is read from compiled
-	// export data.
+	// The packages are type-checked from source: the project's for the
+	// modules it registers, theirs for the type arguments of the calls. What
+	// they import is read from compiled export data.
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports |
 			packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
@@ -286,6 +286,9 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 	}
 	var registered []string
 	for _, pkg := range loaded {
+		if len(pkg.Errors) > 0 {
+			return nil, errors.Newf("%s does not type-check: %s", pkg.PkgPath, pkg.Errors[0].Error())
+		}
 		for _, obj := range pkg.TypesInfo.Uses {
 			if fn, ok := obj.(*types.Func); ok && fn.Name() == ggconst.FuncRegister && fn.Pkg() != nil &&
 				strings.HasPrefix(fn.Pkg().Path(), frameworkModuleTree+"/") {
@@ -293,13 +296,12 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 			}
 		}
 	}
-	if len(registered) > 0 {
-		slices.Sort(registered)
-		modules, loadErr := packages.Load(cfg, slices.Compact(registered)...)
-		if loadErr != nil {
-			return nil, loadErr
-		}
-		loaded = append(loaded, modules...)
+	if len(registered) == 0 {
+		return nil, nil
+	}
+	slices.Sort(registered)
+	if loaded, err = packages.Load(cfg, slices.Compact(registered)...); err != nil {
+		return nil, err
 	}
 
 	var roots []ts.TypeRef
@@ -309,7 +311,7 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 		}
 		for id, instance := range pkg.TypesInfo.Instances {
 			fn, ok := pkg.TypesInfo.Uses[id].(*types.Func)
-			if !ok || fn.Name() != funcModuleUse || fn.Pkg() == nil || fn.Pkg().Path() != frameworkModuleTree {
+			if !ok || fn.Name() != funcModuleUse || fn.Pkg() == nil || fn.Pkg().Path() != moduleUsePackage {
 				continue
 			}
 			// The type arguments of module.Use: the model, the request and
@@ -328,8 +330,8 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 // module.Use names: the type declared at package scope it is, or points to,
 // as {PkgPath: "github.com/hydroan/gst/module/version", Name: "VersionRsp"}
 // for *versionmod.VersionRsp. An alias a framework module package declares
-// forwards a
-// type of the module's models, and the root is the type it forwards:
+// forwards a type of the module's models, and the root is the type it
+// forwards:
 // {PkgPath: "github.com/hydroan/gst/internal/modulemodel/authz", Name: "Role"}
 // for *authz.Role. A type that carries no data (see isEmptyModel) is no root,
 // and neither is one written out without a name of its own, which has no

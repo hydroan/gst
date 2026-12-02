@@ -10,8 +10,7 @@ type Model = gst.Model
 
 // Request and Response are the framework-facing types of one action's request
 // and response payloads. They constrain the REQ and RSP type parameters of
-// Service and Module; the concrete types are declared per action by the model
-// layer.
+// Service; the concrete types are declared per action by the model layer.
 type (
 	Request = gst.Request
 
@@ -37,10 +36,6 @@ type ClientStream[REQ Request] = gst.ClientStream[REQ]
 // declaring both a StreamingPayload and a StreamingResult: Recv and Send
 // as on the two above, independent of each other.
 type BidiStream[REQ Request, RSP Response] = gst.BidiStream[REQ, RSP]
-
-// Module describes a registered API module: route metadata, auth exposure,
-// resource parameter name, and the service implementation used by controllers.
-type Module[M Model, REQ Request, RSP Response] = gst.Module[M, REQ, RSP]
 
 // ControllerConfig customizes how router.Register builds an internal handler
 // for a route. It is the public configuration surface for controller behavior;

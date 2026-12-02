@@ -19,6 +19,7 @@ package module
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -103,6 +104,29 @@ func Init() error {
 	return nil
 }
 
+// Module describes a registered API module: route metadata, auth exposure,
+// resource parameter name, and the service implementation used by controllers.
+//
+// Type Parameters:
+//   - M: Model type that implements gst.Model
+//   - REQ: Request type for API operations
+//   - RSP: Response type for API operations
+type Module[M gst.Model, REQ gst.Request, RSP gst.Response] interface {
+	// Service returns the service instance that handles business logic for this
+	// module.
+	Service() gst.Service[M, REQ, RSP]
+
+	// Route returns the base API path for this module's endpoints.
+	Route() string
+
+	// Public determines whether the API endpoints are public or require
+	// authentication.
+	Public() bool
+
+	// Param returns the URL parameter name used for resource identification.
+	Param() string
+}
+
 // Use registers a module with the framework: its model and its service at
 // once, and its routes, one for every phase of the route options, when Init
 // runs, the router groups they mount on being built only then.
@@ -113,7 +137,7 @@ func Init() error {
 //   - RSP: Response type for API operations
 //
 // Parameters:
-//   - mod: Module instance implementing gst.Module[M, REQ, RSP]
+//   - mod: The module to register.
 //   - options: Route options created by Resource or Exact.
 //
 // Routes are registered based on mod.Route() and mod.Param().
@@ -122,7 +146,7 @@ func Init() error {
 // A package init function calls it, typically through the Register function
 // of the module. A call once Init has run panics: nothing is left to mount
 // the routes of the module.
-func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], options ...UseOption) {
+func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod Module[M, REQ, RSP], options ...UseOption) {
 	// The route registers by the path it is served at, however the module
 	// spells it; see apiaction.APIPath.
 	route := apiaction.APIPath(mod.Route())
@@ -139,7 +163,9 @@ func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, 
 	if initialized {
 		panic(fmt.Sprintf("module: Use of route %q after Init; register modules in package init functions", route))
 	}
-	if registersModel(options) {
+	// A module serving a phase under the resource layout registers its model
+	// as well.
+	if slices.ContainsFunc(options, func(option UseOption) bool { return option.mode == useRouteModeResource }) {
 		model.Register[M]()
 	}
 	for _, option := range options {
@@ -159,15 +185,6 @@ func Use[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, 
 	}
 }
 
-func registersModel(options []UseOption) bool {
-	for _, option := range options {
-		if option.mode == useRouteModeResource {
-			return true
-		}
-	}
-	return false
-}
-
 // resourceRoute returns the raw route string of the phase under the resource
 // layout, the layout gg gen registers a generated project's routes by (see
 // apiaction.RouteSuffix). Service registration and router registration both
@@ -182,7 +199,7 @@ func resourceRoute(route, param string, phase apiaction.Phase) string {
 
 // registerResourceRouter registers the route of phase under the resource
 // layout; an action on one row reads the row's id from the route's parameter.
-func registerResourceRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], route, param string, phase apiaction.Phase) {
+func registerResourceRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod Module[M, REQ, RSP], route, param string, phase apiaction.Phase) {
 	var cfg *gst.ControllerConfig[M]
 	if item := ":" + param; apiaction.RouteSuffix(phase, item) == item {
 		cfg = &gst.ControllerConfig[M]{ParamName: param}
@@ -193,7 +210,7 @@ func registerResourceRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod 
 // registerRouter registers an HTTP route with the appropriate router based on
 // mod.Public(). If mod.Public() returns true, registers with public router;
 // otherwise with authenticated router.
-func registerRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod gst.Module[M, REQ, RSP], route string, cfg *gst.ControllerConfig[M], phase apiaction.Phase) {
+func registerRouter[M gst.Model, REQ gst.Request, RSP gst.Response](mod Module[M, REQ, RSP], route string, cfg *gst.ControllerConfig[M], phase apiaction.Phase) {
 	if mod.Public() {
 		// Register with public router - no authentication required
 		router.Register[M, REQ, RSP](router.Public(), route, cfg, phase)

@@ -6,8 +6,8 @@ package authz
 import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/model"
+	"github.com/hydroan/gst/internal/module"
 	serviceauthz "github.com/hydroan/gst/internal/moduleservice/authz"
-	"github.com/hydroan/gst/module"
 )
 
 // Register registers RBAC authorization modules.

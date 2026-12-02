@@ -95,35 +95,38 @@ import (
 // releases module registration, and registering mounts its routes on the
 // router, so the program has to bring up the router and the modules and wait
 // for their registration: bootstrap.InitRouterAndModules. Run against a
-// project that registers a module, the schema dump lists the module's table.
-// The framework's build compiles the program; this is what pins that it
-// still runs against the framework.
+// project that registers a module, the schema dump lists the module's tables
+// beside the project's own. The framework's build compiles the program; this
+// is what pins that it still runs against the framework.
 func TestMigrateSchemaProgramReadsTheTablesModulesRegister(t *testing.T) {
 	if !newMigrateSampleProject(t) {
 		return
 	}
+	writeProjectFile(t, filepath.Join(ggconst.DirModule, ggconst.DirModule+".go"), migrateSampleModule)
 
 	out := runMigrateSchemaProgramForTest(t, "", nil)
 
-	if !strings.Contains(out, "CREATE TABLE `samples`") {
-		t.Fatalf("expected the schema dump to create the table the module registers, got:\n%s", out)
+	for _, want := range []string{"CREATE TABLE `roles`", "CREATE TABLE `samples`"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("expected the schema dump to contain %q, the table the module registers beside the project's own, got:\n%s", want, out)
+		}
 	}
 }
 
 // TestMigrateSchemaProgramReadsTheModelsItsSourceDeclares pins that with a
 // source, the program dumps the registered models declared in the files gg
-// listed under it: here the module package, which declares the model it
+// listed under it: here the model package, which declares the model it
 // registers.
 func TestMigrateSchemaProgramReadsTheModelsItsSourceDeclares(t *testing.T) {
 	if !newMigrateSampleProject(t) {
 		return
 	}
-	files, err := migrateSourceFiles(ggconst.DirModule, gghelper.NewProjectIgnore())
+	files, err := migrateSourceFiles(ggconst.DirModel, gghelper.NewProjectIgnore())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	out := runMigrateSchemaProgramForTest(t, ggconst.DirModule, files)
+	out := runMigrateSchemaProgramForTest(t, ggconst.DirModel, files)
 
 	if !strings.Contains(out, "CREATE TABLE `samples`") {
 		t.Fatalf("expected the schema dump to create the table of the model the source declares, got:\n%s", out)
@@ -482,7 +485,7 @@ func TestMigrateSourceFiles(t *testing.T) {
 }
 
 // newMigrateSampleProject creates a project for the migration program tests
-// whose module package registers migrateSampleModule's model, and pins the
+// whose model package registers migrateSampleModel's model, and pins the
 // dialect the dump is rendered in: the program reads the environment, so a
 // DATABASE_TYPE set where the tests run cannot change what the assertions
 // read. It reports whether the test goes on, the way newGenProject does.
@@ -496,8 +499,8 @@ func newMigrateSampleProject(t *testing.T) bool {
 	t.Setenv("DATABASE_TYPE", "sqlite")
 	for _, dir := range ggconst.ProjectImportDirs {
 		content := "package " + dir + "\n"
-		if dir == ggconst.DirModule {
-			content = migrateSampleModule
+		if dir == ggconst.DirModel {
+			content = migrateSampleModel
 		}
 		writeProjectFile(t, filepath.Join(projectDir, dir, dir+".go"), content)
 	}
@@ -633,15 +636,11 @@ func requireOnlySchemaSnapshotWritten(t *testing.T, before map[string]string) {
 	}
 }
 
-// migrateSampleModule is the module package of a project that registers one
-// module of its own, whose model has a table.
-const migrateSampleModule = `package module
+// migrateSampleModel is the model package of a project declaring one model
+// with a table, registered the way gg gen registers the models of a project.
+const migrateSampleModel = `package model
 
-import (
-	"github.com/hydroan/gst/model"
-	gstmodule "github.com/hydroan/gst/module"
-	"github.com/hydroan/gst/service"
-)
+import "github.com/hydroan/gst/model"
 
 type Sample struct {
 	Name string ` + "`json:\"name\"`" + `
@@ -651,12 +650,19 @@ type Sample struct {
 
 func (Sample) TableName() string { return "samples" }
 
-type SampleService struct {
-	service.Base[*Sample, *Sample, *Sample]
+func init() {
+	model.Register[*Sample]()
 }
+`
+
+// migrateSampleModule is the module package of a project registering a
+// framework module whose models have tables.
+const migrateSampleModule = `package module
+
+import "github.com/hydroan/gst/module/authz"
 
 func init() {
-	gstmodule.Use(gstmodule.NewWrapper[*Sample, *Sample, *Sample]("samples", false, &SampleService{}), gstmodule.Resource(service.List))
+	authz.Register()
 }
 `
 

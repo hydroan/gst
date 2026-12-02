@@ -4,8 +4,8 @@ package email
 
 import (
 	"github.com/hydroan/gst/internal/apiaction"
+	"github.com/hydroan/gst/internal/module"
 	serviceemail "github.com/hydroan/gst/internal/moduleservice/email"
-	"github.com/hydroan/gst/module"
 )
 
 // Register registers email verification, password reset, and email change
