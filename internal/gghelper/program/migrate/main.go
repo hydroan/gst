@@ -28,9 +28,8 @@ import (
 	"github.com/hydroan/gst/model"
 
 	// bootstrap links every framework package the running service links, so
-	// this program sees the same registrations, and brings up the router and
-	// the modules the way the service does.
-	"github.com/hydroan/gst/bootstrap"
+	// this program sees the same registrations.
+	_ "github.com/hydroan/gst/bootstrap"
 )
 
 // The flags gg passes: the project's module path, the mode, for a schema
@@ -71,10 +70,9 @@ func main() {
 	flag.BoolVar(&migrateColor, "color", false, "color the output, for a terminal that takes colors")
 	flag.Parse()
 
-	// Load the configuration and initialize the router and modules, with
-	// stdout suppressed during initialization to avoid cluttering the
-	// migration output.
-	initConfigRouterAndModules()
+	// Load the configuration, with stdout suppressed meanwhile to avoid
+	// cluttering the migration output.
+	initConfig()
 
 	// Collect all registered models.
 	models := deduplicateModels(model.RegisteredModels())
@@ -126,11 +124,11 @@ func exitWithError(err error) {
 	os.Exit(1)
 }
 
-// initConfigRouterAndModules loads the configuration and initializes the router
-// and modules (see bootstrap.InitRouterAndModules), so every model the project
-// and its modules register is in. It temporarily suppresses stdout to prevent
-// initialization logs from appearing in the console.
-func initConfigRouterAndModules() {
+// initConfig loads the configuration and holds it to what the service holds
+// it to. The models need nothing more: the project and its modules register
+// them from package init functions. It temporarily suppresses stdout to
+// prevent initialization logs from appearing in the console.
+func initConfig() {
 	oldStdout := os.Stdout
 	null, err := os.Open(os.DevNull)
 	if err != nil {
@@ -155,9 +153,6 @@ func initConfigRouterAndModules() {
 	// names none by default.
 	if config.App.Database.Type == "" {
 		exitWithError(errors.Newf("no database is configured: set database.type, or the %s environment variable, to the database to migrate", config.DATABASE_TYPE))
-	}
-	if err = bootstrap.InitRouterAndModules(); err != nil {
-		exitWithError(err)
 	}
 }
 

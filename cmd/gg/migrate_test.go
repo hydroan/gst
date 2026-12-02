@@ -24,11 +24,9 @@ import (
 // TestMigrateProgramLinksWhatMainLinks pins what the migration program links:
 // its model set is whatever the linked packages registered, so it has to link
 // the project packages every generated main.go links and the framework entry
-// point that links the rest, and it has to initialize the router and modules
-// through that entry point instead of guessing when module registration is
-// done. A scaffold package the project lacks — restored by gg gen, never by
-// migrate — is left out rather than failing the build, which is what a project
-// that has not run gen yet looks like.
+// point that links the rest. A scaffold package the project lacks — restored
+// by gg gen, never by migrate — is left out rather than failing the build,
+// which is what a project that has not run gen yet looks like.
 func TestMigrateProgramLinksWhatMainLinks(t *testing.T) {
 	projectDir := t.TempDir()
 	for _, dir := range ggconst.ProjectImportDirs {
@@ -71,10 +69,8 @@ import (
 		t.Fatalf("unexpected project file:\n%s\nwant:\n%s", program.Files[migrateProjectFileName], want)
 	}
 	main := program.Files["main.go"]
-	for _, want := range []string{`"github.com/hydroan/gst/bootstrap"`, "bootstrap.InitRouterAndModules()"} {
-		if !strings.Contains(main, want) {
-			t.Fatalf("expected the migration program to contain %s, got:\n%s", want, main)
-		}
+	if want := `_ "github.com/hydroan/gst/bootstrap"`; !strings.Contains(main, want) {
+		t.Fatalf("expected the migration program to contain %s, got:\n%s", want, main)
 	}
 	for name, source := range program.Files {
 		if _, err := parser.ParseFile(token.NewFileSet(), name, source, parser.AllErrors); err != nil {
@@ -91,13 +87,12 @@ import (
 
 // TestMigrateSchemaProgramReadsTheTablesModulesRegister pins that the
 // migration program reads the tables modules register as well as the
-// project's own. A module registers its models only once the framework
-// releases module registration, and registering mounts its routes on the
-// router, so the program has to bring up the router and the modules and wait
-// for their registration: bootstrap.InitRouterAndModules. Run against a
-// project that registers a module, the schema dump lists the module's tables
-// beside the project's own. The framework's build compiles the program; this
-// is what pins that it still runs against the framework.
+// project's own. A module registers its models as the project's module
+// package registers it, from an init function, and the program links that
+// package the way the project's main.go does. Run against a project that
+// registers a module, the schema dump lists the module's tables beside the
+// project's own. The framework's build compiles the program; this is what
+// pins that it still runs against the framework.
 func TestMigrateSchemaProgramReadsTheTablesModulesRegister(t *testing.T) {
 	if !newMigrateSampleProject(t) {
 		return

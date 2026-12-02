@@ -19,7 +19,6 @@ import (
 	"reflect"
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -133,8 +132,10 @@ func Bootstrap() error {
 
 		controller.Init,
 
-		// The middleware and router layers, then the modules, last.
-		InitRouterAndModules,
+		// The middleware and router layers, then the modules, last: they
+		// mount their routes on the router built just before.
+		router.Init,
+		module.Init,
 	)
 
 	registerCleanup(closeComponent("redis", gstredis.Close))
@@ -150,30 +151,6 @@ func Bootstrap() error {
 	initialized = true
 
 	return nil
-}
-
-// routerAndModulesInitialized is set by InitRouterAndModules, which runs once
-// per process.
-var routerAndModulesInitialized atomic.Bool
-
-// InitRouterAndModules builds the router that routes and middleware mount on,
-// then mounts the routes of the registered modules. It needs the configuration
-// loaded. It runs once per process: a second call reports an error instead of
-// building the router again under the routes already registered on it.
-//
-// Bootstrap runs it as the last step of its setup. A program that only reads
-// what the project and its modules registered, without serving it — the one gg
-// migrate generates — runs it right after config.Init instead of Bootstrap.
-func InitRouterAndModules() error {
-	if !routerAndModulesInitialized.CompareAndSwap(false, true) {
-		return errors.New("bootstrap: the router and modules were already initialized in this process")
-	}
-	if err := router.Init(); err != nil {
-		return err
-	}
-	// The modules come last: releasing their registration mounts routes and
-	// middleware on what the calls above built.
-	return module.Init()
 }
 
 // Run starts the listeners and the components that run alongside them, then
