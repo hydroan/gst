@@ -236,7 +236,7 @@ stress 是压测项目，只回答一个问题：框架在真实项目形态（�
 - `model/**/*.go` 是接口和数据模型声明层。这里定义结构体字段、轻量级 model hook、`Design()` DSL、`Migrate()`、`Endpoint()`、`Param()`、`Route()`、`Payload()`、`Result()`、`Public()` 等接口行为。
 - `service/**/*.go` 是业务实现层。这里实现 `Create`、`Delete`、`Update`、`Patch`、`List`、`Get`、`DeleteMany` 等方法，以及 `CreateBefore`、`ListAfter`、`Filter` 等复杂 hook。
 - `service/**/*_test.go` 是接口测试：`gg gen` 随新 service 文件生成骨架（外部测试包，首行 `t.Fatal`，其后是用 `client` 包写好的示例请求，删掉首行即可运行），生成后归项目维护；`gg gen` 只按 main.go 的口径同步声明 TestMain 的测试文件对 `pb`、`interceptor` 两个包的空白导入，其余不改写。
-- `module/` 用来注册内置或自定义模块，例如 `iam.Register(...)`。
+- `module/` 用来注册内置模块，例如 `iam.Register(...)`。
 - `configx/`、`cronjob/`、`middleware/` 分别用于扩展配置、定时任务和中间件，应用入口通过空导入触发它们的 `init()`；`interceptor/` 只在项目声明了 GRPC() 时存在，放 gRPC 拦截器，同样由空导入触发。
 
 #### model 设计规则
