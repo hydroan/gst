@@ -1670,7 +1670,7 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `http_server_active_requests` | 正在处理的 HTTP 请求数，打开着的事件流与 WebSocket 连接也算 | `http_request_method`、`url_scheme` |
 | `gst_stream_active_connections` | 打开着的长连接数：事件流、WebSocket 连接、gRPC 流 | `transport`（`server_sent_events`、`web_sockets`、`grpc`） |
 | `gst_stream_connection_duration_seconds` | 一条长连接从打开到结束的时长（直方图，次数即结束的连接数） | `transport`、`status`（`normal_closure` 正常结束，`app_shutdown` 服务停机时结束） |
-| `gst_panics_recovered_total` | 框架接住的 panic 数：HTTP 请求、gRPC 调用、定时任务的一轮、选主的工作；客户端断开连接引起的不算 | `kind`（`http`、`grpc`、`cronjob`、`leader`） |
+| `gst_panics_recovered_total` | 框架接住的 panic 数：HTTP 请求、gRPC 调用、定时任务的一轮、选主的工作、`lock.TryRun` 里的工作、登录观察者、复制缓存的后台协程；客户端断开连接引起的不算 | `kind`（`http`、`grpc`、`cronjob`、`leader`、`lock`、`login_observer`、`dcache`） |
 | `gst_requests_rejected_total` | 因为同时在处理的请求数到了 `server.max_in_flight_requests` 而被当场拒绝的请求数 | `transport`（`http`、`grpc`） |
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
