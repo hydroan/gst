@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -20,7 +21,8 @@ import (
 // TestAUnaryCallPastTheLimitIsAnsweredUnavailable pins the limit on the
 // calls answered at once, with one slot and a call holding it: a unary call
 // is answered Unavailable with inflight.OverloadedMsg, the sentence of the
-// HTTP listener's 503, and counted as refused over gRPC, while a check of
+// HTTP listener's 503, and a grpc-retry-pushback-ms trailer of one second,
+// the pause that 503 names, and counted as refused over gRPC, while a check of
 // the health service is answered and a stream opens; and the slot is the
 // next call's once the one holding it is answered.
 func TestAUnaryCallPastTheLimitIsAnsweredUnavailable(t *testing.T) {
@@ -50,10 +52,12 @@ func TestAUnaryCallPastTheLimitIsAnsweredUnavailable(t *testing.T) {
 	}
 	before := refused()
 
-	err := call(context.Background(), conn, "Prompt")
+	var trailer metadata.MD
+	err := call(context.Background(), conn, "Prompt", grpc.Trailer(&trailer))
 
 	require.Equal(t, codes.Unavailable, status.Code(err))
 	require.Equal(t, inflight.OverloadedMsg, status.Convert(err).Message())
+	require.Equal(t, []string{"1000"}, trailer.Get(keyRetryPushback))
 	require.InDelta(t, before+1, refused(), 0)
 	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, healthOf(t, conn, ""))
 	watching, err := conn.NewStream(context.Background(), &grpc.StreamDesc{StreamName: "Watch", ServerStreams: true}, "/gst.test.Echo/Watch")

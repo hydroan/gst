@@ -103,12 +103,12 @@ type Server struct {
 	// over both listeners together, 1000 by default: one that arrives while
 	// that many are being answered is refused at once, an HTTP request with
 	// 503 and a Retry-After of one second, a unary gRPC call with
-	// Unavailable, and counted in gst_requests_rejected_total. A stream
-	// takes no place among them, Server-Sent Events, a WebSocket connection
-	// and a streaming rpc alike, nor does what the listeners serve of their
-	// own: the probes, the metrics and the documentation of the HTTP
-	// listener, the health and the reflection service of the gRPC server.
-	// Zero or less refuses no request.
+	// Unavailable and a grpc-retry-pushback-ms trailer of one second, and
+	// counted in gst_requests_rejected_total. A stream takes no place among
+	// them, Server-Sent Events, a WebSocket connection and a streaming rpc
+	// alike, nor does what the listeners serve of their own: the probes, the
+	// metrics and the documentation of the HTTP listener, the health and the
+	// reflection service of the gRPC server. Zero or less refuses no request.
 	//
 	// Once the limit is reached, a request taken spends on average the limit
 	// over the requests the process finishes a second in it, and the slowest
