@@ -37,7 +37,7 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
-	"github.com/hydroan/gst/internal/router"
+	"github.com/hydroan/gst/internal/router" //nolint:depguard // Registering the routes of a module is the router's work.
 	"github.com/hydroan/gst/internal/service"
 )
 

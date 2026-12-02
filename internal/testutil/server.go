@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/grpcserver" //nolint:depguard // The test support starts the listeners a test runs against.
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"

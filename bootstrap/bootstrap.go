@@ -35,12 +35,12 @@ import (
 	"github.com/hydroan/gst/internal/debug/gops"
 	debugpprof "github.com/hydroan/gst/internal/debug/pprof"
 	"github.com/hydroan/gst/internal/debug/statsviz"
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/grpcserver" //nolint:depguard // bootstrap wires both listeners.
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/model"
-	"github.com/hydroan/gst/internal/router"
+	"github.com/hydroan/gst/internal/router" //nolint:depguard // bootstrap wires both listeners.
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/tracing"
 	"github.com/hydroan/gst/module"

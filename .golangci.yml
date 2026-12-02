@@ -98,128 +98,6 @@ linters:
               desc: "Use github.com/cockroachdb/errors instead"
             - pkg: "github.com/pkg/errors"
               desc: "Use github.com/cockroachdb/errors instead"
-        # Framework code imports the internal packages behind the public
-        # forwarding packages; the forwards serve projects (CLAUDE.md, package
-        # ownership and internal import direction). The files left out are the
-        # ones written as project code: godoc examples, the module sources
-        # gg module copy copies into a project (internal/modulemodel/<module>
-        # and internal/moduleservice/<module>), the programs gg embeds and
-        # builds inside a project (internal/gghelper/program), the middleware
-        # source files the module manifests name, and module/helloworld, the
-        # module example projects are pointed to; so are the external tests of
-        # a forwarding package, which import the package they test. A trailing
-        # $ matches the package itself and not the packages under it.
-        forwarders:
-          files:
-            - "$all"
-            - "!**/example_*_test.go"
-            - "!**/error_forward_test.go"
-            - "!**/i18n/forward_test.go"
-            - "!**/datatypes/forward_test.go"
-            - "!**/apidoc/forward_test.go"
-            - "!**/tracing/forward_test.go"
-            - "!**/logger/forward_test.go"
-            - "!**/audit/forward_test.go"
-            - "!**/inspect/inspect_test.go"
-            - "!**/service/service_bench_test.go"
-            - "!**/service/service_test.go"
-            - "!**/cache/cache_benchmark_test.go"
-            - "!**/internal/modulemodel/**"
-            - "!**/internal/moduleservice/**"
-            - "!**/internal/gghelper/program/**"
-            - "!**/middleware/iam_session.go"
-            - "!**/middleware/authz.go"
-            - "!**/module/helloworld/**"
-            - "!**/module/version/version.go"
-          deny:
-            - pkg: "github.com/hydroan/gst$"
-              desc: "framework code imports github.com/hydroan/gst/internal/gst"
-            - pkg: "github.com/hydroan/gst/dsl$"
-              desc: "framework code imports github.com/hydroan/gst/internal/dsl; the public package holds the keywords model files call"
-            - pkg: "github.com/hydroan/gst/model$"
-              desc: "framework code imports github.com/hydroan/gst/internal/model"
-            - pkg: "github.com/hydroan/gst/service$"
-              desc: "framework code imports github.com/hydroan/gst/internal/service, and internal/apiaction for the phases"
-            - pkg: "github.com/hydroan/gst/sse$"
-              desc: "framework code imports github.com/hydroan/gst/internal/sse"
-            - pkg: "github.com/hydroan/gst/response$"
-              desc: "framework code imports github.com/hydroan/gst/internal/response"
-            - pkg: "github.com/hydroan/gst/requestctx$"
-              desc: "framework code imports github.com/hydroan/gst/internal/requestctx"
-            - pkg: "github.com/hydroan/gst/testutil$"
-              desc: "framework code imports github.com/hydroan/gst/internal/testutil"
-            - pkg: "github.com/hydroan/gst/router$"
-              desc: "framework code imports github.com/hydroan/gst/internal/router, and internal/apiaction for APIPath"
-            - pkg: "github.com/hydroan/gst/inspect$"
-              desc: "framework code imports what it forwards from github.com/hydroan/gst/internal/modelschema, internal/urlquery and internal/model"
-            - pkg: "github.com/hydroan/gst/cache$"
-              desc: "framework code imports github.com/hydroan/gst/internal/cache/defaultcache, the backend the public package forwards"
-            - pkg: "github.com/hydroan/gst/tenant$"
-              desc: "framework code imports github.com/hydroan/gst/internal/tenant"
-            - pkg: "github.com/hydroan/gst/i18n$"
-              desc: "framework code imports github.com/hydroan/gst/internal/i18n; the public package forwards the registration to the module sources"
-            - pkg: "github.com/hydroan/gst/datatypes$"
-              desc: "framework code imports github.com/hydroan/gst/internal/datatypes; the public package forwards the field types to projects and the module sources"
-            - pkg: "github.com/hydroan/gst/apidoc$"
-              desc: "framework code imports github.com/hydroan/gst/internal/apidoc; the public package forwards the registrations to generated project code and the module sources"
-            - pkg: "github.com/hydroan/gst/tracing$"
-              desc: "framework code imports github.com/hydroan/gst/internal/tracing; the public package forwards the span helpers to projects and the module sources"
-            - pkg: "github.com/hydroan/gst/logger$"
-              desc: "framework code imports github.com/hydroan/gst/internal/logger; the public package forwards the streams a project logs to and the loggers it builds to projects and the module sources"
-            - pkg: "github.com/hydroan/gst/audit$"
-              desc: "framework code imports github.com/hydroan/gst/internal/audit; the public package forwards the sink of the operation log and its registration to projects and the module sources"
-        # The same rule for the public middleware package: the handlers of
-        # the copyable modules are middleware source files gg module copy
-        # carries into a project, so they live in the public package, and a
-        # project mounts them itself. The package's external tests, and the
-        # module tests mounting them as a project does, are left out as
-        # above.
-        middleware-forwarder:
-          files:
-            - "$all"
-            - "!**/example_*_test.go"
-            - "!**/middleware/authz_test.go"
-            - "!**/middleware/delay_test.go"
-            - "!**/middleware/ip_filter_test.go"
-            - "!**/middleware/jwt_test.go"
-            - "!**/middleware/request_size_limit_test.go"
-            - "!**/middleware/security_headers_test.go"
-            - "!**/middleware/security_scheme_test.go"
-            - "!**/internal/modulemodel/**"
-            - "!**/internal/moduleservice/**"
-            - "!**/module/*/register_test.go"
-          deny:
-            - pkg: "github.com/hydroan/gst/middleware$"
-              desc: "framework code imports github.com/hydroan/gst/internal/middleware; only the handlers of the modules come from the public package, mounted by the project"
-        # The same rule for the public interceptor package, the gRPC
-        # counterpart of middleware: the interceptors of the modules are
-        # source files gg module copy carries into a project, so they live in
-        # the public package, and a project mounts them itself. The package's
-        # external tests and the module tests mounting them as a project does
-        # are left out.
-        interceptor-forwarder:
-          files:
-            - "$all"
-            - "!**/interceptor/*_test.go"
-            - "!**/module/*/register_test.go"
-          deny:
-            - pkg: "github.com/hydroan/gst/interceptor$"
-              desc: "framework code imports github.com/hydroan/gst/internal/interceptor; only the interceptors of the modules come from the public package, mounted by the project"
-        # The same rule for the public grpc package, which forwards to the
-        # server package, its interceptors, the status mapping and the
-        # controller: the interceptors of the modules
-        # and the public interceptor package, its counterpart of middleware,
-        # spell the call's types by it, and the package's external tests and
-        # the module tests mounting them as a project does are left out.
-        grpc-forwarder:
-          files:
-            - "$all"
-            - "!**/grpc/*_test.go"
-            - "!**/interceptor/*.go"
-            - "!**/module/*/interceptor_test.go"
-          deny:
-            - pkg: "github.com/hydroan/gst/grpc$"
-              desc: "framework code imports github.com/hydroan/gst/internal/grpcserver, internal/interceptor, internal/grpcstatus and internal/controller; the public package forwards to them for the generated code and the project"
         # The HTTP line and the gRPC line never import each other (CLAUDE.md,
         # the two transports never touch each other): the packages serving
         # HTTP requests, the router, its middleware, the envelope and the
@@ -274,8 +152,9 @@ linters:
         # the code outside both lines to that, the lines themselves being held
         # by the two above, so the files of both are left out of each. The
         # gRPC listener is imported, beside its own line, by the files of the
-        # controller written for it, which their name says, by bootstrap and
-        # by the test support that starts a server.
+        # controller written for it, which their name says; the wiring that
+        # starts a server, bootstrap and the test support, says so on the line
+        # of its import.
         shared-not-grpc:
           files:
             - "$all"
@@ -288,8 +167,6 @@ linters:
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"
-            - "!**/bootstrap/**"
-            - "!**/internal/testutil/**"
             - "!**/internal/controller/*_grpc.go"
           deny:
             - pkg: "github.com/hydroan/gst/internal/grpcserver$"
@@ -299,7 +176,7 @@ linters:
             - pkg: "github.com/hydroan/gst/internal/grpcstatus$"
               desc: "code both lines share never imports the status the gRPC listener answers in; what both lines follow lives in a package neither owns, internal/gst for one"
         # The router and its middleware are imported, beside their own line,
-        # by bootstrap and by the file registering the routes of the modules.
+        # by the wiring alone, which says so on the line of its import.
         shared-not-http:
           files:
             - "$all"
@@ -312,16 +189,14 @@ linters:
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"
-            - "!**/bootstrap/**"
-            - "!**/module/module.go"
           deny:
             - pkg: "github.com/hydroan/gst/internal/middleware$"
               desc: "code both lines share never imports the HTTP middleware; what both lines follow lives in a package neither owns, internal/gst for one"
             - pkg: "github.com/hydroan/gst/internal/router$"
               desc: "code both lines share never imports the router; what both lines follow lives in a package neither owns, internal/apiaction for one"
-        # The envelope is imported, beside its own line, by the test support
-        # reading an answer and by the files of the controller written for
-        # HTTP, which their name says.
+        # The envelope is imported, beside its own line, by the files of the
+        # controller written for HTTP, which their name says; the test support
+        # reading an answer says so on the line of its import.
         shared-not-envelope:
           files:
             - "$all"
@@ -334,7 +209,6 @@ linters:
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"
-            - "!**/internal/testutil/**"
             - "!**/internal/controller/*_http.go"
           deny:
             - pkg: "github.com/hydroan/gst/internal/response$"

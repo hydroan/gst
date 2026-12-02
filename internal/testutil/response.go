@@ -6,7 +6,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/client"
-	"github.com/hydroan/gst/internal/response"
+	"github.com/hydroan/gst/internal/response" //nolint:depguard // The test support reads the envelope an answer comes in.
 	"github.com/stretchr/testify/require"
 )
 
