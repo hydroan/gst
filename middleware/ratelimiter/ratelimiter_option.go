@@ -1,55 +1,40 @@
 package ratelimiter
 
-import (
-	"time"
-
-	"github.com/cockroachdb/errors"
-	"github.com/gin-gonic/gin"
-)
-
-// maxRefillTime bounds how long an empty bucket may take to refill. The refill
-// time is also how long an idle bucket is kept, so the bound keeps that
-// lifetime clear of overflow; a bucket that would take longer to refill is a
-// configuration mistake rather than a limit anyone means.
-const maxRefillTime = 100 * 365 * 24 * time.Hour
+import "github.com/gin-gonic/gin"
 
 // Option configures the limiter RateLimiter builds.
 type Option func(*config)
 
-// WithBucket sizes the token bucket every key gets: it holds up to capacity
-// tokens, each request spends one, and one token comes back every refillEvery.
-// A key can therefore burst capacity requests at once and then keep up one
-// request per refillEvery.
-//
-// It panics when capacity or refillEvery is not positive, or when an empty
-// bucket would take more than a century to refill, so a limit that cannot be
-// honored fails where it is written instead of quietly limiting nothing.
-func WithBucket(capacity int, refillEvery time.Duration) Option {
-	if capacity <= 0 {
-		panic(errors.Newf("ratelimiter: bucket capacity must be positive, got %d", capacity))
-	}
-	if refillEvery <= 0 {
-		panic(errors.Newf("ratelimiter: bucket refill interval must be positive, got %s", refillEvery))
-	}
-	if refillEvery > maxRefillTime/time.Duration(capacity) {
-		panic(errors.Newf("ratelimiter: a bucket of %d tokens refilled every %s takes more than a century to refill", capacity, refillEvery))
-	}
-	return func(conf *config) {
-		if conf == nil {
-			return
+// config describes what the options of one RateLimiter call set.
+type config struct {
+	keyFunc  func(*gin.Context) string
+	skipFunc func(*gin.Context) bool
+}
+
+// newConfig applies opts over the default limiter: keyed by client IP,
+// skipping nothing. A nil option is ignored.
+func newConfig(opts []Option) *config {
+	conf := new(config)
+	for _, opt := range opts {
+		if opt != nil {
+			opt(conf)
 		}
-		conf.capacity = capacity
-		conf.refillEvery = refillEvery
 	}
+	return conf
 }
 
 // WithKeyFunc sets how a request maps to the key whose bucket it spends. Keys
 // only need to be unique within one limiter. A nil keyFunc is ignored and the
 // default, the client IP, stays in force.
 //
+// The default holds a client by the network it sends from: an IPv6 client by
+// its /64 prefix, which it is typically handed whole and may send from any
+// address of, and an IPv4 client by its address. A key function is taken at
+// its word, an address it returns included.
+//
 // Common keys:
 //
-//	c.ClientIP()                                             per client IP (default)
+//	c.ClientIP()                                             per client address
 //	c.GetString(requestctx.KeyUserID)                        per authenticated user
 //	c.FullPath()                                             per route
 //	c.GetHeader("X-API-Key")                                 per API key

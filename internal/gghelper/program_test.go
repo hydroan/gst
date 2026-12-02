@@ -247,6 +247,7 @@ var nonColumnTypes = map[string]string{
 	ggconst.ImportPathGst + "/internal/gst.DenyReason":          "the reason of a refused authorization decision, a word a check answers and the authorization log carries",
 	ggconst.ImportPathGst + "/internal/gst.Effect":              "the effect of an authorization decision, a word the authorization log carries",
 	ggconst.ImportPathGst + "/internal/gst.LockMode":            "the row lock a query asks for, an option of one read",
+	ggconst.ImportPathGst + "/internal/transport/ratelimit":     "the bucket a project sizes a rate limiter with, an argument of the limiter's constructor and no value of a model",
 }
 
 func TestProjectProgramRunsAgainstTheProjectModuleWithOverlay(t *testing.T) {

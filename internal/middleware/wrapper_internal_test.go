@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
@@ -67,7 +68,7 @@ func TestMiddlewareWrapperEndsSpanBeforeHandlerWhenMiddlewareReturns(t *testing.
 
 	router := gin.New()
 	router.Use(requestTrace())
-	router.Use(middlewareWrapper("RateLimiter", ratelimiter.RateLimiter()))
+	router.Use(middlewareWrapper("RateLimiter", ratelimiter.RateLimiter(ratelimiter.Bucket{Capacity: 1, RefillEvery: time.Second})))
 	router.GET("/api/ping", func(c *gin.Context) {
 		endedBeforeHandler = tracingtest.EndedNames(recorder)
 		c.Status(http.StatusNoContent)
