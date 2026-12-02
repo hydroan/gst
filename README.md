@@ -1418,7 +1418,7 @@ channel 与函数字段、键不是字符串或整数的 map，以及 `encoding/
 `UnmarshalJSON` 等解码方法的类型照常按自身结构生成，即服务端返回它时的形态。
 
 运行期注册的路由同样在生成范围内：项目 `module` 包里用 `gg module add` 或手写注册的框架模块
-（`iam.Register()` 这类），以及项目自己写的 `module.Use`。框架模块的类型放在把模块 `gg module copy`
+（`iam.Register()` 这类）。框架模块的类型放在把模块 `gg module copy`
 进项目后会在的位置，例如 iam 模块的账号类型在 `iam/account.ts`，所以模块是注册还是复制，前端引用的
 路径相同。`gg module copy` 复制进项目的模块和业务 model 一样会生成。运行期注册的路由只生成类型，不进
 `paths.ts`：它们的路径在进程启动时才由模块给出；复制进项目的模块由 `Design()` 声明路由，照常在表里。

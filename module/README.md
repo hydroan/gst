@@ -17,7 +17,7 @@
 
 可复制模块需要同时支持两种使用方式：
 
-- `gg module add <name>` 调用内置模块的 `Register()`，由它用 `module.Use` 和 `module.NewWrapper` 注册模型、服务和路由。
+- `gg module add <name>` 调用内置模块的 `Register()`，由它用 `module.Use` 和 `module.NewWrapper`（注册入口，在 `internal/module`）注册模型、服务和路由。
 - `gg module copy <name>` 先复制 `internal/modulemodel/<name>` 的 DSL `Design()`，再通过 `gg gen` 生成业务项目本地的 router、service shell，最后合并框架侧 service 业务代码。
 
 因此，模块的 DSL `Design()` 必须完整表达内置模块的对外契约，不能只为了生成 service 文件写一个近似定义。
