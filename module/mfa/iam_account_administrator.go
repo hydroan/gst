@@ -2,7 +2,7 @@ package mfa
 
 import (
 	"github.com/hydroan/gst/internal/gst"
-	"github.com/hydroan/gst/module/iam"
+	serviceiamaccount "github.com/hydroan/gst/internal/moduleservice/iam/account"
 )
 
 // iamAccountAdministrator authorizes administrative MFA operations through the
@@ -12,5 +12,5 @@ import (
 type iamAccountAdministrator struct{}
 
 func (iamAccountAdministrator) EnsureCanAdminister(ctx *gst.ServiceContext, targetUserID string) error {
-	return iam.EnsureAdminOnUser(ctx, targetUserID)
+	return serviceiamaccount.EnsureAdminOnUser(ctx, targetUserID)
 }
