@@ -348,7 +348,7 @@ func register[M gst.Model, REQ gst.Request, RSP gst.Response](router *gin.Router
 			listed = apiaction.MethodStream
 		}
 		registerRoute(endpoint, listed, authRequired)
-		middleware.RouteParamNames.Add(endpoint)
+		middleware.RecordRouteParams(endpoint)
 		openapigen.Set[M, REQ, RSP](endpoint, authRequired, phase)
 	}
 

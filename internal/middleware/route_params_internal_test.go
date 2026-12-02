@@ -1,38 +1,51 @@
-package middleware_test
+package middleware
 
 import (
 	"reflect"
 	"testing"
-
-	"github.com/hydroan/gst/internal/middleware"
 )
 
-func TestRouterParamsManager(t *testing.T) {
-	t.Run("EmptyPath", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("")
+// freshRouteParams gives the test a registry holding nothing, and puts the
+// one of the process back as the test ends.
+func freshRouteParams(t *testing.T) {
+	t.Helper()
+	routeParamMu.Lock()
+	original := recordedRouteParams
+	recordedRouteParams = make(map[string][]string)
+	routeParamMu.Unlock()
+	t.Cleanup(func() {
+		routeParamMu.Lock()
+		recordedRouteParams = original
+		routeParamMu.Unlock()
+	})
+}
 
-		params := manager.Get("")
+func TestRouteParamNamesOfARecordedRoute(t *testing.T) {
+	t.Run("EmptyPath", func(t *testing.T) {
+		freshRouteParams(t)
+		RecordRouteParams("")
+
+		params := RouteParamNames("")
 		if len(params) != 0 {
 			t.Errorf("Expected empty params for empty path, got %v", params)
 		}
 	})
 
 	t.Run("PathWithoutParams", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/resources")
+		freshRouteParams(t)
+		RecordRouteParams("/api/resources")
 
-		params := manager.Get("/api/resources")
+		params := RouteParamNames("/api/resources")
 		if len(params) != 0 {
 			t.Errorf("Expected empty params for path without parameters, got %v", params)
 		}
 	})
 
 	t.Run("SingleColonParam", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/resources/:id")
+		freshRouteParams(t)
+		RecordRouteParams("/api/resources/:id")
 
-		params := manager.Get("/api/resources/:id")
+		params := RouteParamNames("/api/resources/:id")
 		expected := []string{"id"}
 		if !reflect.DeepEqual(params, expected) {
 			t.Errorf("Expected params %v, got %v", expected, params)
@@ -40,10 +53,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("MultipleParts", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/users/:userId/posts/:postId/comments/:commentId")
+		freshRouteParams(t)
+		RecordRouteParams("/users/:userId/posts/:postId/comments/:commentId")
 
-		params := manager.Get("/users/:userId/posts/:postId/comments/:commentId")
+		params := RouteParamNames("/users/:userId/posts/:postId/comments/:commentId")
 		expected := []string{"userId", "postId", "commentId"}
 
 		if !reflect.DeepEqual(params, expected) {
@@ -52,10 +65,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("BracketParams", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/resources/{id}")
+		freshRouteParams(t)
+		RecordRouteParams("/api/resources/{id}")
 
-		params := manager.Get("/api/resources/{id}")
+		params := RouteParamNames("/api/resources/{id}")
 		expected := []string{"id"}
 		if !reflect.DeepEqual(params, expected) {
 			t.Errorf("Expected params %v, got %v", expected, params)
@@ -63,10 +76,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("MixedParamFormats", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/:version/resources/{resourceId}/items/:itemId")
+		freshRouteParams(t)
+		RecordRouteParams("/api/:version/resources/{resourceId}/items/:itemId")
 
-		params := manager.Get("/api/:version/resources/{resourceId}/items/:itemId")
+		params := RouteParamNames("/api/:version/resources/{resourceId}/items/:itemId")
 		expected := []string{"version", "resourceId", "itemId"}
 
 		if !reflect.DeepEqual(params, expected) {
@@ -75,10 +88,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("SpecialCharactersInParams", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/:param_with_underscore/{param-with-dash}")
+		freshRouteParams(t)
+		RecordRouteParams("/api/:param_with_underscore/{param-with-dash}")
 
-		params := manager.Get("/api/:param_with_underscore/{param-with-dash}")
+		params := RouteParamNames("/api/:param_with_underscore/{param-with-dash}")
 		expected := []string{"param_with_underscore", "param-with-dash"}
 
 		if !reflect.DeepEqual(params, expected) {
@@ -87,10 +100,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("ParamWithoutName", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/resources/:/items/{}")
+		freshRouteParams(t)
+		RecordRouteParams("/api/resources/:/items/{}")
 
-		params := manager.Get("/api/resources/:/items/{}")
+		params := RouteParamNames("/api/resources/:/items/{}")
 		// Depending on the implementation, unnamed params are either skipped or kept as
 		// empty strings. Here we assume they are skipped.
 		if len(params) != 0 {
@@ -99,10 +112,10 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("DuplicateParamNames", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/:id/sub/:id")
+		freshRouteParams(t)
+		RecordRouteParams("/api/:id/sub/:id")
 
-		params := manager.Get("/api/:id/sub/:id")
+		params := RouteParamNames("/api/:id/sub/:id")
 		// NOTE: depending on the implementation this returns two "id" entries or a single deduplicated one.
 		t.Logf("Duplicate param handling: %v", params)
 		if len(params) == 0 {
@@ -111,20 +124,20 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("MultipleRoutes", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
+		freshRouteParams(t)
 
 		// register multiple routes
-		manager.Add("/api/users/:userId")
-		manager.Add("/api/posts/:postId")
+		RecordRouteParams("/api/users/:userId")
+		RecordRouteParams("/api/posts/:postId")
 
 		// verify the params of each route
-		params1 := manager.Get("/api/users/:userId")
+		params1 := RouteParamNames("/api/users/:userId")
 		expected1 := []string{"userId"}
 		if !reflect.DeepEqual(params1, expected1) {
 			t.Errorf("Route 1: Expected params %v, got %v", expected1, params1)
 		}
 
-		params2 := manager.Get("/api/posts/:postId")
+		params2 := RouteParamNames("/api/posts/:postId")
 		expected2 := []string{"postId"}
 		if !reflect.DeepEqual(params2, expected2) {
 			t.Errorf("Route 2: Expected params %v, got %v", expected2, params2)
@@ -132,11 +145,11 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("UnregisteredRoute", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
-		manager.Add("/api/users/:userId")
+		freshRouteParams(t)
+		RecordRouteParams("/api/users/:userId")
 
 		// try to get the params of a route that was never registered
-		params := manager.Get("/api/products/:productId")
+		params := RouteParamNames("/api/products/:productId")
 
 		// expect nil or an empty slice
 		if len(params) != 0 {
@@ -145,12 +158,12 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 
 	t.Run("TrailingSlash", func(t *testing.T) {
-		manager := middleware.NewRouteParamsManager()
+		freshRouteParams(t)
 
 		// register a route with a trailing slash
-		manager.Add("/api/users/:userId/")
+		RecordRouteParams("/api/users/:userId/")
 
-		params := manager.Get("/api/users/:userId/")
+		params := RouteParamNames("/api/users/:userId/")
 		expected := []string{"userId"}
 		if !reflect.DeepEqual(params, expected) {
 			t.Errorf("Expected params %v, got %v", expected, params)
@@ -158,7 +171,7 @@ func TestRouterParamsManager(t *testing.T) {
 
 		// check whether the same params are returned without the trailing slash
 		// NOTE: this depends on whether the implementation treats it as a different route.
-		paramsNoSlash := manager.Get("/api/users/:userId")
+		paramsNoSlash := RouteParamNames("/api/users/:userId")
 		if len(paramsNoSlash) > 0 {
 			t.Logf("Note: Trailing slash handling - with slash: %v, without slash: %v",
 				params, paramsNoSlash)
@@ -166,8 +179,9 @@ func TestRouterParamsManager(t *testing.T) {
 	})
 }
 
-// TestRouteParamsManagerTableDriven runs the manager's cases as a table.
-func TestRouteParamsManagerTableDriven(t *testing.T) {
+// TestRecordRouteParamsParsesThePattern runs the cases of a pattern as a
+// table.
+func TestRecordRouteParamsParsesThePattern(t *testing.T) {
 	tests := []struct {
 		name     string
 		path     string
@@ -183,10 +197,10 @@ func TestRouteParamsManagerTableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			manager := middleware.NewRouteParamsManager()
-			manager.Add(tt.path)
+			freshRouteParams(t)
+			RecordRouteParams(tt.path)
 
-			got := manager.Get(tt.path)
+			got := RouteParamNames(tt.path)
 
 			if !reflect.DeepEqual(got, tt.expected) {
 				t.Errorf("path %q: expected %v, got %v", tt.path, tt.expected, got)

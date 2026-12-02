@@ -15,6 +15,7 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/model"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
@@ -239,10 +240,10 @@ func grpcProbe(t *testing.T) *grpc.ClientConn {
 				Metadata:    "gst/test/probe.proto",
 			}, nil)
 		},
-			grpcserver.Method{Name: "/gst.test.Probe/Look", HTTPMethod: "GET", Route: "/api/probe"},
-			grpcserver.Method{Name: "/gst.test.Probe/Open", Public: true},
-			grpcserver.Method{Name: "/gst.test.Probe/ChangePassword", HTTPMethod: "POST", Route: "/api/iam/change-password"},
-			grpcserver.Method{Name: "/gst.test.Probe/Session", HTTPMethod: "GET", Route: probeSessionRoute},
+			interceptor.Method{Name: "/gst.test.Probe/Look", HTTPMethod: "GET", Route: "/api/probe"},
+			interceptor.Method{Name: "/gst.test.Probe/Open", Public: true},
+			interceptor.Method{Name: "/gst.test.Probe/ChangePassword", HTTPMethod: "POST", Route: "/api/iam/change-password"},
+			interceptor.Method{Name: "/gst.test.Probe/Session", HTTPMethod: "GET", Route: probeSessionRoute},
 		)
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

@@ -1,12 +1,13 @@
 package authn
 
 import (
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"go.uber.org/zap"
 )
 
@@ -101,18 +102,17 @@ func NotifyLogin(ctx *gst.ServiceContext, event LoginEvent) {
 }
 
 // notifyLoginObserver isolates one observer call so a panicking observer
-// cannot take down the login request or the remaining observers.
+// cannot take down the login request or the remaining observers. The panic
+// is counted with the panics the framework recovered from, and logged as the
+// error describing it, with the stack of the line that panicked.
 func notifyLoginObserver(ctx *gst.ServiceContext, observer LoginObserver, event LoginEvent) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
+			metrics.PanicRecovered(metrics.KindLoginObserver)
 			// logger.App stays nil until logger initialization; hook machinery
 			// must not require a configured logger to stay safe.
 			if logger.App != nil {
-				logger.App.Errorz(
-					"login observer panicked",
-					zap.String("recovered", fmt.Sprint(recovered)),
-					zap.Stack("stack"),
-				)
+				logger.App.Errorz("login observer panicked", zap.Error(lifecycle.PanicError(recovered)))
 			}
 		}
 	}()

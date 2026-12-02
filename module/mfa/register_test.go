@@ -19,7 +19,6 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/gst"
-	internalmiddleware "github.com/hydroan/gst/internal/middleware"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	modelmfa "github.com/hydroan/gst/internal/modulemodel/mfa"
@@ -66,7 +65,7 @@ func TestMain(m *testing.M) {
 		Redis:    true,
 		Register: func() {
 			iam.Register()
-			internalmiddleware.RegisterAuth(middleware.IAMSession())
+			middleware.RegisterAuth(middleware.IAMSession())
 			mfa.Register()
 		},
 		Seed: seedRootAccount,

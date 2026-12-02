@@ -59,6 +59,7 @@ import (
 	"github.com/hydroan/gst/internal/lease"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"go.uber.org/zap"
 )
 
@@ -236,7 +237,19 @@ func (l *Lock) TryRun(ctx context.Context, fn func(ctx context.Context) error) e
 	}
 
 	held, stopHold := lease.Hold(ctx, h, packageLogger())
-	err = lease.Run(lease.WithHandle(held, h), h, packageLogger(), fn)
+	err = lease.Run(lease.WithHandle(held, h), h, packageLogger(), func(ctx context.Context) (err error) {
+		// A panic of the work is the work failing, reported to the caller
+		// as an error carrying the stack of the panic site, and counted with
+		// the panics the framework recovered from.
+		defer func() {
+			if r := recover(); r != nil {
+				err = lifecycle.PanicError(r)
+				metrics.PanicRecovered(metrics.KindLock)
+				packageLogger().Errorz("lock work panicked", zap.Error(err), zap.String("name", l.name))
+			}
+		}()
+		return fn(ctx)
+	})
 	lost := h.Lost()
 	stopHold()
 	if lost {

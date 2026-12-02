@@ -12,7 +12,6 @@ import (
 	"context"
 	"math"
 	"net"
-	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -21,6 +20,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/dustin/go-humanize"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/requestctx"
 	"go.uber.org/zap"
@@ -48,12 +48,12 @@ var (
 	// status to NOT_SERVING.
 	healthServer *health.Server
 	// beginStop ends the context every stream of server watches, the moment
-	// Stop begins (see streamShutdown); nil before Run and after Stop.
+	// Stop begins (see interceptor.ServerOptions); nil before Run and after
+	// Stop.
 	beginStop context.CancelFunc
-	// trustedProxies are the networks whose peers may speak for the client,
-	// server.trusted_proxies as Run read it; the request scope resolves the
-	// client address of every call under it (see enterCall).
-	trustedProxies []netip.Prefix
+	// methods are the rpcs Register described, keyed by their full name: what
+	// the chains of the server are built for (see interceptor.ServerOptions).
+	methods map[string]interceptor.Method
 
 	// listened, when set, is told the address the listener bound; a test
 	// seam, nothing in the framework sets it.
@@ -71,18 +71,19 @@ var (
 // services of the models declaring GRPC(): fn gets the server as a
 // grpc.ServiceRegistrar and calls the RegisterXxxServiceServer function the
 // protobuf plugin generated, and described describes the service's rpcs (see
-// Method): which are public and what the same actions are over HTTP. It runs
-// at package initialization, before bootstrap starts the listeners;
-// registering once the server runs would serve nothing, so it panics.
-func Register(fn func(grpc.ServiceRegistrar), described ...Method) {
+// interceptor.Method): which are public and what the same actions are over
+// HTTP. A package init function calls it, before bootstrap starts the
+// listeners; registering once the server runs would serve nothing, so it
+// panics.
+func Register(fn func(grpc.ServiceRegistrar), described ...interceptor.Method) {
 	mu.Lock()
 	defer mu.Unlock()
 	if started.Load() {
-		panic("grpcserver: Register after the server started; register services at package initialization")
+		panic("grpcserver: Register after the server started; register services in package init functions")
 	}
 	registrations = append(registrations, fn)
 	if methods == nil {
-		methods = make(map[string]Method, len(described))
+		methods = make(map[string]interceptor.Method, len(described))
 	}
 	for _, m := range described {
 		methods[m.Name] = m
@@ -116,7 +117,8 @@ func Run() error {
 	if err != nil {
 		return err
 	}
-	if trustedProxies, err = requestctx.TrustedProxies(config.App.Server.TrustedProxies); err != nil {
+	trusted, err := requestctx.TrustedProxies(config.App.Server.TrustedProxies)
+	if err != nil {
 		return err
 	}
 	if len(registrations) == 0 {
@@ -130,17 +132,9 @@ func Run() error {
 		stop()
 		return err
 	}
-	srv := grpc.NewServer(append(chains(stopping), configured...)...)
+	srv := grpc.NewServer(append(interceptor.ServerOptions(stopping, methods, trusted), configured...)...)
 	for _, register := range registrations {
 		register(srv)
-	}
-	// A non-public method with no auth interceptor is served to anyone. The
-	// HTTP listener warns the same way for a route of the authenticated
-	// group with nothing registered on it (see router.Run), and a project
-	// may authenticate in an interceptor registered for every method, so
-	// this is a warning and not a refusal.
-	if unguarded := nonPublicMethods(); len(unguarded) > 0 && len(authInterceptors) == 0 {
-		log.Warnw("grpc server serves non-public methods with no auth interceptor registered", "methods", unguarded)
 	}
 	// The health service answers SERVING from the start and NOT_SERVING
 	// from Drain on, the readiness the HTTP probe reports, for the process
@@ -156,7 +150,7 @@ func Run() error {
 	for name := range srv.GetServiceInfo() {
 		healthServer.SetServingStatus(name, grpc_health_v1.HealthCheckResponse_SERVING)
 	}
-	presetCalls(srv)
+	interceptor.PresetCalls(srv)
 
 	addr := net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.Port))
 	lis, err := net.Listen("tcp", addr)
@@ -258,18 +252,18 @@ func Drain() {
 }
 
 // Stop shuts the server down: it stops accepting connections, ends every
-// stream's context so the stream is answered Unavailable and its client
-// resumes elsewhere (see streamShutdown), and waits for the unary calls in
-// flight, for up to drainTimeout and no longer than abandon lasts — not at
-// all when it has already ended, for a process that must not wait on
-// anything, see lifecycle.FailNow. The connections a drain cut short are
-// closed, their calls ended with an error, rather than left to run past the
-// teardown of what they use; a handler that ignores its context's
-// cancellation is then left to end on its own, the way an HTTP handler is
-// after Close. Neither wait holds Stop past the bound: grpc's GracefulStop
-// waits for every handler while holding the server's lock, so a handler
-// that never returns would hold a forced Stop behind that lock too, and the
-// forced stop therefore runs on a goroutine of its own.
+// stream's context so the stream is answered Unavailable and its client resumes
+// elsewhere (see interceptor.ServerOptions), and waits for the unary calls in
+// flight, for up to drainTimeout and no longer than abandon lasts — not at all
+// when it has already ended, for a process that must not wait on anything, see
+// lifecycle.FailNow. The connections a drain cut short are closed, their calls
+// ended with an error, rather than left to run past the teardown of what they
+// use; a handler that ignores its context's cancellation is then left to end on
+// its own, the way an HTTP handler is after Close. Neither wait holds Stop past
+// the bound: grpc's GracefulStop waits for every handler while holding the
+// server's lock, so a handler that never returns would hold a forced Stop
+// behind that lock too, and the forced stop therefore runs on a goroutine of
+// its own.
 func Stop(abandon context.Context) {
 	mu.Lock()
 	defer mu.Unlock()

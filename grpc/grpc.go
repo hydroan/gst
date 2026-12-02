@@ -15,6 +15,7 @@ package grpc
 import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/interceptor"
 	"google.golang.org/grpc"
 )
 
@@ -28,7 +29,7 @@ import (
 // the server failure message. The one form serves a unary call and a
 // stream alike, an authentication running once, ahead of the first
 // message.
-type Interceptor = grpcserver.Interceptor
+type Interceptor = interceptor.Interceptor
 
 // MethodStream is what the registration describes the rpc of a Stream
 // action with in place of an HTTP method, Route answering it for such a
@@ -41,7 +42,7 @@ const MethodStream = apiaction.MethodStream
 // registration file declares it: its full name, whether its action declares
 // Public(), and the HTTP method and route the same action is served at over
 // HTTP, which Route answers for a call of the rpc.
-type Method = grpcserver.Method
+type Method = interceptor.Method
 
 // Register queues the service server serves to be registered on the
 // listener through register, the RegisterXxxServiceServer function the

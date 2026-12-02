@@ -15,8 +15,10 @@ import (
 // Attach): every middleware of the framework's own is unexported, and an
 // exported one is for a project to register (see Register and RegisterAuth).
 //
-// Order carries the semantics: tracing and the access logger come first so
-// every refusal downstream still carries a trace id and an access-log line,
+// Order carries the semantics: the stage that ends the connection of an
+// interrupted response is first, so that it acts once everything behind it is
+// done (see abortInterrupted); tracing and the access logger follow so every
+// refusal downstream still carries a trace id and an access-log line,
 // recovery turns panics from anything after it into enveloped responses, CORS
 // and route-parameter capture prepare the request, the strict-query gate
 // parses the query string — nothing before it does, so the gate's parse is
@@ -29,6 +31,7 @@ import (
 // sets the server none on its writes.
 func Builtin() []gin.HandlerFunc {
 	chain := []gin.HandlerFunc{
+		abortInterrupted(),
 		requestTrace(),
 		accessLogger(),
 		bodyLogger(),

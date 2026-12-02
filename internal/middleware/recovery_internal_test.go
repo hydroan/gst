@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/hydroan/gst/internal/errorstack"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
@@ -23,18 +25,18 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
-// TestRecoveryWithTracingAnswersInTheEnvelope pins that a recovered panic is
-// answered in the API envelope.
+// TestRecoveryAnswersInTheEnvelope pins that a recovered panic is answered in
+// the API envelope.
 //
 // Aborting with a bare 500 and no body at all would leave a client reading the
 // documented shape unable to tell the refusal from a malformed response, and
 // the one answer whose reader most needs the trace id that explains it would
 // carry none.
-func TestRecoveryWithTracingAnswersInTheEnvelope(t *testing.T) {
+func TestRecoveryAnswersInTheEnvelope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	engine := gin.New()
-	engine.Use(recoveryWithTracing(nil, false))
+	engine.Use(recovery())
 	engine.GET("/panic", func(*gin.Context) { panic("boom") })
 
 	recorder := httptest.NewRecorder()
@@ -54,23 +56,28 @@ func TestRecoveryWithTracingAnswersInTheEnvelope(t *testing.T) {
 	require.NotNil(t, envelope.TraceID, "a refusal has to carry the trace that explains it")
 }
 
-// TestRecoveryLeavesAStartedResponseAlone pins what a panic does to a
-// response that has begun, a stream whose headers and first events are out:
-// nothing is appended to it, since the envelope would be read as part of the
-// stream, and the panic is reported on the context instead, for the access
-// log and the span to carry.
-func TestRecoveryLeavesAStartedResponseAlone(t *testing.T) {
+// TestRecoveryReportsAPanicInAStartedResponseAsAnInterruption pins what a
+// panic does to a response that has begun, a stream whose headers and first
+// events are out: nothing is appended to it, since the envelope would be read
+// as part of the stream, and the panic is reported on the context instead,
+// for the access log and the span to carry, as the interruption
+// abortInterrupted ends the connection for.
+func TestRecoveryReportsAPanicInAStartedResponseAsAnInterruption(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	var reported []error
+	var (
+		reported    []error
+		interrupted bool
+	)
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
 		c.Next()
 		for _, err := range c.Errors {
 			reported = append(reported, err.Err)
 		}
+		interrupted = c.GetBool(keyResponseInterrupted)
 	})
-	engine.Use(recoveryWithTracing(nil, false))
+	engine.Use(recovery())
 	engine.GET("/events", func(c *gin.Context) {
 		c.Header("Content-Type", "text/event-stream")
 		c.Status(http.StatusOK)
@@ -86,14 +93,70 @@ func TestRecoveryLeavesAStartedResponseAlone(t *testing.T) {
 	require.Equal(t, "data: one\n\n", recorder.Body.String(), "a response that has begun must end where it is")
 	require.Len(t, reported, 1)
 	require.ErrorContains(t, reported[0], "boom")
+	require.True(t, interrupted)
+}
+
+// TestAnInterruptedResponseEndsItsConnection pins, over a real connection,
+// what the chain does with a response cut short: a panic in a response that
+// has begun and the http.ErrAbortHandler a handler aborts its own response
+// with both end the connection, so the client reads a failure and not a
+// short body that looks complete. The first is logged as the panic it is,
+// the second is not; a response served to its end is read whole.
+func TestAnInterruptedResponseEndsItsConnection(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	core, logs := observer.New(zapcore.DebugLevel)
+	saved := logger.Recovery
+	logger.Recovery = zap.New(core)
+	t.Cleanup(func() { logger.Recovery = saved })
+
+	engine := gin.New()
+	engine.Use(abortInterrupted(), recovery())
+	engine.GET("/events", func(c *gin.Context) {
+		c.Header("Content-Type", "text/event-stream")
+		c.Status(http.StatusOK)
+		_, _ = c.Writer.WriteString("data: one\n\n")
+		c.Writer.Flush()
+		panic("boom")
+	})
+	engine.GET("/aborted", func(*gin.Context) { panic(http.ErrAbortHandler) })
+	engine.GET("/whole", func(c *gin.Context) { c.String(http.StatusOK, "whole") })
+	server := httptest.NewServer(engine)
+	t.Cleanup(server.Close)
+	get := func(path string) (string, error) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, nil)
+		if err != nil {
+			return "", err
+		}
+		rsp, err := server.Client().Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer rsp.Body.Close()
+		body, err := io.ReadAll(rsp.Body)
+		return string(body), err
+	}
+
+	body, err := get("/events")
+	require.Error(t, err, "a response cut short must not read as one that ended")
+	require.Equal(t, "data: one\n\n", body)
+	require.Len(t, logs.FilterMessage("http request panicked").All(), 1)
+
+	_, err = get("/aborted")
+	require.Error(t, err)
+	require.Len(t, logs.All(), 1, "a handler aborting its own response is no panic to log")
+
+	body, err = get("/whole")
+	require.NoError(t, err)
+	require.Equal(t, "whole", body)
 }
 
 // TestRecoveryLogsThePanicToTheRecoveryLogger pins where the chain's
-// recovery writes: logger.Recovery, the logger the gRPC listener's panics go
-// to as well, with the panic and its stack in the message and the trace id
-// of the request as a field, so one search of the file finds the panic that
-// explains a response. A panic that is the connection breaking under the
-// handler is gin's recovery's to end: it is reported on the context, and
+// recovery writes: logger.Recovery, the logger the gRPC server's panics go to
+// as well, one entry with the panic as its error, the stack of the line that
+// panicked on that error, the trace id of the request, so one search of the
+// file finds the panic that explains a response, and the request with its
+// Authorization header masked. A panic that is the connection breaking under
+// the handler is gin's recovery's to end: it is reported on the context, and
 // nothing is logged and nothing written for it.
 func TestRecoveryLogsThePanicToTheRecoveryLogger(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -116,16 +179,27 @@ func TestRecoveryLogsThePanicToTheRecoveryLogger(t *testing.T) {
 		panic(&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)})
 	})
 	recorder := httptest.NewRecorder()
-	engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/panic", nil))
+	request := httptest.NewRequest(http.MethodGet, "/panic", nil)
+	request.Header.Set("Authorization", "Bearer sample-token")
+	engine.ServeHTTP(recorder, request)
 
 	require.Equal(t, http.StatusInternalServerError, recorder.Code)
 	entries := logs.All()
 	require.Len(t, entries, 1)
-	require.Contains(t, entries[0].Message, "panic recovered")
-	require.Contains(t, entries[0].Message, "boom")
-	require.Contains(t, entries[0].Message, "GET /panic")
-	require.Contains(t, entries[0].Message, "goroutine ", "the stack of the panic")
-	require.Equal(t, "trace-panic", entries[0].ContextMap()[execctx.KeyTraceID])
+	require.Equal(t, "http request panicked", entries[0].Message)
+	fields := entries[0].ContextMap()
+	require.Equal(t, "boom", fields["error"])
+	require.Equal(t, "trace-panic", fields[execctx.KeyTraceID])
+	require.Contains(t, fields["request"], "GET /panic")
+	require.Contains(t, fields["request"], "Authorization: *")
+	require.NotContains(t, fields["request"], "sample-token")
+	var panicked error
+	for _, field := range entries[0].Context {
+		if field.Key == "error" {
+			panicked, _ = field.Interface.(error)
+		}
+	}
+	require.Contains(t, errorstack.Origin(panicked), "recovery_internal_test.go", "the stack must locate the line that panicked")
 
 	gone := httptest.NewRecorder()
 	engine.ServeHTTP(gone, httptest.NewRequest(http.MethodGet, "/gone", nil))
@@ -145,7 +219,7 @@ func TestRecoveryRecordsThePanicOnTheRequestSpan(t *testing.T) {
 	recorder := tracingtest.Record(t)
 
 	engine := gin.New()
-	engine.Use(requestTrace(), recoveryWithTracing(nil, false))
+	engine.Use(requestTrace(), recovery())
 	engine.GET("/panic", func(*gin.Context) { panic("boom") })
 	engine.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/panic", nil))
 

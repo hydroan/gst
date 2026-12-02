@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 // before, and so does the call's access-log entry.
 func TestWithCallerNamesTheCallerDownstreamAndInTheAccessLog(t *testing.T) {
 	reset(t)
-	UseAuth(func(ctx context.Context) (context.Context, error) {
+	RegisterAuth(func(ctx context.Context) (context.Context, error) {
 		return WithCaller(ctx, Caller{Username: "alice", UserID: "u-1", SessionID: "s-1", TenantID: "t-1"}), nil
 	})
 	seen := make(chan observed, 1)
@@ -54,7 +54,7 @@ func TestRouteAndCallerOfDescribeTheCall(t *testing.T) {
 		caller            Caller
 	}
 	got := make(chan seen, 1)
-	UseAuth(func(ctx context.Context) (context.Context, error) {
+	RegisterAuth(func(ctx context.Context) (context.Context, error) {
 		ctx = WithCaller(ctx, Caller{Username: "alice", UserID: "u-1"})
 		httpMethod, route := Route(ctx)
 		got <- seen{httpMethod: httpMethod, route: route, caller: CallerOf(ctx)}
@@ -84,7 +84,7 @@ func TestRouteAndCallerOfDescribeTheCall(t *testing.T) {
 func TestWithParamsAttachesTheParametersOfTheCall(t *testing.T) {
 	reset(t)
 	got := make(chan requestctx.Metadata, 1)
-	UseAuth(func(ctx context.Context) (context.Context, error) {
+	RegisterAuth(func(ctx context.Context) (context.Context, error) {
 		return WithCaller(ctx, Caller{Username: "alice", UserID: "u-1"}), nil
 	})
 	serve(map[string]func(context.Context) error{"Ping": func(ctx context.Context) error {

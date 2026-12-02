@@ -26,7 +26,7 @@ import (
 // client-safe message, with the error behind as its cause — and the errors
 // the database ones map to. A failure carrying no service error is the
 // server's own, which each transport answers with its fixed message (see
-// response.Error and grpcserver.StatusError).
+// response.Error and grpcstatus.Error).
 
 // invalidArgument returns the refusal of a request the controller could not
 // carry, err: the service error err wraps when that one answers 400
@@ -178,7 +178,7 @@ func databaseError(err error, key ...gst.FieldViolation) error {
 		// The request names a record that is not there, or would leave one
 		// other records still refer to: a conflict with the records as they
 		// are, to retry once they are in place, FailedPrecondition over gRPC
-		// (see grpcserver.StatusError).
+		// (see grpcstatus.Error).
 		return gst.NewErrorWithCause(http.StatusConflict, foreignKeyMsg, err)
 	case errors.Is(err, database.ErrCheckConstraintViolated), errors.Is(err, database.ErrValueTooLong), errors.Is(err, database.ErrNotNullViolated):
 		// A value the table refuses, by a check, by the length of the

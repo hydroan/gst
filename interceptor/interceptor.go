@@ -14,7 +14,7 @@ package interceptor
 
 import (
 	gstgrpc "github.com/hydroan/gst/grpc"
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/interceptor"
 )
 
 // Register adds interceptors that run on every call, unary or stream, in
@@ -23,7 +23,7 @@ import (
 // takes the interceptors registered when it starts, and a call once it runs
 // panics.
 func Register(interceptors ...gstgrpc.Interceptor) {
-	grpcserver.Use(interceptors...)
+	interceptor.Register(interceptors...)
 }
 
 // RegisterAuth adds interceptors that run only on the calls to methods not
@@ -32,5 +32,5 @@ func Register(interceptors ...gstgrpc.Interceptor) {
 // it starts, and a call once it runs panics. They run in registration order,
 // after every interceptor Register adds.
 func RegisterAuth(interceptors ...gstgrpc.Interceptor) {
-	grpcserver.UseAuth(interceptors...)
+	interceptor.RegisterAuth(interceptors...)
 }

@@ -1,15 +1,15 @@
 package middleware
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httputil"
-	"runtime/debug"
 	"strings"
 
+	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/metrics"
@@ -18,38 +18,48 @@ import (
 	"go.uber.org/zap"
 )
 
-// recovery returns the recovery middleware the default router chain installs,
-// logging panics to logger.Recovery, the recovery log the gRPC listener's
-// panics go to as well.
-//
-// It binds recoveryWithTracing to that logger rather than standing a second
-// implementation beside it: two implementations drift apart, and a drifted one
-// leaves the request's span with no error recorded on it, logs the
-// Authorization header as it stands, or answers with a bare 500 carrying no
-// envelope and no trace id — on the one response whose reader most needs one.
-func recovery() gin.HandlerFunc {
-	return recoveryWithTracing(logger.Recovery, true)
-}
+// keyRecoveredRequest is the field of a recovery-log entry holding the
+// request the panic came in: its request line and its headers.
+const keyRecoveredRequest = "request"
 
-// recoveryWithTracing returns a gin.HandlerFunc (middleware) that recovers from
-// any panics and logs requests using uber-go/zap. All errors are logged using
-// zap.Error(). stack means whether output the stack info. The stack info is
-// easy to find where the error occurs but the stack info is too large. A
-// panic it recovers from counts in the metrics (see metrics.PanicRecovered).
+// keyResponseInterrupted is the key recovery marks on the gin context a
+// request whose response a panic cut short, for abortInterrupted to end its
+// connection.
+const keyResponseInterrupted = "response_interrupted"
+
+// recovery returns the middleware that recovers a panic of the rest of the
+// chain, the handler among it, the way every place the framework runs the
+// code of a project recovers one: the panic is counted (see
+// metrics.PanicRecovered), recorded on the span of the request (see
+// tracing.RecordPanic) and logged to logger.Recovery, the recovery log the
+// gRPC server's panics go to as well, as the error describing it, with the
+// stack of the line that panicked (see lifecycle.PanicError), beside the
+// trace id of the request, so one search of the file finds the panic that
+// explains a response, and the request itself.
 //
-// A panic that is the connection breaking under the handler — a broken pipe,
-// a reset by the peer, a handler aborted — is not handed over by gin's
-// recovery, which the function is built on: gin reports that one on the
-// context and writes nothing, the connection being gone, so it is neither
-// logged nor counted here.
-func recoveryWithTracing(log *zap.Logger, stack bool) gin.HandlerFunc {
+// A request whose response has not begun is answered 500 in the envelope
+// every other response carries, so one reader can parse them all and quote
+// back the trace id that explains this one; what the panic was stays in the
+// log. A response that has begun, its headers and part of its body sent, a
+// stream most likely, cannot take the envelope, which a client would read as
+// more of the body: the panic is reported on the context, for the access log
+// and the root span to carry, and the response is marked interrupted (see
+// abortInterrupted), so that the connection ends there and the client reads a
+// response cut short rather than one that looks complete.
+//
+// It is built on gin's recovery, which keeps to itself the panic that is the
+// connection breaking under the handler, a broken pipe or a reset by the
+// peer, and http.ErrAbortHandler, the panic a handler aborts its own response
+// with: gin reports those on the context and writes nothing, so none of them
+// is logged or counted here.
+func recovery() gin.HandlerFunc {
 	return gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, recovered any) {
 		// The panic goes on the request's span; the error describing it is
 		// what a response that has begun reports on the context below.
-		panicErr := tracing.RecordPanic(requestSpan(c), recovered)
+		reported := tracing.RecordPanic(requestSpan(c), recovered)
 		metrics.PanicRecovered(metrics.KindHTTP)
 
-		if log != nil {
+		if log := logger.Recovery; log != nil {
 			httpRequest, _ := httputil.DumpRequest(c.Request, false)
 			headers := strings.Split(string(httpRequest), "\r\n")
 			for idx, header := range headers {
@@ -58,35 +68,44 @@ func recoveryWithTracing(log *zap.Logger, stack bool) gin.HandlerFunc {
 					headers[idx] = current[0] + ": *"
 				}
 			}
-			headersToStr := strings.Join(headers, "\r\n")
-
-			// The entry timestamp is the encoder's job; a hand-rolled one in
-			// the message would be zone-less text on the host clock. The trace
-			// id is a field, so one search of the file finds the panic that
-			// explains a response.
-			traceID := logfield.TraceID(c.GetString(execctx.KeyTraceID))
-			if stack {
-				log.Error(fmt.Sprintf("[recovery] panic recovered:\n%s\n%s\n%s",
-					headersToStr, recovered, debug.Stack()), traceID)
-			} else {
-				log.Error(fmt.Sprintf("[recovery] panic recovered:\n%s\n%s",
-					headersToStr, recovered), traceID)
-			}
+			log.Error("http request panicked",
+				zap.Error(lifecycle.PanicError(recovered)),
+				logfield.TraceID(c.GetString(execctx.KeyTraceID)),
+				zap.String(keyRecoveredRequest, strings.Join(headers, "\r\n")),
+			)
 		}
 
 		if c.Writer.Written() {
-			// The response has begun, its headers and part of its body sent,
-			// a stream most likely: the envelope cannot follow, a client
-			// would read it as part of the stream, so the response ends where
-			// it is and the panic is reported on the context, for the access
-			// log and the root span to carry.
-			_ = c.Error(panicErr)
+			_ = c.Error(reported)
+			c.Set(keyResponseInterrupted, true)
 			c.Abort()
 			return
 		}
-		// What the panic was stays in the log above. The caller gets the
-		// envelope every other response carries, so one reader can parse
-		// them all and quote back the trace id that explains this one.
 		response.Abort(c, gst.NewError(http.StatusInternalServerError, gst.FailureMsg))
 	})
+}
+
+// abortInterrupted returns the first middleware of the chain, which ends the
+// connection of a request whose response was interrupted, the way net/http
+// ends the connection of a handler that panics. It lets the rest of the
+// chain run to its end, the access log written and the request timed like
+// any other, and then panics with http.ErrAbortHandler itself, which the
+// HTTP server takes for closing the connection, or resetting the stream over
+// HTTP/2, without logging a stack.
+//
+// A response was interrupted when recovery marked it so, a panic having come
+// after the response had begun, and when the errors the chain reported on
+// the context include http.ErrAbortHandler, the panic a handler aborts its
+// own response with, which gin's recovery reports there.
+func abortInterrupted() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Next()
+		interrupted := c.GetBool(keyResponseInterrupted)
+		for _, reported := range c.Errors {
+			interrupted = interrupted || errors.Is(reported.Err, http.ErrAbortHandler)
+		}
+		if interrupted {
+			panic(http.ErrAbortHandler)
+		}
+	}
 }

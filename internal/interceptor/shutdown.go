@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -19,21 +19,20 @@ import (
 var errServerShutdown = errors.New("grpc: the server is shutting down")
 
 // streamShutdown returns the stream interceptor closest to the handler: it
-// gives the stream a context that ends the moment the server begins to
-// stop (see Stop), the way streamctx.New ends a Server-Sent Events
-// stream when the HTTP listener does, ends a read waiting on the client
-// with it (see shutdownStream), and answers a stream the stop ended with
-// Unavailable, the status the gRPC conventions give a server shutting
-// down, so that the client resumes on another replica. GracefulStop alone
-// tells a stream nothing: it waits for every handler, and a stream serving
-// a client who stays would hold the shutdown to the end of its window,
-// then be cut. A unary call is left alone, to run to completion within the
-// window. The stop ended a stream when its context ended with the shutdown
-// and the handler then returned nil, the stream over, or Canceled, the
-// context's status; every stage outside, the metrics, the access log and
-// the tracing, records the stream as Unavailable. A client stream that
-// answered before its context ended keeps its answer: a response already
-// built is not thrown away for a retry that would repeat its writes.
+// gives the stream a context that ends the moment the server begins to stop,
+// the way streamctx.New ends a Server-Sent Events stream when the HTTP listener
+// does, ends a read waiting on the client with it (see stoppableStream), and
+// answers a stream the stop ended with Unavailable, the status the gRPC
+// conventions give a server shutting down, so that the client resumes on
+// another replica. GracefulStop alone tells a stream nothing: it waits for
+// every handler, and a stream serving a client who stays would hold the
+// shutdown to the end of its window, then be cut. A unary call is left alone,
+// to run to completion within the window. The stop ended a stream when its
+// context ended with the shutdown and the handler then returned nil, the stream
+// over, or Canceled, the context's status; every stage outside, the metrics,
+// the access log and the tracing, records the stream as Unavailable. A client
+// stream that answered before its context ended keeps its answer: a response
+// already built is not thrown away for a retry that would repeat its writes.
 //
 // The stream counts among the streams the server holds for as long as its
 // handler runs (see metrics.StreamOpened), as one the stop ended when its
@@ -48,7 +47,7 @@ func streamShutdown(stopping context.Context) grpc.StreamServerInterceptor {
 		// before either of them ends the context.
 		closed := metrics.StreamOpened(metrics.TransportGRPC)
 		defer func() { closed(errors.Is(context.Cause(ctx), errServerShutdown)) }()
-		err := handler(srv, &shutdownStream{ServerStream: ss, ctx: ctx})
+		err := handler(srv, &stoppableStream{ServerStream: ss, ctx: ctx})
 		switch {
 		case !errors.Is(context.Cause(ctx), errServerShutdown):
 			return err
@@ -61,7 +60,7 @@ func streamShutdown(stopping context.Context) grpc.StreamServerInterceptor {
 	}
 }
 
-// shutdownStream is the stream the handler gets from streamShutdown: the
+// stoppableStream is the stream the handler gets from streamShutdown: the
 // stream as the chain handed it, on ctx, the context the stop ends, with
 // reads that end with ctx. grpc-go's RecvMsg returns for a message, for
 // the client ending the stream, or for the stream's own context ending,
@@ -80,7 +79,7 @@ func streamShutdown(stopping context.Context) grpc.StreamServerInterceptor {
 // object that read was handed, which a caller must not read after an
 // error: the generated Recv allocates one per call and drops it on an
 // error, the way grpc-go's own RecvMsg leaves it in an unspecified state.
-type shutdownStream struct {
+type stoppableStream struct {
 	grpc.ServerStream
 	ctx     context.Context
 	reading sync.Once  // starts the goroutine, on the first read
@@ -89,11 +88,11 @@ type shutdownStream struct {
 }
 
 // Context returns ctx, the context the stop ends.
-func (s *shutdownStream) Context() context.Context { return s.ctx }
+func (s *stoppableStream) Context() context.Context { return s.ctx }
 
 // RecvMsg reads the next message into m, or answers the status of ctx once
-// ctx ends first (see shutdownStream).
-func (s *shutdownStream) RecvMsg(m any) error {
+// ctx ends first (see stoppableStream).
+func (s *stoppableStream) RecvMsg(m any) error {
 	s.reading.Do(func() {
 		s.wants, s.reads = make(chan any), make(chan error)
 		go s.read()
@@ -115,7 +114,7 @@ func (s *shutdownStream) RecvMsg(m any) error {
 }
 
 // read serves the reads of RecvMsg, one at a time, until ctx ends.
-func (s *shutdownStream) read() {
+func (s *stoppableStream) read() {
 	for {
 		select {
 		case m := <-s.wants:
@@ -133,6 +132,6 @@ func (s *shutdownStream) read() {
 
 // ended is the status a read ctx ended answers: Canceled, or
 // DeadlineExceeded past a deadline the client set.
-func (s *shutdownStream) ended() error {
+func (s *stoppableStream) ended() error {
 	return status.FromContextError(s.ctx.Err()).Err()
 }

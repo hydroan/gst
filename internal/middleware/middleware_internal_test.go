@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestGetFunctionNameNamesClosureAfterItsConstructor pins the name a registered
+// TestFunctionNameNamesClosureAfterItsConstructor pins the name a registered
 // middleware is logged and traced under: a handler built by a constructor is a
 // closure, and it takes the constructor's name rather than a closure index.
-func TestGetFunctionNameNamesClosureAfterItsConstructor(t *testing.T) {
-	require.Equal(t, "RateLimiter", getFunctionName(ratelimiter.RateLimiter()))
+func TestFunctionNameNamesClosureAfterItsConstructor(t *testing.T) {
+	require.Equal(t, "RateLimiter", functionName(ratelimiter.RateLimiter()))
 }
 
 // TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware
@@ -72,7 +72,7 @@ func TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware(t 
 
 		require.Equal(t, []string{"auth", "common", "common"}, got.order)
 		require.True(t, marks(got.onAuth[0]))
-		require.Equal(t, "inFlightLimit", getFunctionName(got.onCommon[0]))
+		require.Equal(t, "inFlightLimit", functionName(got.onCommon[0]))
 		require.False(t, got.guarded, "the mark guards nothing")
 	})
 
@@ -84,7 +84,7 @@ func TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware(t 
 
 		require.Equal(t, []string{"auth", "common", "common", "auth"}, got.order)
 		require.True(t, marks(got.onAuth[0]))
-		require.Equal(t, "inFlightLimit", getFunctionName(got.onCommon[0]))
+		require.Equal(t, "inFlightLimit", functionName(got.onCommon[0]))
 		require.True(t, got.guarded)
 	})
 }

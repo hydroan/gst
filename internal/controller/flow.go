@@ -155,7 +155,7 @@ var errOperationPanicked = errors.New("the operation panicked")
 // and whether across tenants, from where, on which request and in which
 // trace, read from the request ctx carries. Its outcome is the status and
 // the message both transports answer the error with (see response.Error and
-// grpcserver.StatusError): those of the service error it carries, and the
+// grpcstatus.Error): those of the service error it carries, and the
 // server's own failure for any other error. An entry the log fails to store
 // is logged beside the request, whose answer it does not change.
 func (a *action[M, REQ, RSP]) recordOperation(ctx context.Context, id string, run func(ctx context.Context, entry *audit.Entry) error) error {

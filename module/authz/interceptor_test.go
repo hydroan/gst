@@ -17,6 +17,7 @@ import (
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/model"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	"github.com/hydroan/gst/internal/tenant"
@@ -237,11 +238,11 @@ func grpcAuthzProbe(t *testing.T) *grpc.ClientConn {
 				Metadata: "gst/test/probe.proto",
 			}, nil)
 		},
-			grpcserver.Method{Name: "/gst.test.Probe/Look", HTTPMethod: http.MethodGet, Route: grantedRoute},
-			grpcserver.Method{Name: "/gst.test.Probe/Deny", HTTPMethod: http.MethodGet, Route: deniedRoute},
-			grpcserver.Method{Name: "/gst.test.Probe/Peek", HTTPMethod: http.MethodGet, Route: probeThingRoute},
-			grpcserver.Method{Name: "/gst.test.Probe/Tail", HTTPMethod: apiaction.MethodStream, Route: probeTailRoute},
-			grpcserver.Method{Name: "/gst.test.Probe/ListUsers", HTTPMethod: http.MethodGet, Route: userAdminPath},
+			interceptor.Method{Name: "/gst.test.Probe/Look", HTTPMethod: http.MethodGet, Route: grantedRoute},
+			interceptor.Method{Name: "/gst.test.Probe/Deny", HTTPMethod: http.MethodGet, Route: deniedRoute},
+			interceptor.Method{Name: "/gst.test.Probe/Peek", HTTPMethod: http.MethodGet, Route: probeThingRoute},
+			interceptor.Method{Name: "/gst.test.Probe/Tail", HTTPMethod: apiaction.MethodStream, Route: probeTailRoute},
+			interceptor.Method{Name: "/gst.test.Probe/ListUsers", HTTPMethod: http.MethodGet, Route: userAdminPath},
 		)
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {

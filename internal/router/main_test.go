@@ -32,6 +32,7 @@ func TestMain(m *testing.M) {
 			registerClientIPRoute()
 			registerAuthMarkerRoutes()
 			registerInFlightRoutes()
+			registerInterruptedRoute()
 
 			return nil
 		},

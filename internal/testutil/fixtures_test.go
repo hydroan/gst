@@ -6,6 +6,7 @@ import (
 
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/model"
 	"github.com/hydroan/gst/internal/tenant"
 	"github.com/stretchr/testify/require"
@@ -107,5 +108,5 @@ func registerProbeService() {
 			Methods:     []grpc.MethodDesc{ping},
 			Metadata:    "gst/test/probe.proto",
 		}, nil)
-	}, grpcserver.Method{Name: probeMethod, Public: true})
+	}, interceptor.Method{Name: probeMethod, Public: true})
 }

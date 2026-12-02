@@ -229,16 +229,32 @@ func TestTryRunRunsAfterTheTransactionCommits(t *testing.T) {
 }
 
 // TestTryRunReturnsTheWorkErrorAndRecoversAPanic proves the work's outcome
-// is the try's — its error as is, a panic as an error carrying its stack.
+// is the try's — its error as is, a panic as an error carrying its stack —
+// and that a panic is counted with the panics the framework recovered from
+// and logged with the stack of the line that panicked.
 func TestTryRunReturnsTheWorkErrorAndRecoversAPanic(t *testing.T) {
-	withLockLoggerConfig(t)
+	dir := withLockLoggerConfig(t)
 	resetLockState(t)
 	l := New("failing-work")
+	mu.Lock()
+	log = logger.New("lock.log")
+	mu.Unlock()
+	recovered := func() float64 {
+		n, _ := gathered(t, "gst_panics_recovered_total", map[string]string{"kind": "lock"})
+		return n
+	}
 
 	require.ErrorContains(t, l.TryRun(context.Background(), func(context.Context) error { return errors.New("sample failure") }), "sample failure")
+	before := recovered()
 	err := l.TryRun(context.Background(), func(context.Context) error { panic("sample panic") })
 	require.ErrorContains(t, err, "sample panic")
 	require.Contains(t, fmt.Sprintf("%+v", err), "lock_internal_test.go", "the error must carry the stack of the panic site")
+	require.InDelta(t, before+1, recovered(), 0, "the panic counts under the work run under a lock")
+	logger.Clean()
+	entry := readLogEntry(t, filepath.Join(dir, "lock.log"), "lock work panicked")
+	require.Equal(t, "failing-work", entry["name"])
+	require.Contains(t, entry["error"], "sample panic")
+	require.Contains(t, entry["error_stack"], "lock_internal_test.go", "the stack must locate the line that panicked")
 }
 
 // TestTryRunReportsLostEvenWhenTheWorkSucceeded proves a try ends with its

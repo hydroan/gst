@@ -10,7 +10,7 @@ import (
 
 // TestRegisterOnceTheRouterIsBuiltPanics pins that a middleware registered
 // once the router is built is a programming error reported at once rather
-// than left off the routes quietly, the way grpcserver.Use reports an
+// than left off the routes quietly, the way interceptor.Register reports an
 // interceptor registered late: Init attaches the registered middleware to the
 // groups the routes mount on, and gin fixes the chain of a route as the route
 // registers, so one arriving later would guard nothing. The router of this

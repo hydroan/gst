@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -19,10 +19,10 @@ import (
 // the project; one that got a slot gives it back when its handler returns,
 // on a panic as well.
 //
-// chains mounts it behind the selector that leaves the server's own services
-// alone (see projectCall), so a check of the health service is answered
-// whatever the load, the way the HTTP listener's probes are. A stream takes
-// no slot either, the stream chain carrying no such stage: a stream stays
+// ServerOptions mounts it behind the selector that leaves the server's own
+// services alone (see projectCall), so a check of the health service is
+// answered whatever the load, the way the HTTP listener's probes are. A stream
+// takes no slot either, the stream chain carrying no such stage: a stream stays
 // open for as long as its client does, and counted among the calls it would
 // leave them none.
 func inFlightLimit(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {

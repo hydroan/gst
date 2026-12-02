@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"strings"
@@ -61,9 +61,9 @@ func observeCall(fullMethod string, status codes.Code, elapsed time.Duration, sp
 	)
 }
 
-// presetCalls gives every method srv serves its series of calls that ended
+// PresetCalls gives every method srv serves its series of calls that ended
 // OK, at zero, so a dashboard finds a method before its first call.
-func presetCalls(srv *grpc.Server) {
+func PresetCalls(srv *grpc.Server) {
 	for service, info := range srv.GetServiceInfo() {
 		for _, method := range info.Methods {
 			callDuration.WithLabelValues(systemName, service+"/"+method.Name, code.Code_OK.String(), "")

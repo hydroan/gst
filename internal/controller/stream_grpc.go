@@ -8,7 +8,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
 	"google.golang.org/grpc/codes"
@@ -45,7 +45,7 @@ import (
 // decoded into and the function sending one response, it runs the service's
 // Stream method with a ServerStream sending through the function, and
 // answers with nil once the stream is over, with the status a failure maps
-// to (see grpcserver.StatusError), or with the context's once the client
+// to (see grpcstatus.Error), or with the context's once the client
 // ended the stream (see finishStream).
 func ServerStreamCall[M gst.Model, REQ gst.Request, RSP gst.Response](route string) func(ctx context.Context, params map[string]string, req REQ, send func(RSP) error) error {
 	a := newAction[M, REQ, RSP](route, apiaction.Stream)
@@ -222,7 +222,7 @@ func FirstMessage[T any](recv func() (T, error)) (T, error) {
 // public grpc.SameParams forwards to it.
 func SameParams(i int, params, msgParams map[string]string) error {
 	if name, value, differs := disagreeingParam(params, msgParams); differs {
-		return grpcserver.StatusError(badRequest(fmt.Sprintf("message %d names the %s parameter %q, the first names %q", i, name, value, params[name])))
+		return grpcstatus.Error(badRequest(fmt.Sprintf("message %d names the %s parameter %q, the first names %q", i, name, value, params[name])))
 	}
 	return nil
 }

@@ -10,8 +10,6 @@ import (
 	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/interceptor"
-	"github.com/hydroan/gst/internal/grpcserver"
-	internalmiddleware "github.com/hydroan/gst/internal/middleware"
 	serviceiamaccount "github.com/hydroan/gst/internal/moduleservice/iam/account"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/hydroan/gst/middleware"
@@ -62,8 +60,8 @@ func TestMain(m *testing.M) {
 			iam.Register()
 			// The session check, mounted the way a project mounts it, on
 			// both listeners.
-			internalmiddleware.RegisterAuth(middleware.IAMSession())
-			grpcserver.UseAuth(interceptor.IAMSession())
+			middleware.RegisterAuth(middleware.IAMSession())
+			interceptor.RegisterAuth(interceptor.IAMSession())
 		},
 		Routes: registerRequestMetadataProbe,
 	})

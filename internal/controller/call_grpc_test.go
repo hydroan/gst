@@ -21,7 +21,9 @@ import (
 	"github.com/hydroan/gst/internal/controller"
 	"github.com/hydroan/gst/internal/datatypes"
 	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/tenant"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
@@ -213,7 +215,7 @@ func TestPatchItemReadiesTheRecordOfABatchItem(t *testing.T) {
 // description kept; a status naming no field and an error that is no status
 // are answered as they are.
 func TestItemErrorNamesTheItemOfARefusedRecord(t *testing.T) {
-	refused := grpcserver.StatusError(gst.NewInvalidValue("rank", "300 is out of range", nil))
+	refused := grpcstatus.Error(gst.NewInvalidValue("rank", "300 is out of range", nil))
 
 	err := controller.ItemError(1, refused)
 
@@ -240,7 +242,7 @@ func TestItemErrorNamesTheItemOfARefusedRecord(t *testing.T) {
 // digits alone in brackets like an index, by_rank[7], and the prefixes
 // compose from the inside out, items[1].meta.score.
 func TestPathErrorNamesTheFieldBehindThePath(t *testing.T) {
-	refused := grpcserver.StatusError(gst.NewInvalidValue("score", "NaN is not finite", nil))
+	refused := grpcstatus.Error(gst.NewInvalidValue("score", "NaN is not finite", nil))
 
 	requireStatus(t, controller.PathError("meta", refused), codes.InvalidArgument, "invalid value for field 'meta.score'")
 	require.Equal(t, "points[1]", controller.Element("points", 1))
@@ -397,10 +399,10 @@ const publicPrefix = "Public"
 func sampleServer(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 	sampleServerOnce.Do(func() {
-		grpcserver.UseAuth(func(ctx context.Context) (context.Context, error) {
+		interceptor.RegisterAuth(func(ctx context.Context) (context.Context, error) {
 			md, _ := metadata.FromIncomingContext(ctx)
 			if values := md.Get("authorization"); len(values) == 1 {
-				alice := grpcserver.WithCaller(ctx, grpcserver.Caller{Username: "alice", UserID: "u-1"})
+				alice := interceptor.WithCaller(ctx, interceptor.Caller{Username: "alice", UserID: "u-1"})
 				switch values[0] {
 				case sampleCredential:
 					return alice, nil
@@ -412,7 +414,7 @@ func sampleServer(t *testing.T) *grpc.ClientConn {
 		})
 		handlers := sampleHandlers()
 		descs := make([]grpc.MethodDesc, 0, len(handlers))
-		methods := make([]grpcserver.Method, 0, len(handlers))
+		methods := make([]interceptor.Method, 0, len(handlers))
 		for name, handle := range handlers {
 			fullMethod := "/gst.test.Samples/" + name
 			descs = append(descs, grpc.MethodDesc{
@@ -441,10 +443,10 @@ func sampleServer(t *testing.T) *grpc.ClientConn {
 				httpMethod = http.MethodGet
 			}
 			public := name == "OpenAction" || strings.HasPrefix(name, publicPrefix)
-			methods = append(methods, grpcserver.Method{Name: fullMethod, Public: public, HTTPMethod: httpMethod, Route: "/api/controller-sample-" + strings.ToLower(name)})
+			methods = append(methods, interceptor.Method{Name: fullMethod, Public: public, HTTPMethod: httpMethod, Route: "/api/controller-sample-" + strings.ToLower(name)})
 		}
 		for _, name := range []string{"Watch", "Upload", "Chat", "Fork", "Silence"} {
-			methods = append(methods, grpcserver.Method{Name: "/gst.test.Samples/" + name, HTTPMethod: apiaction.MethodStream, Route: "/api/controller-sample-" + strings.ToLower(name)})
+			methods = append(methods, interceptor.Method{Name: "/gst.test.Samples/" + name, HTTPMethod: apiaction.MethodStream, Route: "/api/controller-sample-" + strings.ToLower(name)})
 		}
 		grpcserver.Register(func(r grpc.ServiceRegistrar) {
 			r.RegisterService(&grpc.ServiceDesc{
@@ -703,7 +705,7 @@ func fromProto[T any](raw any) (T, error) {
 	if err = jsonv2.Unmarshal(encoded, &value, json.DefaultOptionsV1(), messageDecoding); err != nil {
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &typeErr) {
-			return value, grpcserver.StatusError(gst.NewInvalidValue(typeErr.Field, typeErr.Value+" does not fit the field", err))
+			return value, grpcstatus.Error(gst.NewInvalidValue(typeErr.Field, typeErr.Value+" does not fit the field", err))
 		}
 		panic(err)
 	}

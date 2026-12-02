@@ -14,8 +14,9 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/urlquery"
@@ -247,7 +248,7 @@ type call struct {
 }
 
 // beginCall attaches params and query to ctx as the parameters of the call
-// (see grpcserver.WithParams) and starts the controller span on it, the way
+// (see interceptor.WithParams) and starts the controller span on it, the way
 // the HTTP handler starts one on the request, described by the method and
 // route the call carries, the action's as the registration described it;
 // the caller ends the span through end. A route parameter the call may not
@@ -259,7 +260,7 @@ type call struct {
 // an empty one is an empty id, which the caller refuses by that field's name
 // (see missingID).
 func (a *action[M, REQ, RSP]) beginCall(ctx context.Context, params map[string]string, query url.Values) (*call, error) {
-	ctx = grpcserver.WithParams(ctx, params, query)
+	ctx = interceptor.WithParams(ctx, params, query)
 	reqMeta := requestctx.FromContext(ctx)
 	spanCtx, span := a.startSpan(ctx, reqMeta.Method(), reqMeta.Route())
 	c := &call{ctx: spanCtx, span: span, log: logger.Controller.WithContext(ctx, a.phase)}
@@ -294,11 +295,11 @@ func (c *call) end() { c.span.End() }
 
 // refuse answers a request the action cannot run — a query its rendering
 // refuses (see Query.values), a model or payload failing validation, a message
-// naming no record — with the status answer maps to (see
-// grpcserver.StatusError), err reported by that answer the way the HTTP
-// handler reports a bind failure (see reportFailure).
+// naming no record — with the status answer maps to (see grpcstatus.Error), err
+// reported by that answer the way the HTTP handler reports a bind failure (see
+// reportFailure).
 func (c *call) refuse(answer, err error) error {
-	return grpcserver.StatusError(reportFailure(c.log, c.span, "request message rejected", err, answer))
+	return grpcstatus.Error(reportFailure(c.log, c.span, "request message rejected", err, answer))
 }
 
 // invalid refuses the request for err with the message err carries, the
@@ -343,18 +344,18 @@ func (c *call) missingRecord() error {
 }
 
 // fail answers a flow's failure, which the flow reported already, with the
-// status it maps to (see grpcserver.StatusError), or with the status of the
+// status it maps to (see grpcstatus.Error), or with the status of the
 // call's context once the call ended (see ended).
 func (c *call) fail(err error) error {
 	if ended := c.ended(); ended != nil {
 		return ended
 	}
-	return grpcserver.StatusError(err)
+	return grpcstatus.Error(err)
 }
 
 // failService answers a delegated service's error the way the HTTP handler
 // does: reported by its answer (see reportFailure), then the status it maps
-// to (see grpcserver.StatusError). A call the client canceled is answered
+// to (see grpcstatus.Error). A call the client canceled is answered
 // Canceled with the error unlogged, the client's doing; one whose deadline
 // passed is the server's failure to answer in time, logged at error and
 // recorded like any other of its failures and answered DeadlineExceeded
@@ -370,7 +371,7 @@ func (c *call) failService(err error) error {
 	// The error is reported before it is mapped: the level is read from the
 	// status the service error carries, which the code it maps to no longer
 	// tells, a 408 and a 504 mapping to one.
-	return grpcserver.StatusError(reportFailure(c.log, c.span, "service operation failed", err, err))
+	return grpcstatus.Error(reportFailure(c.log, c.span, "service operation failed", err, err))
 }
 
 // ended returns the status of the call's context once the call ended, nil
@@ -429,7 +430,7 @@ func (c *call) misuse() error {
 // the method returned. nil otherwise.
 func (c *call) finish() error {
 	if err := c.misuse(); err != nil {
-		return reportFailure(c.log, c.span, "service operation failed", err, grpcserver.StatusError(err))
+		return reportFailure(c.log, c.span, "service operation failed", err, grpcstatus.Error(err))
 	}
 	return nil
 }
@@ -467,7 +468,7 @@ func answer[T any](c *call, result T) (T, error) {
 // validates a bound body — not for a List or Get, whose HTTP request binds
 // no body — runs the method in its service span on a service context
 // answering the parameters, the query and the caller, and answers with its
-// result, or with the status its error maps to (see grpcserver.StatusError).
+// result, or with the status its error maps to (see grpcstatus.Error).
 // The operation is recorded in the operation log however the method ends,
 // the way the handler records it (see recordOperation): with the answer of
 // the ending once the call ended, with the error the method returned, and
@@ -522,15 +523,15 @@ func ServiceCall[M gst.Model, REQ gst.Request, RSP gst.Response](phase apiaction
 // InvalidArgument naming the item as the contract spells a batch item,
 // items[1] names no id (see itemWithoutID), the way a batch request whose
 // sub-request names another parent must fail (AIP-234), the way a call's
-// refusal does (see grpcserver.StatusError); an item carrying no record is
+// refusal does (see grpcstatus.Error); an item carrying no record is
 // answered as it is, for the call to refuse (see PatchManyCall). The public
 // grpc.PatchItem forwards to it.
 func PatchItem[M gst.Model](i int, params, itemParams map[string]string, id string, m M) (M, error) {
 	if name, value, differs := disagreeingParam(params, itemParams); differs {
-		return m, grpcserver.StatusError(badRequest(fmt.Sprintf("items[%d] names the %s parameter %q, the request names %q", i, name, value, params[name])))
+		return m, grpcstatus.Error(badRequest(fmt.Sprintf("items[%d] names the %s parameter %q, the request names %q", i, name, value, params[name])))
 	}
 	if id == "" {
-		return m, grpcserver.StatusError(itemWithoutID(i))
+		return m, grpcstatus.Error(itemWithoutID(i))
 	}
 	if reflect.ValueOf(m).IsNil() {
 		return m, nil
@@ -565,7 +566,7 @@ func PathError(path string, err error) error {
 			continue
 		}
 		violation := bad.GetFieldViolations()[0]
-		return grpcserver.StatusError(gst.NewInvalidValue(pathStep(path, violation.GetField()), violation.GetDescription(), err))
+		return grpcstatus.Error(gst.NewInvalidValue(pathStep(path, violation.GetField()), violation.GetDescription(), err))
 	}
 	return err
 }

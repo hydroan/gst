@@ -18,10 +18,14 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/metrics"
+	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/transport/streamctx"
+	"github.com/prometheus/client_golang/prometheus"
+	io_prometheus_client "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -52,8 +56,6 @@ func reset(t *testing.T) {
 	Stop(context.Background())
 	registrations = nil
 	methods = nil
-	commonInterceptors = nil
-	authInterceptors = nil
 	started.Store(false)
 	drainTimeout = lifecycle.StopTimeout
 	config.App.GRPC = config.GRPC{Listen: "127.0.0.1", Reflection: true}
@@ -81,7 +83,7 @@ func observe(t *testing.T, target **zap.Logger) *observer.ObservedLogs {
 // rpc takes and answers an empty message, answering with the error its
 // handler returns, and runs the server's interceptors first, the way the
 // code the protobuf plugin generates does.
-func serve(handlers map[string]func(ctx context.Context) error, described ...Method) {
+func serve(handlers map[string]func(ctx context.Context) error, described ...interceptor.Method) {
 	serveWith(handlers, nil, described...)
 }
 
@@ -89,7 +91,7 @@ func serve(handlers map[string]func(ctx context.Context) error, described ...Met
 // named by streams and served by the handler of its desc, a client stream,
 // a server stream or both as the desc says; the server runs them through
 // the stream chain itself.
-func serveWith(handlers map[string]func(ctx context.Context) error, streams map[string]grpc.StreamDesc, described ...Method) {
+func serveWith(handlers map[string]func(ctx context.Context) error, streams map[string]grpc.StreamDesc, described ...interceptor.Method) {
 	streamDescs := make([]grpc.StreamDesc, 0, len(streams))
 	for name, desc := range streams {
 		desc.StreamName = name
@@ -214,6 +216,29 @@ func services(t *testing.T, conn *grpc.ClientConn) ([]string, error) {
 		names = append(names, s.GetName())
 	}
 	return names, nil
+}
+
+// metricSample reads the sample of family carrying labels off the default
+// registry, nil when there is none: the getters of a nil sample answer zero.
+func metricSample(t *testing.T, family string, labels map[string]string) *io_prometheus_client.Metric {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	for _, f := range families {
+		if f.GetName() != family {
+			continue
+		}
+	samples:
+		for _, m := range f.GetMetric() {
+			for _, pair := range m.GetLabel() {
+				if want, ok := labels[pair.GetName()]; ok && want != pair.GetValue() {
+					continue samples
+				}
+			}
+			return m
+		}
+	}
+	return nil
 }
 
 // http2Conn opens a raw HTTP/2 connection to addr, the client preface and
@@ -509,7 +534,7 @@ func TestStopEndsTheStreamsAsTheUnaryCallsDrain(t *testing.T) {
 	require.Eventually(t, func() bool {
 		unavailable := 0
 		for _, entry := range accessLog.All() {
-			if entry.ContextMap()[keyGrpcCode] == codes.Unavailable.String() {
+			if entry.ContextMap()["grpc_code"] == codes.Unavailable.String() {
 				unavailable++
 			}
 		}
@@ -568,8 +593,11 @@ func TestRunServesTLSWhenEnabled(t *testing.T) {
 	reset(t)
 	config.App.GRPC.TLSEnabled = true
 	config.App.GRPC.CertFile, config.App.GRPC.KeyFile = selfSigned(t)
-	seen := make(chan observed, 1)
-	look(seen)
+	seen := make(chan bool, 1)
+	serve(map[string]func(context.Context) error{"Look": func(ctx context.Context) error {
+		seen <- requestctx.FromContext(ctx).TLS()
+		return nil
+	}})
 	addr := start(t)
 
 	secure := dial(t, addr, credentials.NewTLS(&tls.Config{InsecureSkipVerify: true})) // a self-signed test certificate
@@ -577,7 +605,7 @@ func TestRunServesTLSWhenEnabled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	require.NoError(t, call(ctx, secure, "Look"))
-	require.True(t, (<-seen).meta.TLS())
+	require.True(t, <-seen)
 
 	plain := dial(t, addr, nil)
 	require.Error(t, call(ctx, plain, "Look"))
@@ -782,38 +810,5 @@ func TestRunEnforcesTheKeepalivePolicy(t *testing.T) {
 			require.NoError(t, framer.WritePing(false, [8]byte{byte(i)}))
 			require.True(t, nextFrameOf[*http2.PingFrame](t, framer).IsAck())
 		}
-	})
-}
-
-// TestRunWarnsWhenNoAuthInterceptorGuardsTheNonPublicMethods pins the
-// warning a server starts with when it serves non-public methods and no
-// auth interceptor was registered, and its absence once one is: the HTTP
-// listener refuses nothing in the same situation, so neither does this one.
-func TestRunWarnsWhenNoAuthInterceptorGuardsTheNonPublicMethods(t *testing.T) {
-	warnings := func(t *testing.T) *observer.ObservedLogs {
-		t.Helper()
-		core, logs := observer.New(zapcore.WarnLevel)
-		restore := zap.ReplaceGlobals(zap.New(core))
-		t.Cleanup(restore)
-		return logs
-	}
-
-	t.Run("without an auth interceptor", func(t *testing.T) {
-		reset(t)
-		logs := warnings(t)
-		serve(map[string]func(context.Context) error{"Ping": func(context.Context) error { return nil }}, Method{Name: "/gst.test.Echo/Ping"})
-		start(t)
-		entries := logs.FilterMessage("grpc server serves non-public methods with no auth interceptor registered").All()
-		require.Len(t, entries, 1)
-		require.Equal(t, []any{"/gst.test.Echo/Ping"}, entries[0].ContextMap()["methods"])
-	})
-
-	t.Run("with one", func(t *testing.T) {
-		reset(t)
-		logs := warnings(t)
-		UseAuth(func(ctx context.Context) (context.Context, error) { return ctx, nil })
-		serve(map[string]func(context.Context) error{"Ping": func(context.Context) error { return nil }}, Method{Name: "/gst.test.Echo/Ping"})
-		start(t)
-		require.Empty(t, logs.FilterMessage("grpc server serves non-public methods with no auth interceptor registered").All())
 	})
 }

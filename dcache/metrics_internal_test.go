@@ -66,3 +66,42 @@ func TestEventsNotPublishedAreCounted(t *testing.T) {
 		require.Empty(t, problems, "the metric is named and described the way Prometheus asks")
 	}
 }
+
+// panickedGoroutine is the value type of the cache the test below panics a
+// goroutine of, which no other test caches.
+type panickedGoroutine struct {
+	N int `json:"n"`
+}
+
+// TestAPanicOfACacheGoroutineIsRecoveredAndCounted pins what a goroutine of
+// a replicated cache does with a panic: it ends without taking the process
+// down, and the panic is counted with the panics the framework recovered
+// from, under the replicated cache.
+func TestAPanicOfACacheGoroutineIsRecoveredAndCounted(t *testing.T) {
+	dc, err := newReplicatedCache[panickedGoroutine](newFakeStore[panickedGoroutine]())
+	require.NoError(t, err)
+	recovered := func() float64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, family := range families {
+			if family.GetName() != "gst_panics_recovered_total" {
+				continue
+			}
+			for _, series := range family.GetMetric() {
+				if series.GetLabel()[0].GetValue() == "dcache" {
+					return series.GetCounter().GetValue()
+				}
+			}
+		}
+		require.Fail(t, "gst_panics_recovered_total has no series of the replicated caches on the default registry")
+		return 0
+	}
+	before := recovered()
+
+	require.NotPanics(t, func() {
+		defer dc.logPanic("sample goroutine")
+		panic("sample panic")
+	})
+
+	require.InDelta(t, before+1, recovered(), 0)
+}

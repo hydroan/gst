@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/internal/execctx"
+	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/hydroan/gst/internal/requestctx"
@@ -24,7 +25,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// The metadata keys the request scope reads, in the lowercase gRPC metadata
+// trustedProxies are the networks whose peers may speak for the client,
+// server.trusted_proxies as ServerOptions was handed it; the call scope
+// resolves the client address of every call under it (see enterCall).
+var trustedProxies []netip.Prefix
+
+// The metadata keys the call scope reads, in the lowercase gRPC metadata
 // keeps its keys in: keyUserAgent and keyAuthority are what the User-Agent
 // header and the request's host arrive as.
 const (
@@ -50,9 +56,9 @@ const keyGrpcCode = "grpc_code"
 // keeps it honest when a field is added.
 const accessLogFieldCap = 12
 
-// requestScope gives a unary call what the HTTP listener's tracing and
+// unaryScope gives a unary call what the HTTP listener's tracing and
 // access-log middleware give a request (a stream gets the same from
-// requestScopeStream, both through enterCall and callScope.leave). It
+// streamScope, both through enterCall and callScope.leave). It
 // stamps the call's trace id on the context as the identity of the
 // execution — the server span's when tracing is on, the span being the
 // root the call's inner spans hang off; the caller's x-trace-id otherwise,
@@ -87,22 +93,22 @@ const accessLogFieldCap = 12
 // lines; from any other peer the address is the peer's own. The protocol such
 // headers carry is not read: whether the connection speaks TLS is the
 // connection's own fact.
-func requestScope(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+func unaryScope(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 	scope := enterCall(ctx, info.FullMethod)
 	rsp, err := handler(scope.ctx, req)
 	return rsp, scope.leave(err)
 }
 
-// requestScopeStream is requestScope for a stream: the scope is entered
+// streamScope is unaryScope for a stream: the scope is entered
 // once, ahead of the first message, the handler gets the stream on the
 // scoped context, and the access-log entry is written once the stream is
 // over, with the status it ended with.
-func requestScopeStream(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+func streamScope(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 	scope := enterCall(ss.Context(), info.FullMethod)
 	return scope.leave(handler(srv, withStreamContext(scope.ctx, ss)))
 }
 
-// callScope is a call inside its request scope: the context the handler
+// callScope is a call inside its call scope: the context the handler
 // runs on and what the access-log entry written when the call ends needs.
 type callScope struct {
 	ctx        context.Context
@@ -121,8 +127,8 @@ func serviceOf(fullMethod string) string {
 	return service
 }
 
-// enterCall enters the request scope of the call of fullMethod on ctx (see
-// requestScope): the trace id, the request metadata and the call record
+// enterCall enters the call scope of the call of fullMethod on ctx (see
+// unaryScope): the trace id, the request metadata and the call record
 // go on the context, and the trace id goes out in the response header.
 func enterCall(ctx context.Context, fullMethod string) *callScope {
 	start := time.Now()
@@ -177,14 +183,15 @@ func (s *callScope) leave(err error) error {
 	mapped := err != nil && !answeredAsIs(err)
 	answer := err
 	if mapped {
-		answer = StatusError(err)
+		answer = grpcstatus.Error(err)
 	}
 	st := statusOf(answer)
 	elapsed := time.Since(s.start)
 	observeCall(s.fullMethod, st.Code(), elapsed, trace.SpanContextFromContext(s.ctx))
 	if logger.GRPC == nil {
 		// A process that never initialized its loggers, which bootstrap
-		// always does before Run; its other loggers drop entries too.
+		// always does before a server is built; its other loggers drop
+		// entries too.
 		return answer
 	}
 	fields := make([]zapcore.Field, 0, accessLogFieldCap)
@@ -217,7 +224,7 @@ func (s *callScope) leave(err error) error {
 // error, which the handler mapped already, or a context error, which
 // grpc-go maps to Canceled or DeadlineExceeded itself. Any other error is
 // the server's own failure, a value a generated ToProto could not write
-// among them, answered Internal with gst.FailureMsg (see StatusError) the
+// among them, answered Internal with gst.FailureMsg (see grpcstatus.Error) the
 // way the HTTP listener answers a response it could not encode, the error
 // itself in the access log.
 func answeredAsIs(err error) bool {

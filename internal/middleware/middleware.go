@@ -18,10 +18,6 @@ import (
 )
 
 var (
-	// RouteParamNames holds the names of the path parameters of every route,
-	// which the router adds as the routes register and routeParams reads.
-	RouteParamNames = NewRouteParamsManager()
-
 	// middlewareMu guards the three below: the middleware Register and
 	// RegisterAuth keep for Attach, and whether Attach has run.
 	middlewareMu      sync.Mutex
@@ -49,7 +45,7 @@ func Register(middlewares ...gin.HandlerFunc) {
 		}
 
 		// Automatically extract function name for tracing
-		name := getFunctionName(middleware)
+		name := functionName(middleware)
 
 		// Automatically wrap middleware with tracing for performance monitoring
 		wrapped := middlewareWrapper(name, middleware)
@@ -78,7 +74,7 @@ func RegisterAuth(middlewares ...gin.HandlerFunc) {
 		}
 
 		// Automatically extract function name for tracing
-		name := getFunctionName(middleware)
+		name := functionName(middleware)
 
 		// Automatically wrap middleware with tracing for performance monitoring
 		wrapped := middlewareWrapper(name, middleware)
@@ -114,9 +110,9 @@ func Attach(common, auth func(gin.HandlerFunc)) (guarded bool) {
 	return len(authMiddlewares) > 0
 }
 
-// getFunctionName extracts the function name from a gin.HandlerFunc using
+// functionName extracts the function name from a gin.HandlerFunc using
 // reflection
-func getFunctionName(fn gin.HandlerFunc) string {
+func functionName(fn gin.HandlerFunc) string {
 	if fn == nil {
 		return "unknown"
 	}

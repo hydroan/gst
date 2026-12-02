@@ -8,6 +8,7 @@ import (
 
 	"github.com/hydroan/gst/authn/jwt"
 	"github.com/hydroan/gst/config"
+	gstgrpc "github.com/hydroan/gst/grpc"
 	"github.com/hydroan/gst/interceptor"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,7 @@ func TestRegisterAuthGuardsTheServicesThroughTheServer(t *testing.T) {
 			Methods:     []grpc.MethodDesc{method("Ping"), method("Look")},
 			Metadata:    "gst/test/echo.proto",
 		}, nil)
-	}, grpcserver.Method{Name: "/gst.test.Echo/Look", Public: true}, grpcserver.Method{Name: "/gst.test.Echo/Ping"})
+	}, gstgrpc.Method{Name: "/gst.test.Echo/Look", Public: true}, gstgrpc.Method{Name: "/gst.test.Echo/Ping"})
 	conn := dial(t, startServer(t))
 	token, _, err := jwt.IssueTokens("u-1", "alice")
 	require.NoError(t, err)

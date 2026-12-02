@@ -26,7 +26,7 @@ import (
 const (
 	middlewareRegistryImportPath  = "github.com/hydroan/gst/internal/middleware"
 	middlewareImportPath          = "github.com/hydroan/gst/middleware"
-	interceptorRegistryImportPath = "github.com/hydroan/gst/internal/grpcserver"
+	interceptorRegistryImportPath = "github.com/hydroan/gst/internal/interceptor"
 	interceptorImportPath         = "github.com/hydroan/gst/interceptor"
 )
 

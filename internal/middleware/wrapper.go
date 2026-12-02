@@ -48,7 +48,7 @@ const (
 // Register and RegisterAuth wrap every middleware they keep this way, under the
 // name of the function that built it:
 //
-//	wrapped := middlewareWrapper(getFunctionName(middleware), middleware)
+//	wrapped := middlewareWrapper(functionName(middleware), middleware)
 func middlewareWrapper(name string, middleware gin.HandlerFunc) gin.HandlerFunc {
 	// The canonical gst operation name of the middleware's span, built once
 	// here, as the middleware is wrapped, and shared by every request it

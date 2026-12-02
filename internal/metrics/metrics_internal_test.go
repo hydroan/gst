@@ -69,7 +69,7 @@ func TestPanicRecoveredCountsThePanicUnderItsKind(t *testing.T) {
 		require.NoError(t, counted.Write(&sample))
 		kinds = append(kinds, sample.GetLabel()[0].GetValue())
 	}
-	require.ElementsMatch(t, []string{KindHTTP, KindGRPC, KindCronjob, KindLeader}, kinds, "each kind has its count from the start")
+	require.ElementsMatch(t, []string{KindHTTP, KindGRPC, KindCronjob, KindLeader, KindLock, KindLoginObserver, KindDcache}, kinds, "each kind has its count from the start")
 	recovered := func(kind string) float64 { return testutil.ToFloat64(panicsRecovered.WithLabelValues(kind)) }
 	overHTTP, overGRPC := recovered(KindHTTP), recovered(KindGRPC)
 

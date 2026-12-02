@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -17,10 +17,10 @@ type Caller struct {
 	TenantID  string
 }
 
-// callRecordKey keys the call record requestScope stores on the context.
+// callRecordKey keys the call record enterCall stores on the context.
 type callRecordKey struct{}
 
-// callRecord is what requestScope knows of a call, the request metadata it
+// callRecord is what the call scope knows of a call, the request metadata it
 // attached and the method as registered, and what comes after it adds: the
 // caller an interceptor establishes, the parameters the handler attaches.
 // It is the one place the access-log entry written when the call ends reads
@@ -33,9 +33,9 @@ type callRecord struct {
 	caller Caller
 }
 
-// requestFields returns the fields of the call's request metadata: what
-// requestScope recorded and WithParams added, and the caller as established
-// so far.
+// requestFields returns the fields of the call's request metadata: what the
+// call scope recorded and WithParams added, and the caller as established so
+// far.
 func (c *callRecord) requestFields() requestctx.Fields {
 	fields := c.fields
 	fields.Username = c.caller.Username

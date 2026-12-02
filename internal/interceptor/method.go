@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"slices"
@@ -22,11 +22,12 @@ type Method struct {
 	HTTPMethod string
 	Route      string
 	// Public marks the action as one declaring Public(): the interceptors
-	// UseAuth queued leave the method alone.
+	// RegisterAuth queued leave the method alone.
 	Public bool
 }
 
-// methods are the rpcs Register described, keyed by their full name.
+// methods are the rpcs of the server the chains were built for, keyed by
+// their full name, as ServerOptions was handed them.
 var methods map[string]Method
 
 // nonPublicMethods lists the registered methods not declared public, in
@@ -42,7 +43,7 @@ func nonPublicMethods() []string {
 	return names
 }
 
-// ownServices are the services the server registers for itself (see Run),
+// ownServices are the services the server registers for itself,
 // the health service and the reflection service in its two versions, which
 // the project's interceptors leave alone, the common and the auth ones
 // alike: they are the framework's, not the project's actions, and the

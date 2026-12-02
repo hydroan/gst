@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 )
 
 // deadline returns the interceptor holding a unary call to timeout, the time
-// the server gives a request to be answered in, which chains takes from
+// the server gives a request to be answered in, which ServerOptions takes from
 // server.write_timeout: the counterpart of the deadline of the HTTP
 // listener's built-in chain. The context of the call ends at the deadline,
 // or sooner when the client gave the call less time, the context carrying

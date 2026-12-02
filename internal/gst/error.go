@@ -14,7 +14,7 @@ const defaultErrorStatus = http.StatusInternalServerError
 
 // StatusClientClosedRequest is the HTTP status a request is answered with
 // once its client went away before the answer: nginx's 499, which the gRPC
-// mapping answers Canceled (see grpcserver.StatusError), as google.rpc's
+// mapping answers Canceled (see grpcstatus.Error), as google.rpc's
 // canonical mapping of its Canceled code does. The standard library names
 // no status for it.
 const StatusClientClosedRequest = 499

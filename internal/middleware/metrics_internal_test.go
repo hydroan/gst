@@ -211,7 +211,7 @@ func TestPanicsTheListenerRecoveredFromAreCounted(t *testing.T) {
 		return 0
 	}
 	router := gin.New()
-	router.Use(recoveryWithTracing(nil, false))
+	router.Use(recovery())
 	router.GET("/api/failing-samples", func(*gin.Context) { panic("probe failed") })
 	router.GET("/api/gone-samples", func(*gin.Context) {
 		panic(&net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.EPIPE)})

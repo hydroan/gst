@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,8 +21,10 @@ import (
 	"github.com/hydroan/gst/internal/cache/registry"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/instance"
+	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logfield"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/panjf2000/ants/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/twmb/franz-go/pkg/kerr"
@@ -348,11 +349,8 @@ func newReplicatedCache[T any](store gst.Cache[entry[T]]) (*replicatedCache[T], 
 		// logPanic; the pool's default handler would print to stderr, out of
 		// the collected log stream.
 		ants.WithPanicHandler(func(r any) {
-			dc.logger.Errorz(
-				"publishing task panicked",
-				zap.String("panic", fmt.Sprint(r)),
-				zap.ByteString("stack", debug.Stack()),
-			)
+			metrics.PanicRecovered(metrics.KindDcache)
+			dc.logger.Errorz("publishing task panicked", zap.Error(lifecycle.PanicError(r)))
 		}))
 	if err != nil {
 		return nil, errors.WithStack(err)
@@ -488,20 +486,17 @@ func (dc *replicatedCache[T]) Exists(ctx context.Context, key string) (bool, err
 	return dc.store.Exists(ctx, key)
 }
 
-// logPanic recovers a panic that would otherwise kill the process and turns
-// it into a structured error record. The goroutine still ends: for the event
-// listener that means the instance stops receiving peer events and its store
-// serves stale entries until their TTLs expire, while its own writes keep
-// publishing. Restarting is a lifecycle this package deliberately does not
-// have.
+// logPanic recovers a panic that would otherwise kill the process: the panic is
+// counted with the panics the framework recovered from, and logged as the error
+// describing it, with the stack of the line that panicked. The goroutine still
+// ends: for the event listener that means the instance stops receiving peer
+// events and its store serves stale entries until their TTLs expire, while its
+// own writes keep publishing. Restarting is a lifecycle this package
+// deliberately does not have.
 func (dc *replicatedCache[T]) logPanic(goroutine string) {
 	if r := recover(); r != nil {
-		dc.logger.Errorz(
-			"goroutine panicked",
-			zap.String("goroutine", goroutine),
-			zap.String("panic", fmt.Sprint(r)),
-			zap.ByteString("stack", debug.Stack()),
-		)
+		metrics.PanicRecovered(metrics.KindDcache)
+		dc.logger.Errorz("goroutine panicked", zap.String("goroutine", goroutine), zap.Error(lifecycle.PanicError(r)))
 	}
 }
 

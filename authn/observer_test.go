@@ -6,6 +6,7 @@ import (
 
 	"github.com/hydroan/gst/authn"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,11 +70,31 @@ func TestAddLoginObserverRemoveStopsDelivery(t *testing.T) {
 	require.Len(t, events, 1)
 }
 
+// TestNotifyLoginRecoversPanickingObserver pins that an observer that panics
+// takes down neither the login nor the observers after it, and that its
+// panic is counted with the panics the framework recovered from.
 func TestNotifyLoginRecoversPanickingObserver(t *testing.T) {
 	removePanicking := authn.AddLoginObserver(func(*gst.ServiceContext, authn.LoginEvent) {
 		panic("sample observer failure")
 	})
 	t.Cleanup(removePanicking)
+	recovered := func() float64 {
+		families, err := prometheus.DefaultGatherer.Gather()
+		require.NoError(t, err)
+		for _, family := range families {
+			if family.GetName() != "gst_panics_recovered_total" {
+				continue
+			}
+			for _, series := range family.GetMetric() {
+				if series.GetLabel()[0].GetValue() == "login_observer" {
+					return series.GetCounter().GetValue()
+				}
+			}
+		}
+		require.Fail(t, "gst_panics_recovered_total has no series of the login observers on the default registry")
+		return 0
+	}
+	before := recovered()
 
 	var events []authn.LoginEvent
 	removeHealthy := authn.AddLoginObserver(func(_ *gst.ServiceContext, got authn.LoginEvent) {
@@ -85,6 +106,7 @@ func TestNotifyLoginRecoversPanickingObserver(t *testing.T) {
 		authn.NotifyLogin(&gst.ServiceContext{}, sampleLoginEvent())
 	})
 	require.Len(t, events, 1)
+	require.InDelta(t, before+1, recovered(), 0)
 }
 
 func TestAddLoginObserverNilIsNoop(t *testing.T) {

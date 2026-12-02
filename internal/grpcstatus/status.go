@@ -1,4 +1,10 @@
-package grpcserver
+// Package grpcstatus maps the error a call failed with to the status the gRPC
+// server answers the call with, the counterpart of the envelope
+// internal/response writes a failure in over HTTP: one mapping, which the
+// interceptors, the call functions of the controller and the conversions of
+// the generated code answer through alike. The public grpc package forwards
+// it to the interceptors of a project.
+package grpcstatus
 
 import (
 	"net/http"
@@ -12,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// StatusError returns the status error a call answers err with: a service
+// Error returns the status error a call answers err with: a service
 // error, anywhere in the wrap chain, answers with the gRPC code its HTTP
 // status maps to (see codeOf) and the client-safe message it was constructed
 // with, the answer the HTTP envelope would carry, and, for the fields the
@@ -23,7 +29,7 @@ import (
 // log before mapping; nil stays nil. The message is answered in the language
 // the process answers in (see i18n.Translate), the one the HTTP envelope
 // carries it in. The public grpc.StatusError forwards to it.
-func StatusError(err error) error {
+func Error(err error) error {
 	if err == nil {
 		return nil
 	}

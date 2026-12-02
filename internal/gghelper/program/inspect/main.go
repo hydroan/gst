@@ -217,7 +217,7 @@ func describeType(typ reflect.Type, modelPkg string) (expr string, imports map[s
 // and datatypes.JSONMap among them, its generic types instantiations
 // declined alike, the service package for internal/apiaction,
 // service.Phase among them, and, for the types a model stores as JSON, the
-// grpc package for internal/controller and internal/grpcserver, grpc.Filter
+// grpc package for internal/controller and internal/interceptor, grpc.Filter
 // and grpc.Caller among them, sse for internal/sse and testutil for
 // internal/testutil. The tenant column's type is forwarded by no package, a
 // model carrying it only through tenant.Scope, so its reference is written
@@ -242,7 +242,7 @@ func typeExpr(typ reflect.Type, modelPkg string, imports map[string]string) (str
 		case "github.com/hydroan/gst/internal/apiaction":
 			imports["github.com/hydroan/gst/service"] = "service"
 			return "service." + name, true
-		case "github.com/hydroan/gst/internal/controller", "github.com/hydroan/gst/internal/grpcserver":
+		case "github.com/hydroan/gst/internal/controller", "github.com/hydroan/gst/internal/interceptor":
 			imports["github.com/hydroan/gst/grpc"] = "grpc"
 			return "grpc." + name, true
 		case "github.com/hydroan/gst/internal/sse":

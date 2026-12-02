@@ -12,7 +12,7 @@ import (
 	_ "github.com/hydroan/gst/dcache"
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/cache/registry"
-	_ "github.com/hydroan/gst/internal/grpcserver"
+	_ "github.com/hydroan/gst/internal/interceptor"
 	_ "github.com/hydroan/gst/internal/lease"
 	_ "github.com/hydroan/gst/internal/logger"
 	_ "github.com/hydroan/gst/internal/middleware"

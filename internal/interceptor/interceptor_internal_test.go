@@ -1,4 +1,4 @@
-package grpcserver
+package interceptor
 
 import (
 	"context"
@@ -21,11 +21,11 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// TestUseRunsTheProjectInterceptorsInsideTheBuiltinChain pins where the
+// TestRegisterRunsTheProjectInterceptorsInsideTheBuiltinChain pins where the
 // interceptors a project registers run: inside the framework's own chain,
 // the common ones before the auth ones and each group in registration
 // order, and around the handler.
-func TestUseRunsTheProjectInterceptorsInsideTheBuiltinChain(t *testing.T) {
+func TestRegisterRunsTheProjectInterceptorsInsideTheBuiltinChain(t *testing.T) {
 	reset(t)
 	var mu sync.Mutex
 	var order []string
@@ -37,8 +37,8 @@ func TestUseRunsTheProjectInterceptorsInsideTheBuiltinChain(t *testing.T) {
 			return ctx, nil
 		}
 	}
-	UseAuth(note("auth"))
-	Use(note("common-1"), note("common-2"))
+	RegisterAuth(note("auth"))
+	Register(note("common-1"), note("common-2"))
 	serve(map[string]func(context.Context) error{"Ping": func(context.Context) error {
 		mu.Lock()
 		order = append(order, "handler")
@@ -56,13 +56,13 @@ func TestUseRunsTheProjectInterceptorsInsideTheBuiltinChain(t *testing.T) {
 	require.Equal(t, []string{"common-1", "common-2", "auth", "handler"}, order)
 }
 
-// TestUseAuthSkipsThePublicMethods pins that the auth interceptors leave the
-// methods a service registers as public alone and guard every other one,
+// TestRegisterAuthSkipsThePublicMethods pins that the auth interceptors leave
+// the methods a service registers as public alone and guard every other one,
 // the way the HTTP listener keeps Public() routes out of the authenticated
 // group.
-func TestUseAuthSkipsThePublicMethods(t *testing.T) {
+func TestRegisterAuthSkipsThePublicMethods(t *testing.T) {
 	reset(t)
-	UseAuth(func(context.Context) (context.Context, error) {
+	RegisterAuth(func(context.Context) (context.Context, error) {
 		return nil, status.Error(codes.Unauthenticated, "no credentials")
 	})
 	serve(map[string]func(context.Context) error{
@@ -77,14 +77,14 @@ func TestUseAuthSkipsThePublicMethods(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(call(ctx, conn, "Ping")))
 }
 
-// TestUseAuthLeavesTheServersOwnServicesAlone pins that the interceptors
-// UseAuth queued guard the project's methods alone: with one refusing every
-// call, the health service still answers a check and a watch, the
+// TestRegisterAuthLeavesTheServersOwnServicesAlone pins that the interceptors
+// RegisterAuth queued guard the project's methods alone: with one refusing
+// every call, the health service still answers a check and a watch, the
 // reflection service still lists the services, and the project's method is
 // refused.
-func TestUseAuthLeavesTheServersOwnServicesAlone(t *testing.T) {
+func TestRegisterAuthLeavesTheServersOwnServicesAlone(t *testing.T) {
 	reset(t)
-	UseAuth(func(context.Context) (context.Context, error) {
+	RegisterAuth(func(context.Context) (context.Context, error) {
 		return nil, status.Error(codes.Unauthenticated, "no credentials")
 	})
 	serve(map[string]func(context.Context) error{"Ping": func(context.Context) error { return nil }}, Method{Name: "/gst.test.Echo/Ping"})
@@ -104,16 +104,15 @@ func TestUseAuthLeavesTheServersOwnServicesAlone(t *testing.T) {
 	require.Equal(t, codes.Unauthenticated, status.Code(call(ctx, conn, "Ping")))
 }
 
-// TestUseLeavesTheServersOwnServicesAlone pins that the common interceptors
-// leave the health and reflection services alone the way the auth
-// interceptors do (see TestUseAuthLeavesTheServersOwnServicesAlone): they
-// are the framework's, not the project's actions, the way the HTTP
-// listener's probes run outside the middleware a project registers; a
-// common interceptor refusing every call it sees still leaves a probe its
-// answer.
-func TestUseLeavesTheServersOwnServicesAlone(t *testing.T) {
+// TestRegisterLeavesTheServersOwnServicesAlone pins that the common
+// interceptors leave the health and reflection services alone the way the auth
+// interceptors do (see TestRegisterAuthLeavesTheServersOwnServicesAlone): they
+// are the framework's, not the project's actions, the way the HTTP listener's
+// probes run outside the middleware a project registers; a common interceptor
+// refusing every call it sees still leaves a probe its answer.
+func TestRegisterLeavesTheServersOwnServicesAlone(t *testing.T) {
 	reset(t)
-	Use(func(context.Context) (context.Context, error) {
+	Register(func(context.Context) (context.Context, error) {
 		return nil, status.Error(codes.PermissionDenied, "refused")
 	})
 	serve(map[string]func(context.Context) error{"Ping": func(context.Context) error { return nil }}, Method{Name: "/gst.test.Echo/Ping"})
@@ -138,7 +137,7 @@ func TestUseLeavesTheServersOwnServicesAlone(t *testing.T) {
 // caller gets codes.Internal, the panic is logged and the server goes on.
 func TestAPanicInAProjectInterceptorIsRecovered(t *testing.T) {
 	reset(t)
-	Use(func(context.Context) (context.Context, error) { panic("boom") })
+	Register(func(context.Context) (context.Context, error) { panic("boom") })
 	echo(nil, nil)
 	conn := dial(t, start(t), nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -151,17 +150,18 @@ func TestAPanicInAProjectInterceptorIsRecovered(t *testing.T) {
 	require.Equal(t, codes.Internal, status.Code(call(ctx, conn, "Ping")), "the server must outlive the panic")
 }
 
-// TestUseAfterRunPanics pins that an interceptor registered once the server
-// runs is a programming error, reported at once rather than left out of the
-// chain quietly, like a service registered late.
-func TestUseAfterRunPanics(t *testing.T) {
+// TestRegisterAfterTheChainsAreBuiltPanics pins that an interceptor
+// registered once the chains of a server are built is a programming error,
+// reported at once rather than left out of the chains quietly, like a
+// service registered late.
+func TestRegisterAfterTheChainsAreBuiltPanics(t *testing.T) {
 	reset(t)
 	echo(nil, nil)
 	start(t)
 	pass := func(ctx context.Context) (context.Context, error) { return ctx, nil }
 
-	require.Panics(t, func() { Use(pass) })
-	require.Panics(t, func() { UseAuth(pass) })
+	require.PanicsWithValue(t, "interceptor: Register after the server was built; register interceptors in package init functions", func() { Register(pass) })
+	require.PanicsWithValue(t, "interceptor: RegisterAuth after the server was built; register interceptors in package init functions", func() { RegisterAuth(pass) })
 }
 
 // TestARefusalFromAProjectInterceptorAnswersItsStatus pins how the error an
@@ -176,7 +176,7 @@ func TestARefusalFromAProjectInterceptorAnswersItsStatus(t *testing.T) {
 	reset(t)
 	core, frameworkLog := observer.New(zapcore.DebugLevel)
 	t.Cleanup(zap.ReplaceGlobals(zap.New(core)))
-	UseAuth(func(ctx context.Context) (context.Context, error) {
+	RegisterAuth(func(ctx context.Context) (context.Context, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
 		switch strings.Join(md.Get("refusal"), "") {
 		case "status":

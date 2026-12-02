@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/hydroan/gst/internal/grpcserver"
+	"github.com/hydroan/gst/internal/interceptor"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -49,7 +49,7 @@ func WithBearer(ctx context.Context, credential string) context.Context {
 
 // Caller is who a call is made by, as WithCaller established it: the user by
 // name and id, the session and the tenant.
-type Caller = grpcserver.Caller
+type Caller = interceptor.Caller
 
 // WithCaller returns ctx with caller established as who is calling: the
 // request metadata the service context and the flows read names the
@@ -58,13 +58,13 @@ type Caller = grpcserver.Caller
 // be written the way a gin context can, which is why the caller travels this
 // way.
 func WithCaller(ctx context.Context, caller Caller) context.Context {
-	return grpcserver.WithCaller(ctx, caller)
+	return interceptor.WithCaller(ctx, caller)
 }
 
 // CallerOf returns the caller WithCaller established for the call, the zero
 // Caller before one is established.
 func CallerOf(ctx context.Context) Caller {
-	return grpcserver.CallerOf(ctx)
+	return interceptor.CallerOf(ctx)
 }
 
 // Route returns the HTTP method and route the call's action is served at
@@ -72,5 +72,5 @@ func CallerOf(ctx context.Context) Caller {
 // generated registration described the rpc (see Method). Both are empty outside
 // a call and for the framework's own services, health and reflection.
 func Route(ctx context.Context) (httpMethod, route string) {
-	return grpcserver.Route(ctx)
+	return interceptor.Route(ctx)
 }

@@ -16,9 +16,7 @@ import (
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/interceptor"
-	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
-	internalmiddleware "github.com/hydroan/gst/internal/middleware"
 	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
@@ -62,22 +60,22 @@ func TestMain(m *testing.M) {
 			iam.Register()
 			// The session check and the authorization, mounted the way a
 			// project mounts them, on both listeners, in that order.
-			internalmiddleware.RegisterAuth(middleware.IAMSession())
-			grpcserver.UseAuth(interceptor.IAMSession())
+			middleware.RegisterAuth(middleware.IAMSession())
+			interceptor.RegisterAuth(interceptor.IAMSession())
 			// The request tenant's one source is requestctx.KeyTenantID,
 			// written by trusted middleware ahead of Authz. The tests stand
 			// in for a trusted gateway: registered after IAMSession, this
 			// overwrites the session's tenant with the header's whenever one
 			// is sent.
-			internalmiddleware.RegisterAuth(func(c *gin.Context) {
+			middleware.RegisterAuth(func(c *gin.Context) {
 				if tenantID := strings.TrimSpace(c.GetHeader(tenantHeader)); tenantID != "" {
 					c.Set(requestctx.KeyTenantID, tenantID)
 				}
 				c.Next()
 			})
 			authz.Register()
-			internalmiddleware.RegisterAuth(middleware.Authz())
-			grpcserver.UseAuth(interceptor.Authz())
+			middleware.RegisterAuth(middleware.Authz())
+			interceptor.RegisterAuth(interceptor.Authz())
 		},
 		// The probe's Stream action over HTTP, see stream_test.go.
 		Routes: registerProbeStream,
