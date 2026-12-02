@@ -41,7 +41,7 @@ tool/
     └── GET     /api/tool/labels                List    service/tool/label/list.go
 
 5 models, 7 routes (2 public)
-  Not listed: the routes of the framework modules module/ registers at run time (helloworld); the running service lists every route at /docs/index.html
+  Not listed: the routes of the framework modules module/ registers at run time (email); the running service lists every route at /docs/index.html
 `, out.String())
 }
 
@@ -54,7 +54,7 @@ tool/
 // routes; and texts keeping nothing say so.
 func TestRoutesRunKeepsWhatTheTextsMatch(t *testing.T) {
 	chdirToRoutedProject(t)
-	notListed := "  Not listed: the routes of the framework modules module/ registers at run time (helloworld); the running service lists every route at /docs/index.html\n"
+	notListed := "  Not listed: the routes of the framework modules module/ registers at run time (email); the running service lists every route at /docs/index.html\n"
 
 	for _, tt := range []struct {
 		name  string
@@ -260,13 +260,13 @@ func TestRegisteredFrameworkModules(t *testing.T) {
 	writeProjectFile(t, filepath.Join(ggconst.DirModule, "module.go"), `package module
 
 import (
-	"github.com/hydroan/gst/module/helloworld"
+	"github.com/hydroan/gst/module/email"
 	"github.com/hydroan/gst/module/iam"
 )
 
 func init() {
 	iam.Register()
-	helloworld.Register()
+	email.Register()
 }
 `)
 	// A test file imports a module package for its helpers, and registers
@@ -274,7 +274,7 @@ func init() {
 	writeProjectFile(t, filepath.Join(ggconst.DirModule, "module_test.go"), "package module\n\nimport _ \"github.com/hydroan/gst/module/mfa\"\n")
 	modules, err = registeredFrameworkModules()
 	require.NoError(t, err)
-	require.Equal(t, []string{"helloworld", "iam"}, modules)
+	require.Equal(t, []string{"email", "iam"}, modules)
 }
 
 // chdirToRoutedProject moves the test into a project of its own, the module
@@ -283,7 +283,7 @@ func init() {
 // one, one only HTTP carries and a plain one; Item, nested under it; Audit,
 // a table and no route; Ping, an action with no table; and Label, in a
 // directory no model file is named after. Its module package registers the
-// framework module helloworld.
+// framework module email.
 func chdirToRoutedProject(t *testing.T) {
 	t.Helper()
 	writeGoMod(t, t.TempDir(), "tmpapp")
@@ -393,10 +393,10 @@ type LabelRsp struct{}
 `)
 	writeProjectFile(t, filepath.Join(ggconst.DirModule, "module.go"), `package module
 
-import "github.com/hydroan/gst/module/helloworld"
+import "github.com/hydroan/gst/module/email"
 
 func init() {
-	helloworld.Register()
+	email.Register()
 }
 `)
 }

@@ -239,8 +239,8 @@ const (
 // typeScriptDeclaredTrees returns the package trees outside the project whose
 // types get declarations: the tree of the framework's module models, and each
 // framework module package declaring one of roots itself, as
-// github.com/hydroan/gst/module/helloworld does for the roots of the
-// helloworld module. A module package that only forwards the types of its
+// github.com/hydroan/gst/module/version does for the roots of the version
+// module. A module package that only forwards the types of its
 // models declares none, and stays a package read from compiled export data.
 func typeScriptDeclaredTrees(roots []ts.TypeRef) []string {
 	trees := []string{frameworkModelTree}
@@ -262,11 +262,12 @@ func typeScriptDeclaredTrees(roots []ts.TypeRef) []string {
 // For a module package holding
 //
 //	func init() {
-//		helloworld.Register()
+//		versionmod.Register()
 //	}
 //
-// it returns the types module/helloworld passes to module.Use: Req, Rsp and
-// Helloworld2 of github.com/hydroan/gst/module/helloworld.
+// it returns the type module/version passes to module.Use as its response,
+// VersionRsp of github.com/hydroan/gst/module/version; Version, its model
+// and its request, carries no data and is no root (see typeScriptRootOf).
 func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 	if !hasGoSources(ggconst.DirModule) {
 		return nil, nil
@@ -325,8 +326,9 @@ func typeScriptModuleRoots(modulePath string) ([]ts.TypeRef, error) {
 
 // typeScriptRootOf returns the root a request or response type argument of
 // module.Use names: the type declared at package scope it is, or points to,
-// as {PkgPath: "github.com/hydroan/gst/module/helloworld", Name: "Req"} for
-// *helloworld.Req. An alias a framework module package declares forwards a
+// as {PkgPath: "github.com/hydroan/gst/module/version", Name: "VersionRsp"}
+// for *versionmod.VersionRsp. An alias a framework module package declares
+// forwards a
 // type of the module's models, and the root is the type it forwards:
 // {PkgPath: "github.com/hydroan/gst/internal/modulemodel/authz", Name: "Role"}
 // for *authz.Role. A type that carries no data (see isEmptyModel) is no root,

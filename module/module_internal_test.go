@@ -83,7 +83,7 @@ func TestUseRegistersTheServiceAtOnceAndQueuesTheRouteForInit(t *testing.T) {
 	mounts = nil
 	route := nextUseRoute()
 
-	Use(NewWrapper[*model.Empty, *model.Empty, *model.Empty](route, "id", true, &useSample{}), Exact(apiaction.Create, apiaction.Delete))
+	Use(NewWrapper[*model.Empty, *model.Empty, *model.Empty](route, true, &useSample{}), Exact(apiaction.Create, apiaction.Delete))
 
 	for _, phase := range []apiaction.Phase{apiaction.Create, apiaction.Delete} {
 		svc, err := service.Lookup[*model.Empty, *model.Empty, *model.Empty](service.Key(phase, route))
@@ -110,7 +110,7 @@ func TestInitMountsTheQueuedRoutesInOrderAndClosesTheRegistration(t *testing.T) 
 	require.Equal(t, []string{"first", "second"}, mounted)
 	route := nextUseRoute()
 	require.PanicsWithValue(t, fmt.Sprintf("module: Use of route %q after Init; register modules in package init functions", apiaction.APIPath(route)), func() {
-		Use(NewWrapper[*model.Empty, *model.Empty, *model.Empty](route, "id", true, &useSample{}), Exact(apiaction.Create))
+		Use(NewWrapper[*model.Empty, *model.Empty, *model.Empty](route, true, &useSample{}), Exact(apiaction.Create))
 	})
 	_, err := service.Lookup[*model.Empty, *model.Empty, *model.Empty](service.Key(apiaction.Create, route))
 	require.Error(t, err)

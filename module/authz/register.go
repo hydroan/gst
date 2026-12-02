@@ -6,6 +6,7 @@ package authz
 import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/model"
+	serviceauthz "github.com/hydroan/gst/internal/moduleservice/authz"
 	"github.com/hydroan/gst/module"
 )
 
@@ -55,11 +56,8 @@ func Register() {
 	// table, and no module serves it through actions.
 	model.Register[*AuthzRule]()
 
-	module.Use[
-		*Role,
-		*Role,
-		*Role](
-		&RoleModule{},
+	module.Use(
+		module.NewWrapper[*Role, *Role, *Role]("authz/roles", false),
 		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
@@ -70,11 +68,8 @@ func Register() {
 		),
 	)
 
-	module.Use[
-		*RoleBinding,
-		*RoleBinding,
-		*RoleBinding](
-		&RoleBindingModule{},
+	module.Use(
+		module.NewWrapper[*RoleBinding, *RoleBinding, *RoleBinding]("authz/role-bindings", false),
 		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
@@ -83,11 +78,8 @@ func Register() {
 		),
 	)
 
-	module.Use[
-		*Menu,
-		*Menu,
-		*Menu](
-		&MenuModule{},
+	module.Use(
+		module.NewWrapper("authz/menus", false, &serviceauthz.MenuService{}),
 		module.Resource(
 			apiaction.Create,
 			apiaction.Delete,
@@ -98,11 +90,5 @@ func Register() {
 		),
 	)
 
-	module.Use[
-		*Routes,
-		*model.Empty,
-		*RoutesRsp](
-		&RoutesModule{},
-		module.Resource(apiaction.List),
-	)
+	module.Use(module.NewWrapper("authz/routes", false, &serviceauthz.RoutesService{}), module.Resource(apiaction.List))
 }

@@ -656,7 +656,7 @@ type SampleService struct {
 }
 
 func init() {
-	gstmodule.Use(gstmodule.NewWrapper[*Sample, *Sample, *Sample]("samples", "id", false, &SampleService{}), gstmodule.Resource(service.List))
+	gstmodule.Use(gstmodule.NewWrapper[*Sample, *Sample, *Sample]("samples", false, &SampleService{}), gstmodule.Resource(service.List))
 }
 `
 

@@ -13,18 +13,6 @@ import (
 
 var startTime = time.Now()
 
-var _ gst.Module[*Version, *Version, *VersionRsp] = (*VersionModule)(nil)
-
-type VersionModule struct{}
-
-func (*VersionModule) Service() gst.Service[*Version, *Version, *VersionRsp] {
-	return &VersionService{}
-}
-
-func (*VersionModule) Route() string { return "version" }
-func (*VersionModule) Param() string { return "" }
-func (*VersionModule) Public() bool  { return true }
-
 // Version represents the backend version information for frontend update
 // detection
 type Version struct {

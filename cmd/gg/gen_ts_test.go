@@ -231,10 +231,10 @@ func TestTypeScriptModuleRootsAreTheTypesModuleUseExchanges(t *testing.T) {
 	}
 	writeProjectFile(t, filepath.Join(projectDir, "module", "module.go"), `package module
 
-import "github.com/hydroan/gst/module/helloworld"
+import versionmod "github.com/hydroan/gst/module/version"
 
 func init() {
-	helloworld.Register()
+	versionmod.Register()
 }
 `)
 
@@ -243,8 +243,8 @@ func init() {
 		t.Fatal(err)
 	}
 
-	const helloworld = "github.com/hydroan/gst/module/helloworld"
-	want := []ts.TypeRef{{PkgPath: helloworld, Name: "Helloworld2"}, {PkgPath: helloworld, Name: "Req"}, {PkgPath: helloworld, Name: "Rsp"}}
+	const version = "github.com/hydroan/gst/module/version"
+	want := []ts.TypeRef{{PkgPath: version, Name: "VersionRsp"}}
 	if !slices.Equal(roots, want) {
 		t.Fatalf("typeScriptModuleRoots() = %v, want %v", roots, want)
 	}
@@ -275,7 +275,6 @@ func TestGenTypeScriptRunCoversTheRoutesRegisteredAtRunTime(t *testing.T) {
 		"module.ts":      {"export interface NoticeReq {", "export interface NoticeRsp {"},
 		"authz.ts":       {"export interface Role {", "export interface RoutesRsp {"},
 		"email.ts":       {"export interface ChangeRequestReq {"},
-		"helloworld.ts":  {"export interface Req {", "export interface Helloworld2 {"},
 		"iam/account.ts": {"export interface LoginReq {", "export type LoginRsp = $iam$session.AuthenticatedSessionRsp;"},
 		"iam/session.ts": {"export interface AuthenticatedSessionRsp {"},
 		"iam/user.ts":    {"export interface AdminUserView {", `export type UserStatus = "active" | "inactive" | "locked";`},
@@ -310,7 +309,6 @@ import (
 	"github.com/hydroan/gst/module/authz"
 	"github.com/hydroan/gst/module/column"
 	"github.com/hydroan/gst/module/email"
-	"github.com/hydroan/gst/module/helloworld"
 	"github.com/hydroan/gst/module/iam"
 	"github.com/hydroan/gst/module/mfa"
 	versionmod "github.com/hydroan/gst/module/version"
@@ -339,12 +337,11 @@ func init() {
 	authz.Register()
 	column.Register(map[string][]string{"samples": {"name"}})
 	email.Register()
-	helloworld.Register()
 	iam.Register()
 	mfa.Register()
 	versionmod.Register()
 
-	module.Use(module.NewWrapper("/notices", "id", false, &noticeService{}), module.Resource(service.Create))
+	module.Use(module.NewWrapper("/notices", false, &noticeService{}), module.Resource(service.Create))
 }
 `
 

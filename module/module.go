@@ -1,32 +1,20 @@
 // Package module registers a module with the framework: its model, its service
 // and the HTTP routes of its actions.
 //
-// A module consists of three components:
-//   - Model: Database entity implementing gst.Model
-//   - Service: Business logic implementing gst.Service
-//   - Module: Configuration implementing gst.Module
+// A module is a model, the service holding its business logic, and the route
+// its actions are served at. A module package registers each of its
+// resources from its Register function:
 //
-// Usage:
-//  1. Define model (embedding model.Base), request/response types, and service
-//     (embedding service.Base)
-//  2. Implement module with gst.Module interface
-//  3. Call module.Use() with desired route options
-//
-// Example:
-//
-//	module.Use[*User, *UserReq, *UserRsp](
-//	    &UserModule{},
-//	    module.Resource(
-//	        service.Create,
-//	        service.List,
-//	        service.Get,
-//	    ),
+//	module.Use(
+//	    module.NewWrapper("/samples", false, &SampleService{}),
+//	    module.Resource(apiaction.Create, apiaction.List, apiaction.Get),
 //	)
 //
-// Route paths are normalized (leading slashes and "api/" prefix are removed).
-// Authentication is controlled by Module.Public() method.
+// NewWrapper names the route, whether it is served without authentication,
+// and the service, a service.Base when none is given; Resource and Exact
+// name the actions served and the layout of their routes.
 //
-// See module/helloworld for complete examples.
+// Route paths are normalized (leading slashes and "api/" prefix are removed).
 package module
 
 import (

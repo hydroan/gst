@@ -29,5 +29,5 @@ var tableColumns = make(map[string][]string)
 func Register(m map[string][]string) {
 	maps.Copy(tableColumns, m)
 
-	module.Use[*empty, *empty, rsp](&mod{}, module.Resource(apiaction.Get))
+	module.Use(module.NewWrapper("column", false, &srv{}), module.Resource(apiaction.Get))
 }

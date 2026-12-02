@@ -15,11 +15,5 @@ import (
 // Routes:
 //   - GET /api/version
 func Register() {
-	module.Use[
-		*Version,
-		*Version,
-		*VersionRsp](
-		&VersionModule{},
-		module.Resource(apiaction.List),
-	)
+	module.Use(module.NewWrapper("version", true, &VersionService{}), module.Resource(apiaction.List))
 }

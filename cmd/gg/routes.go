@@ -495,11 +495,11 @@ func routeMethodStyle(method string) clioutput.Style {
 // own, and listed. For a module package holding
 //
 //	import (
-//		"github.com/hydroan/gst/module/helloworld"
+//		"github.com/hydroan/gst/module/email"
 //		"github.com/hydroan/gst/module/iam"
 //	)
 //
-// it returns helloworld and iam.
+// it returns email and iam.
 func registeredFrameworkModules() ([]string, error) {
 	sources, err := filepath.Glob(filepath.Join(ggconst.DirModule, "*"+ggconst.ExtensionGo))
 	if err != nil {
