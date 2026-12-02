@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/hydroan/gst/internal/requestctx"
+	"github.com/hydroan/gst/internal/requestctx" //gst:import no public package builds request metadata by hand
 	"github.com/stretchr/testify/require"
 	gormschema "gorm.io/gorm/schema"
 )

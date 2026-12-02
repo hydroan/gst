@@ -12,9 +12,9 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/gst" //gst:import no public package builds a ServiceContext by hand
 	modelemail "github.com/hydroan/gst/internal/modulemodel/email"
-	"github.com/hydroan/gst/internal/requestctx"
+	"github.com/hydroan/gst/internal/requestctx" //gst:import no public package builds request metadata by hand
 	"github.com/hydroan/gst/logger"
 	"github.com/hydroan/gst/service"
 	"github.com/stretchr/testify/require"

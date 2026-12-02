@@ -13,12 +13,12 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
+	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
+	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	"github.com/hydroan/gst/internal/router"
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/tenant"
 	"github.com/hydroan/gst/internal/testutil"
-	"github.com/hydroan/gst/module/authz"
-	"github.com/hydroan/gst/module/iam"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -71,7 +71,7 @@ func TestAuthorizationGrantsAStreamAlikeOnBothListeners(t *testing.T) {
 	})
 
 	t.Run("the route list names the stream by the STREAM word", func(t *testing.T) {
-		rsp, err := authzSessionClient(t, authzAdminSessionID(t)).Get[authz.RoutesRsp](t.Context(), routesPath)
+		rsp, err := authzSessionClient(t, authzAdminSessionID(t)).Get[modelauthz.RoutesRsp](t.Context(), routesPath)
 		require.NoError(t, err)
 		requireRoute(t, rsp.Items, "/api/probe-things/{thing}/tail", []string{apiaction.MethodStream})
 	})
@@ -134,7 +134,7 @@ func newStreamTailer(t *testing.T, name, action string) streamTailer {
 	return streamTailer{
 		sessionID:     sessionID,
 		client:        cli,
-		grpcSessionID: loginSessionIDFromCookieWithUserAgent(t, iam.LoginReq{Username: username, Password: "12345678"}, grpcUserAgent),
+		grpcSessionID: loginSessionIDFromCookieWithUserAgent(t, modeliamaccount.LoginReq{Username: username, Password: "12345678"}, grpcUserAgent),
 	}
 }
 

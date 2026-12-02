@@ -10,9 +10,9 @@ import (
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
+	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
 	"github.com/hydroan/gst/internal/tenant"
 	"github.com/hydroan/gst/internal/testutil"
-	"github.com/hydroan/gst/module/authz"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,18 +64,18 @@ func newAuthorizationRole(t *testing.T, subject authorizationSubject, name strin
 	authzBindTenantRole(t, tenant.Default, subject.userID, roleID)
 	t.Cleanup(func() {
 		ctx := tenant.NewContext(context.Background(), tenant.Default)
-		role := &authz.Role{ID: roleID}
-		require.NoError(t, database.Database[*authz.Role](ctx).Delete(role))
+		role := &modelauthz.Role{ID: roleID}
+		require.NoError(t, database.Database[*modelauthz.Role](ctx).Delete(role))
 	})
 	return roleID
 }
 
 // requireReaches asserts the subject may list roles, and that the decision
 // says so for the reason expected.
-func requireReaches(t *testing.T, subject authorizationSubject, route string, source gst.GrantSource) {
+func requireReaches(t *testing.T, subject authorizationSubject, route string, source rbac.GrantSource) {
 	t.Helper()
 
-	_, err := subject.client.Get[client.ListResult[*authz.Role]](t.Context(), route)
+	_, err := subject.client.Get[client.ListResult[*modelauthz.Role]](t.Context(), route)
 	require.NoError(t, err, "the request has to be authorized")
 
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenant.Default, subject.userID, route, http.MethodGet)
@@ -87,10 +87,10 @@ func requireReaches(t *testing.T, subject authorizationSubject, route string, so
 
 // requireRefused asserts the subject may not reach the route, and that the
 // decision names which of the two steps behind a grant was missing.
-func requireRefused(t *testing.T, subject authorizationSubject, route string, reason gst.DenyReason) {
+func requireRefused(t *testing.T, subject authorizationSubject, route string, reason rbac.DenyReason) {
 	t.Helper()
 
-	_, err := subject.client.Get[client.ListResult[*authz.RoleBinding]](t.Context(), route)
+	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), route)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenant.Default, subject.userID, route, http.MethodGet)
@@ -108,21 +108,21 @@ func TestAuthorizationGrantsAndRefusesByRole(t *testing.T) {
 	subject := newAuthorizationSubject(t, "authorization_role")
 
 	// Holding no role at all: the denial is about the binding, not the policy.
-	requireRefused(t, subject, deniedRoute, gst.DenyReasonNoRole)
+	requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoRole)
 
 	roleID := newAuthorizationRole(t, subject, "authorization_role")
 	authzGrantTenantPolicy(t, tenant.Default, roleID, gst.Permission{
 		Object: grantedRoute, Action: http.MethodGet,
 	})
 
-	requireReaches(t, subject, grantedRoute, gst.GrantSourceRole)
+	requireReaches(t, subject, grantedRoute, rbac.GrantSourceRole)
 	// Holding a role that does not carry this permission.
-	requireRefused(t, subject, deniedRoute, gst.DenyReasonNoPolicy)
+	requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoPolicy)
 
 	// The refusal is answered in the language the process answers in.
 	require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 	t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
-	_, err := subject.client.Get[client.ListResult[*authz.RoleBinding]](t.Context(), deniedRoute)
+	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	testutil.RequireError(t, err, http.StatusForbidden, "没有权限")
 }
 
@@ -141,7 +141,7 @@ func TestAuthorizationReportsEveryGrantSource(t *testing.T) {
 			sessionID: rootSessionID,
 			client:    authzSessionClient(t, rootSessionID),
 		}
-		requireReaches(t, root, grantedRoute, gst.GrantSourceSystemRoot)
+		requireReaches(t, root, grantedRoute, rbac.GrantSourceSystemRoot)
 
 		decision, err := rbac.RBAC().Authorize(
 			context.Background(), tenant.Default, root.userID, grantedRoute, http.MethodGet,
@@ -156,7 +156,7 @@ func TestAuthorizationReportsEveryGrantSource(t *testing.T) {
 		// has no row in the roles table and carries no permissions, so a
 		// subject holding it reaches the route on that branch or not at all.
 		subject := newAuthorizationSubject(t, "authorization_admin")
-		requireRefused(t, subject, deniedRoute, gst.DenyReasonNoRole)
+		requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoRole)
 
 		ctx := context.Background()
 		require.NoError(t, rbac.RBAC().AssignRole(ctx, tenant.Default, subject.userID, rbac.RoleAdmin))
@@ -164,14 +164,14 @@ func TestAuthorizationReportsEveryGrantSource(t *testing.T) {
 			require.NoError(t, rbac.RBAC().UnassignRole(ctx, tenant.Default, subject.userID, rbac.RoleAdmin))
 		})
 
-		requireReaches(t, subject, grantedRoute, gst.GrantSourceTenantAdmin)
+		requireReaches(t, subject, grantedRoute, rbac.GrantSourceTenantAdmin)
 	})
 
 	t.Run("authenticated", func(t *testing.T) {
 		// Policies written for the implicit role are matched without a role
 		// membership check, so they reach a subject holding no role at all.
 		subject := newAuthorizationSubject(t, "authorization_authenticated")
-		requireRefused(t, subject, deniedRoute, gst.DenyReasonNoRole)
+		requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoRole)
 
 		ctx := context.Background()
 		require.NoError(t, rbac.RBAC().SetPermissionsForAuthenticated(ctx, []gst.Permission{
@@ -181,7 +181,7 @@ func TestAuthorizationReportsEveryGrantSource(t *testing.T) {
 			require.NoError(t, rbac.RBAC().SetPermissionsForAuthenticated(ctx, nil))
 		})
 
-		requireReaches(t, subject, grantedRoute, gst.GrantSourceAuthenticated)
+		requireReaches(t, subject, grantedRoute, rbac.GrantSourceAuthenticated)
 	})
 }
 
@@ -196,7 +196,7 @@ func TestAuthorizationFollowsPolicyChangesWithoutReauthentication(t *testing.T) 
 	authzGrantTenantPolicy(t, tenant.Default, roleID, gst.Permission{
 		Object: grantedRoute, Action: http.MethodGet,
 	})
-	requireReaches(t, subject, grantedRoute, gst.GrantSourceRole)
+	requireReaches(t, subject, grantedRoute, rbac.GrantSourceRole)
 
 	t.Run("a replaced permission set moves the grant", func(t *testing.T) {
 		// The same session, no new login: the permission set is replaced, and
@@ -205,16 +205,16 @@ func TestAuthorizationFollowsPolicyChangesWithoutReauthentication(t *testing.T) 
 			Object: deniedRoute, Action: http.MethodGet,
 		})
 
-		_, err := subject.client.Get[client.ListResult[*authz.Role]](t.Context(), grantedRoute)
+		_, err := subject.client.Get[client.ListResult[*modelauthz.Role]](t.Context(), grantedRoute)
 		testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
-		_, err = subject.client.Get[client.ListResult[*authz.RoleBinding]](t.Context(), deniedRoute)
+		_, err = subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 		require.NoError(t, err, "the newly granted route has to open on the session already in flight")
 	})
 
 	t.Run("an unassigned role takes its grants with it", func(t *testing.T) {
 		require.NoError(t, rbac.RBAC().UnassignRole(context.Background(), tenant.Default, subject.userID, roleID))
 
-		requireRefused(t, subject, deniedRoute, gst.DenyReasonNoRole)
+		requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoRole)
 	})
 }
 
@@ -227,26 +227,26 @@ func TestAuthorizationFollowsPolicyChangesWithoutReauthentication(t *testing.T) 
 func TestAuthorizationConvergesOnAPolicySetChangedOutsideTheProcess(t *testing.T) {
 	subject := newAuthorizationSubject(t, "authorization_external")
 	roleID := newAuthorizationRole(t, subject, "authorization_external")
-	requireRefused(t, subject, deniedRoute, gst.DenyReasonNoPolicy)
+	requireRefused(t, subject, deniedRoute, rbac.DenyReasonNoPolicy)
 
 	// Written straight into the table, which is what a write this process did
 	// not make looks like: no mutation, no index rebuild, nothing in memory.
 	ctx := context.Background()
-	granted := &authz.AuthzRule{
+	granted := &modelauthz.AuthzRule{
 		Ptype: "p", V0: tenant.Default, V1: roleID,
-		V2: deniedRoute, V3: http.MethodGet, V4: string(gst.EffectAllow),
+		V2: deniedRoute, V3: http.MethodGet, V4: string(rbac.EffectAllow),
 	}
-	require.NoError(t, database.Database[*authz.AuthzRule](ctx).Create(granted))
+	require.NoError(t, database.Database[*modelauthz.AuthzRule](ctx).Create(granted))
 	t.Cleanup(func() {
-		require.NoError(t, database.Database[*authz.AuthzRule](ctx).Delete(granted))
+		require.NoError(t, database.Database[*modelauthz.AuthzRule](ctx).Delete(granted))
 	})
 
-	_, err := subject.client.Get[client.ListResult[*authz.RoleBinding]](t.Context(), deniedRoute)
+	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	require.NoError(t, rbac.RBAC().ReloadPolicies(ctx))
 
-	_, err = subject.client.Get[client.ListResult[*authz.RoleBinding]](t.Context(), deniedRoute)
+	_, err = subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	require.NoError(t, err, "a reload has to pick up a rule this process never wrote")
 }
 
@@ -260,7 +260,7 @@ func TestAuthorizationAttributesInPrecedenceOrder(t *testing.T) {
 	authzGrantTenantPolicy(t, tenant.Default, roleID, gst.Permission{
 		Object: grantedRoute, Action: http.MethodGet,
 	})
-	requireReaches(t, subject, grantedRoute, gst.GrantSourceRole)
+	requireReaches(t, subject, grantedRoute, rbac.GrantSourceRole)
 
 	ctx := context.Background()
 	require.NoError(t, rbac.RBAC().SetPermissionsForAuthenticated(ctx, []gst.Permission{
@@ -273,5 +273,5 @@ func TestAuthorizationAttributesInPrecedenceOrder(t *testing.T) {
 	// Both grants now cover the route. Naming the role would send an operator
 	// to revoke it and find the route still open, because the implicit role
 	// reaches every subject that can log in.
-	requireReaches(t, subject, grantedRoute, gst.GrantSourceAuthenticated)
+	requireReaches(t, subject, grantedRoute, rbac.GrantSourceAuthenticated)
 }

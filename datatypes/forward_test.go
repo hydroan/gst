@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/datatypes"
-	internaldatatypes "github.com/hydroan/gst/internal/datatypes"
+	internaldatatypes "github.com/hydroan/gst/internal/datatypes" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/stretchr/testify/require"
 )
 

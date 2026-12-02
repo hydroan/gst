@@ -8,7 +8,7 @@ import (
 
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
-	internalservice "github.com/hydroan/gst/internal/service"
+	internalservice "github.com/hydroan/gst/internal/service" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/hydroan/gst/service"
 	"github.com/stretchr/testify/require"
 )

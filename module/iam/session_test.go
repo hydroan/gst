@@ -15,6 +15,7 @@ import (
 	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/gst"
+	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
@@ -22,7 +23,6 @@ import (
 	"github.com/hydroan/gst/internal/response"
 	"github.com/hydroan/gst/internal/router"
 	"github.com/hydroan/gst/internal/testutil"
-	"github.com/hydroan/gst/module/iam"
 	gstredis "github.com/hydroan/gst/redis"
 	"github.com/stretchr/testify/require"
 )
@@ -58,7 +58,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 
 		require.False(t, rsp.ServerTime.IsZero())
@@ -81,7 +81,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 
 		require.False(t, rsp.Session.LastSeenAt.IsZero())
@@ -100,7 +100,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 		require.False(t, rsp.Session.LastSeenAt.IsZero())
 
@@ -117,7 +117,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 
 		require.Equal(t, tenantID, rsp.Session.TenantID)
@@ -138,7 +138,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -153,7 +153,7 @@ func TestCurrentSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -168,14 +168,14 @@ func TestCurrentSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Delete[iam.CurrentDeleteRsp](t.Context(), currentPath, nil)
+		rsp, err := cli.Delete[modeliamsession.CurrentDeleteRsp](t.Context(), currentPath, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.CurrentDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.CurrentDeleteRsp{}, *rsp)
 
 		requireSessionNotFound(t, sessionID)
 		requireUserSessionNotContains(t, account.UserID, sessionID)
 
-		_, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -192,7 +192,7 @@ func TestSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Get[iam.SessionGetRsp](t.Context(), sessionsPath+"/"+otherSessionID)
+		rsp, err := cli.Get[modeliamsession.SessionGetRsp](t.Context(), sessionsPath+"/"+otherSessionID)
 		require.NoError(t, err)
 		require.Equal(t, otherSessionID, rsp.Session.ID)
 		require.Equal(t, tenantID, rsp.Session.TenantID)
@@ -205,7 +205,7 @@ func TestSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Get[iam.SessionGetRsp](t.Context(), sessionsPath+"/"+currentSessionID)
+		rsp, err := cli.Get[modeliamsession.SessionGetRsp](t.Context(), sessionsPath+"/"+currentSessionID)
 		require.NoError(t, err)
 		require.Equal(t, currentSessionID, rsp.Session.ID)
 		require.True(t, rsp.Session.IsCurrent)
@@ -220,7 +220,7 @@ func TestSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, attackerSessionID)
 
-		_, err := cli.Get[iam.SessionGetRsp](t.Context(), sessionsPath+"/"+victimSessionID)
+		_, err := cli.Get[modeliamsession.SessionGetRsp](t.Context(), sessionsPath+"/"+victimSessionID)
 		testutil.RequireError(t, err, http.StatusForbidden)
 	})
 
@@ -230,7 +230,7 @@ func TestSessionGet(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		_, err := cli.Get[iam.SessionGetRsp](t.Context(), sessionsPath+"/missing-session-id")
+		_, err := cli.Get[modeliamsession.SessionGetRsp](t.Context(), sessionsPath+"/missing-session-id")
 		testutil.RequireError(t, err, http.StatusNotFound)
 	})
 }
@@ -245,13 +245,13 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 
 		require.Len(t, list.Items, 2)
 		require.Equal(t, 2, list.Total)
 
-		sessionMap := make(map[string]iam.SessionView, len(list.Items))
+		sessionMap := make(map[string]modeliamsession.SessionView, len(list.Items))
 		for i := range list.Items {
 			sessionMap[list.Items[i].ID] = list.Items[i]
 		}
@@ -290,7 +290,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		_, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account disabled")
 	})
 
@@ -301,7 +301,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		_, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account locked")
 	})
 
@@ -319,7 +319,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 
 		require.Len(t, list.Items, 1)
@@ -369,12 +369,12 @@ func TestSessionStoreFailures(t *testing.T) {
 		sessionID := loginSession(t, account.Username, account.Password)
 		reconnect := withRedisUnreachable(t)
 
-		_, err := sessionClient(t, sessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := sessionClient(t, sessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusInternalServerError, "failed to load session")
 
 		reconnect()
 		requireUserSessionContains(t, account.UserID, sessionID)
-		_, err = sessionClient(t, sessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = sessionClient(t, sessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err, "the session serves again once the store answers")
 	})
 
@@ -383,7 +383,7 @@ func TestSessionStoreFailures(t *testing.T) {
 		sessionID := loginSession(t, account.Username, account.Password)
 		corruptSessionSnapshot(t, sessionID)
 
-		_, err := sessionClient(t, sessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := sessionClient(t, sessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized, "session invalid")
 		requireSessionNotFound(t, sessionID)
 		requireAllSessionNotContains(t, sessionID)
@@ -406,7 +406,7 @@ func TestInvalidateUserSessions(t *testing.T) {
 		// Spend the session once so the user-state cache is warm. A warm cache is
 		// exactly what lets a revoked user keep authenticating when only the
 		// database row changed.
-		_, err := sessionClient(t, firstSessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := sessionClient(t, firstSessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 
 		require.NoError(t, serviceiamsession.Store.DeleteUserSessions(context.Background(), account.UserID))
@@ -421,7 +421,7 @@ func TestInvalidateUserSessions(t *testing.T) {
 		requireSeenIndexNotContains(t, secondSessionID)
 		requireUserStateCacheCleared(t, account.UserID)
 
-		_, err = sessionClient(t, firstSessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = sessionClient(t, firstSessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -438,7 +438,7 @@ func TestInvalidateUserSessions(t *testing.T) {
 		requireUserSessionContains(t, bystander.UserID, bystanderSessionID)
 		requireAllSessionContains(t, bystanderSessionID)
 
-		_, err := sessionClient(t, bystanderSessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := sessionClient(t, bystanderSessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 	})
 }
@@ -476,7 +476,7 @@ func TestSessionRejectionsAnswerInTheEnvelope(t *testing.T) {
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
 
-		_, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		requireEnvelopeRejection(t, err, "no session")
 	})
 
@@ -484,19 +484,19 @@ func TestSessionRejectionsAnswerInTheEnvelope(t *testing.T) {
 		// The storage answers "entry not found"; the client is told the one
 		// thing it can act on.
 		cli := sessionClient(t, "0000000000000000000000000000000000000000000000000000000000000000")
-		_, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		requireEnvelopeRejection(t, err, "session invalid")
 	})
 
 	t.Run("a revoked session", func(t *testing.T) {
 		account := newSessionTestAccount(t)
 		sessionID := loginSession(t, account.Username, account.Password)
-		_, err := sessionClient(t, sessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := sessionClient(t, sessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 
 		require.NoError(t, serviceiamsession.Store.DeleteUserSessions(context.Background(), account.UserID))
 
-		_, err = sessionClient(t, sessionID).Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = sessionClient(t, sessionID).Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		requireEnvelopeRejection(t, err, "session invalid")
 	})
 
@@ -515,7 +515,7 @@ func TestSessionRejectionsAnswerInTheEnvelope(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		_, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		requireEnvelopeRejection(t, err, "session invalid")
 	})
 }
@@ -567,13 +567,13 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath)
+		rsp, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath)
 		require.NoError(t, err)
 
 		require.GreaterOrEqual(t, rsp.Total, 3)
 		require.GreaterOrEqual(t, rsp.SessionTotal, 4)
 
-		userMap := make(map[string]iam.AdminSessionOwnerView, len(rsp.Items))
+		userMap := make(map[string]modeliamsession.AdminSessionOwnerView, len(rsp.Items))
 		for i := range rsp.Items {
 			userMap[rsp.Items[i].Username] = rsp.Items[i]
 		}
@@ -615,11 +615,11 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath,
+		rsp, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath,
 			client.WithQuery("online_within", "5m"))
 		require.NoError(t, err)
 
-		userMap := make(map[string]iam.AdminSessionOwnerView, len(rsp.Items))
+		userMap := make(map[string]modeliamsession.AdminSessionOwnerView, len(rsp.Items))
 		for i := range rsp.Items {
 			userMap[rsp.Items[i].Username] = rsp.Items[i]
 		}
@@ -634,7 +634,7 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath,
+		_, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath,
 			client.WithQuery("online_within", "bad"))
 		testutil.RequireError(t, err, http.StatusBadRequest)
 	})
@@ -645,7 +645,7 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath)
+		_, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden)
 	})
 
@@ -659,7 +659,7 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath)
+		_, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account disabled")
 	})
 
@@ -673,7 +673,7 @@ func TestAdminSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Get[iam.AdminSessionListRsp](t.Context(), adminSessionsPath)
+		_, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account locked")
 	})
 }
@@ -734,9 +734,9 @@ func TestAdminSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Delete[iam.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/"+targetSessionID, nil)
+		rsp, err := cli.Delete[modeliamsession.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/"+targetSessionID, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.AdminSessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.AdminSessionDeleteRsp{}, *rsp)
 
 		requireSessionNotFound(t, targetSessionID)
 		requireUserSessionNotContains(t, targetAccount.UserID, targetSessionID)
@@ -752,7 +752,7 @@ func TestAdminSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, attackerSessionID)
 
-		_, err := cli.Delete[iam.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/"+victimSessionID, nil)
+		_, err := cli.Delete[modeliamsession.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/"+victimSessionID, nil)
 		testutil.RequireError(t, err, http.StatusForbidden)
 
 		requireUserSessionContains(t, victim.UserID, victimSessionID)
@@ -763,7 +763,7 @@ func TestAdminSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Delete[iam.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/missing-session-id", nil)
+		_, err := cli.Delete[modeliamsession.AdminSessionDeleteRsp](t.Context(), adminSessionsPath+"/missing-session-id", nil)
 		testutil.RequireError(t, err, http.StatusNotFound)
 	})
 }
@@ -780,13 +780,13 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID))
+		rsp, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID))
 		require.NoError(t, err)
 		require.Equal(t, targetAccount.UserID, rsp.User.UserID)
 		require.Equal(t, targetAccount.Username, rsp.User.Username)
 		require.Len(t, rsp.User.Sessions, 2)
 
-		sessionMap := make(map[string]iam.SessionView, len(rsp.User.Sessions))
+		sessionMap := make(map[string]modeliamsession.SessionView, len(rsp.User.Sessions))
 		for i := range rsp.User.Sessions {
 			sessionMap[rsp.User.Sessions[i].ID] = rsp.User.Sessions[i]
 			require.False(t, rsp.User.Sessions[i].IsCurrent)
@@ -809,7 +809,7 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID),
+		rsp, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID),
 			client.WithQuery("online_within", "5m"))
 		require.NoError(t, err)
 		require.Equal(t, targetAccount.UserID, rsp.User.UserID)
@@ -827,7 +827,7 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, attackerSessionID)
 
-		_, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(victim.UserID))
+		_, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(victim.UserID))
 		testutil.RequireError(t, err, http.StatusForbidden)
 	})
 
@@ -836,7 +836,7 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath("missing-user-id"))
+		_, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath("missing-user-id"))
 		testutil.RequireError(t, err, http.StatusNotFound)
 	})
 
@@ -847,7 +847,7 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID))
+		rsp, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID))
 		require.NoError(t, err)
 		require.Equal(t, targetAccount.UserID, rsp.User.UserID)
 		require.Equal(t, targetAccount.Username, rsp.User.Username)
@@ -861,11 +861,11 @@ func TestAdminUserSessionList(t *testing.T) {
 
 		cli := sessionClient(t, currentAdminSessionID)
 
-		rsp, err := cli.Get[iam.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(adminAccount.UserID))
+		rsp, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(adminAccount.UserID))
 		require.NoError(t, err)
 		require.Len(t, rsp.User.Sessions, 2)
 
-		sessionMap := make(map[string]iam.SessionView, len(rsp.User.Sessions))
+		sessionMap := make(map[string]modeliamsession.SessionView, len(rsp.User.Sessions))
 		for i := range rsp.User.Sessions {
 			sessionMap[rsp.User.Sessions[i].ID] = rsp.User.Sessions[i]
 		}
@@ -892,9 +892,9 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Delete[iam.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID), nil)
+		rsp, err := cli.Delete[modeliamsession.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID), nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.AdminUserSessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.AdminUserSessionDeleteRsp{}, *rsp)
 
 		requireSessionNotFound(t, targetSessionID1)
 		requireSessionNotFound(t, targetSessionID2)
@@ -914,7 +914,7 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, attackerSessionID)
 
-		_, err := cli.Delete[iam.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(victim.UserID), nil)
+		_, err := cli.Delete[modeliamsession.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(victim.UserID), nil)
 		testutil.RequireError(t, err, http.StatusForbidden)
 
 		requireUserSessionContains(t, victim.UserID, victimSessionID)
@@ -925,7 +925,7 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		_, err := cli.Delete[iam.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath("missing-user-id"), nil)
+		_, err := cli.Delete[modeliamsession.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath("missing-user-id"), nil)
 		testutil.RequireError(t, err, http.StatusNotFound)
 	})
 
@@ -936,9 +936,9 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, adminSessionID)
 
-		rsp, err := cli.Delete[iam.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID), nil)
+		rsp, err := cli.Delete[modeliamsession.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID), nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.AdminUserSessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.AdminUserSessionDeleteRsp{}, *rsp)
 	})
 
 	t.Run("delete_all_sessions_of_current_admin", func(t *testing.T) {
@@ -951,9 +951,9 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, currentAdminSessionID)
 
-		rsp, err := cli.Delete[iam.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(adminAccount.UserID), nil)
+		rsp, err := cli.Delete[modeliamsession.AdminUserSessionDeleteRsp](t.Context(), adminUserSessionsPath(adminAccount.UserID), nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.AdminUserSessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.AdminUserSessionDeleteRsp{}, *rsp)
 
 		requireSessionNotFound(t, currentAdminSessionID)
 		requireSessionNotFound(t, otherAdminSessionID)
@@ -964,7 +964,7 @@ func TestAdminUserSessionDelete(t *testing.T) {
 
 		currentCli := sessionClient(t, currentAdminSessionID)
 
-		_, err = currentCli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = currentCli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -982,11 +982,11 @@ func TestSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/"+otherSessionID, nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/"+otherSessionID, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1005,14 +1005,14 @@ func TestSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		_, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/"+missingSessionID, nil)
+		_, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/"+missingSessionID, nil)
 		require.NoError(t, err)
 
-		rsp, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/"+missingSessionID, nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/"+missingSessionID, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1030,7 +1030,7 @@ func TestSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, attackerSessionID)
 
-		_, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/"+victimSessionID, nil)
+		_, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/"+victimSessionID, nil)
 		testutil.RequireError(t, err, http.StatusForbidden)
 
 		requireUserSessionContains(t, victim.UserID, victimSessionID)
@@ -1043,16 +1043,16 @@ func TestSessionDelete(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/"+sessionID, nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/"+sessionID, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
 		requireSessionNotFound(t, sessionID)
 		requireUserSessionNotContains(t, account.UserID, sessionID)
 
 		currentCli := sessionClient(t, sessionID)
 
-		_, err = currentCli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err = currentCli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -1072,11 +1072,11 @@ func TestSessionDeleteOthers(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/others", nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/others", nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1096,11 +1096,11 @@ func TestSessionDeleteOthers(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteRsp](t.Context(), sessionsPath+"/others", nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteRsp](t.Context(), sessionsPath+"/others", nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1122,16 +1122,16 @@ func TestSessionDeleteAll(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteAllRsp](t.Context(), sessionsPath, nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteAllRsp](t.Context(), sessionsPath, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteAllRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteAllRsp{}, *rsp)
 
 		requireSessionNotFound(t, currentSessionID)
 		requireSessionNotFound(t, otherSessionID)
 		requireUserSessionNotContains(t, account.UserID, currentSessionID)
 		requireUserSessionNotContains(t, account.UserID, otherSessionID)
 
-		_, err = cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		_, err = cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -1148,16 +1148,16 @@ func TestSessionDeleteAll(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		rsp, err := cli.Delete[iam.SessionDeleteAllRsp](t.Context(), sessionsPath, nil)
+		rsp, err := cli.Delete[modeliamsession.SessionDeleteAllRsp](t.Context(), sessionsPath, nil)
 		require.NoError(t, err)
-		require.Equal(t, iam.SessionDeleteAllRsp{}, *rsp)
+		require.Equal(t, modeliamsession.SessionDeleteAllRsp{}, *rsp)
 
 		requireSessionNotFound(t, currentSessionID)
 		requireSessionNotFound(t, staleSessionID)
 		requireUserSessionNotContains(t, account.UserID, currentSessionID)
 		requireUserSessionNotContains(t, account.UserID, staleSessionID)
 
-		_, err = cli.Get[client.ListResult[iam.SessionView]](t.Context(), sessionsPath)
+		_, err = cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -1276,12 +1276,12 @@ func requireSeenIndexNotContains(t *testing.T, sessionID string) {
 func sessionSetUserStatus(t *testing.T, username string, status modeliamuser.UserStatus) {
 	t.Helper()
 
-	users := make([]*iam.User, 0)
-	require.NoError(t, database.Database[*iam.User](context.Background()).WithQuery(&iam.User{Username: username}).List(&users))
+	users := make([]*modeliamuser.User, 0)
+	require.NoError(t, database.Database[*modeliamuser.User](context.Background()).WithQuery(&modeliamuser.User{Username: username}).List(&users))
 	require.Len(t, users, 1)
 
 	users[0].Status = status
-	require.NoError(t, database.Database[*iam.User](context.Background()).WithoutHook().WithSelect(colUsername, colUserStatus).Update(users[0]))
+	require.NoError(t, database.Database[*modeliamuser.User](context.Background()).WithoutHook().WithSelect(colUsername, colUserStatus).Update(users[0]))
 }
 
 func rootSessionTestAccount() sessionTestAccount {
@@ -1301,7 +1301,7 @@ func newSessionTestAccount(t *testing.T) sessionTestAccount {
 	cli, err := client.New(baseURL)
 	require.NoError(t, err)
 
-	rsp, err := cli.Post[iam.SignupRsp](t.Context(), signupPath, iam.SignupReq{
+	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   username,
 		Password:   password,
 		RePassword: password,
@@ -1336,13 +1336,13 @@ func loginSession(t *testing.T, username, password string, options ...client.Opt
 	cli, err := client.New(baseURL, options...)
 	require.NoError(t, err)
 
-	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})
 	require.NoError(t, err)
 
-	rsp := testutil.DecodeResp[iam.LoginRsp](t, apiResp)
+	rsp := testutil.DecodeResp[modeliamaccount.LoginRsp](t, apiResp)
 	require.False(t, rsp.ServerTime.IsZero())
 	require.False(t, rsp.Session.IssuedAt.IsZero())
 	require.False(t, rsp.Session.LastSeenAt.IsZero())

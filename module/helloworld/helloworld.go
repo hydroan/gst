@@ -1,9 +1,9 @@
 package helloworld
 
 import (
-	"github.com/hydroan/gst"
-	"github.com/hydroan/gst/model"
-	"github.com/hydroan/gst/service"
+	"github.com/hydroan/gst"         //gst:import the module is the example a project copies as it stands
+	"github.com/hydroan/gst/model"   //gst:import the module is the example a project copies as it stands
+	"github.com/hydroan/gst/service" //gst:import the module is the example a project copies as it stands
 )
 
 var _ gst.Module[*Helloworld, *Req, *Rsp] = (*Module)(nil)

@@ -14,7 +14,7 @@ import (
 	"github.com/hydroan/gst/config"
 	gstsqlite "github.com/hydroan/gst/database/sqlite"
 	"github.com/hydroan/gst/internal/gst"
-	internallogger "github.com/hydroan/gst/internal/logger"
+	internallogger "github.com/hydroan/gst/internal/logger" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/hydroan/gst/logger"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"

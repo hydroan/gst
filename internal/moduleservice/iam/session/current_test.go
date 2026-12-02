@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/gst" //gst:import no public package builds a ServiceContext by hand
 	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	gstredis "github.com/hydroan/gst/redis"

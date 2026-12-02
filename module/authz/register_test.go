@@ -19,6 +19,7 @@ import (
 	"github.com/hydroan/gst/internal/gst"
 	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
+	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	serviceiamaccount "github.com/hydroan/gst/internal/moduleservice/iam/account"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
@@ -129,7 +130,7 @@ func TestAuthzRoutes(t *testing.T) {
 		//     }
 		//   ]
 		// }
-		rsp, err := cli.Get[authz.RoutesRsp](t.Context(), routesPath)
+		rsp, err := cli.Get[modelauthz.RoutesRsp](t.Context(), routesPath)
 		require.NoError(t, err)
 
 		require.NotEmpty(t, rsp.Items, "routes list should not be empty")
@@ -151,12 +152,12 @@ func TestAuthzRoutes(t *testing.T) {
 		authzGrantTenantPolicy(t, tenantA, roleID, gst.Permission{Object: "/api/authz/routes", Action: http.MethodGet})
 
 		cli := authzTenantClient(t, userSessionID, tenantA)
-		rsp, err := cli.Get[authz.RoutesRsp](t.Context(), routesPath)
+		rsp, err := cli.Get[modelauthz.RoutesRsp](t.Context(), routesPath)
 		require.NoError(t, err)
 		requireRoute(t, rsp.Items, "/api/authz/routes", []string{http.MethodGet})
 
 		cli = authzTenantClient(t, userSessionID, tenantB)
-		_, err = cli.Get[authz.RoutesRsp](t.Context(), routesPath)
+		_, err = cli.Get[modelauthz.RoutesRsp](t.Context(), routesPath)
 		require.Error(t, err)
 	})
 }
@@ -170,7 +171,7 @@ func TestAuthzMenu(t *testing.T) {
 		var menuID string
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath)
+			list, err := cli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -183,15 +184,15 @@ func TestAuthzMenu(t *testing.T) {
 		})
 
 		t.Run("create", func(t *testing.T) {
-			createReq := &authz.Menu{
+			createReq := &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Test Menu",
 				Path:     "/test",
-				Routes: []authz.Route{
+				Routes: []modelauthz.Route{
 					{Path: "/api/authz/routes", Methods: []string{http.MethodGet}},
 				},
 			}
-			rsp, err := cli.Post[authz.Menu](t.Context(), menuPath, createReq)
+			rsp, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, createReq)
 			require.NoError(t, err)
 			require.NotEmpty(t, rsp.ID)
 			require.Equal(t, createReq.Label, rsp.Label)
@@ -202,25 +203,25 @@ func TestAuthzMenu(t *testing.T) {
 		})
 
 		t.Run("get", func(t *testing.T) {
-			rsp, err := cli.Get[authz.Menu](t.Context(), menuPath+"/"+menuID)
+			rsp, err := cli.Get[modelauthz.Menu](t.Context(), menuPath+"/"+menuID)
 			require.NoError(t, err)
 			require.Equal(t, menuID, rsp.ID)
 			require.Equal(t, "Test Menu", rsp.Label)
 			require.Equal(t, "/test", rsp.Path)
-			require.Equal(t, []authz.Route{{Path: "/api/authz/routes", Methods: []string{http.MethodGet}}}, []authz.Route(rsp.Routes))
+			require.Equal(t, []modelauthz.Route{{Path: "/api/authz/routes", Methods: []string{http.MethodGet}}}, []modelauthz.Route(rsp.Routes))
 		})
 
 		t.Run("update", func(t *testing.T) {
-			updateReq := &authz.Menu{
+			updateReq := &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Test Menu Updated",
 				Path:     "/test-updated",
-				Routes: []authz.Route{
+				Routes: []modelauthz.Route{
 					{Path: "/api/authz/routes", Methods: []string{http.MethodGet}},
 					{Path: "/api/authz/roles", Methods: []string{http.MethodGet}},
 				},
 			}
-			rsp, err := cli.Put[authz.Menu](t.Context(), menuPath+"/"+menuID, updateReq)
+			rsp, err := cli.Put[modelauthz.Menu](t.Context(), menuPath+"/"+menuID, updateReq)
 			require.NoError(t, err)
 			require.Equal(t, menuID, rsp.ID)
 			require.Equal(t, updateReq.Label, rsp.Label)
@@ -230,7 +231,7 @@ func TestAuthzMenu(t *testing.T) {
 
 		t.Run("patch", func(t *testing.T) {
 			patchReq := map[string]string{"label": "Test Menu Patched"}
-			rsp, err := cli.Patch[authz.Menu](t.Context(), menuPath+"/"+menuID, patchReq)
+			rsp, err := cli.Patch[modelauthz.Menu](t.Context(), menuPath+"/"+menuID, patchReq)
 			require.NoError(t, err)
 			require.Equal(t, menuID, rsp.ID)
 			require.Equal(t, patchReq["label"], rsp.Label)
@@ -238,7 +239,7 @@ func TestAuthzMenu(t *testing.T) {
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath,
+			list, err := cli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath,
 				client.WithExpand("Children,Parent", 1))
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
@@ -250,7 +251,7 @@ func TestAuthzMenu(t *testing.T) {
 			// levels of the tree below the menu come back from one request.
 			create := func(parentID, label string) string {
 				t.Helper()
-				rsp, err := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{ParentID: parentID, Label: label, Path: "/" + label})
+				rsp, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{ParentID: parentID, Label: label, Path: "/" + label})
 				require.NoError(t, err)
 				return rsp.ID
 			}
@@ -263,7 +264,7 @@ func TestAuthzMenu(t *testing.T) {
 				}
 			})
 
-			rsp, err := cli.Get[authz.Menu](t.Context(), menuPath+"/"+menuID, client.WithExpand("Children", 3))
+			rsp, err := cli.Get[modelauthz.Menu](t.Context(), menuPath+"/"+menuID, client.WithExpand("Children", 3))
 			require.NoError(t, err)
 			require.Len(t, rsp.Children, 1)
 			require.Equal(t, childID, rsp.Children[0].ID)
@@ -292,7 +293,7 @@ func TestAuthzMenu(t *testing.T) {
 				gst.Permission{Object: menuPath, Action: http.MethodPost})
 
 			memberCli := authzTenantClient(t, memberSessionID, guardTenant)
-			_, err := memberCli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+			_, err := memberCli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Guarded Menu",
 				Path:     "/guarded-menu",
@@ -301,7 +302,7 @@ func TestAuthzMenu(t *testing.T) {
 		})
 
 		t.Run("delete_removes_menu_references", func(t *testing.T) {
-			created, err := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+			created, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Referenced Menu",
 				Path:     "/referenced-menu",
@@ -310,7 +311,7 @@ func TestAuthzMenu(t *testing.T) {
 			require.NotEmpty(t, created.ID)
 			referencedMenuID := created.ID
 
-			role, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			role, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				Name:    "menu_reference_role",
 				MenuIDs: []string{referencedMenuID},
 			})
@@ -321,7 +322,7 @@ func TestAuthzMenu(t *testing.T) {
 			_, err = cli.Delete[struct{}](t.Context(), menuPath+"/"+referencedMenuID, nil)
 			require.NoError(t, err)
 
-			got, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+referencedRoleID)
+			got, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+referencedRoleID)
 			require.NoError(t, err)
 			require.NotContains(t, []string(got.MenuIDs), referencedMenuID)
 
@@ -333,7 +334,7 @@ func TestAuthzMenu(t *testing.T) {
 			// A menu of the catalog the subject's one binding does not reach:
 			// the binding names a role that does not exist, so it selects
 			// nothing.
-			created, err := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+			created, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Unreached Menu",
 				Path:     "/unreached-menu",
@@ -343,13 +344,13 @@ func TestAuthzMenu(t *testing.T) {
 			unreachedMenuID := created.ID
 
 			missingRoleID := "missing_role"
-			invalidRoleBinding := &authz.RoleBinding{
+			invalidRoleBinding := &modelauthz.RoleBinding{
 				TenantID:  tenant.Default,
 				SubjectID: userID,
 				RoleID:    missingRoleID,
 				ID:        uuid.NewV7().String(),
 			}
-			require.NoError(t, database.Database[*authz.RoleBinding](context.Background()).WithoutHook().Create(invalidRoleBinding))
+			require.NoError(t, database.Database[*modelauthz.RoleBinding](context.Background()).WithoutHook().Create(invalidRoleBinding))
 			rbacPolicy := rbac.RBAC()
 			rbacCtx := context.Background()
 			require.NoError(t, rbacPolicy.AssignRole(rbacCtx, tenant.Default, userID, missingRoleID))
@@ -358,7 +359,7 @@ func TestAuthzMenu(t *testing.T) {
 			}))
 
 			userMenuCli := authzSessionClient(t, userSessionID)
-			list, err := userMenuCli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath)
+			list, err := userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireNoMenu(t, list.Items, unreachedMenuID)
 		})
@@ -368,11 +369,11 @@ func TestAuthzMenu(t *testing.T) {
 			tenantB := authzTestUsername("tenant_menu_b")
 			tenantUserID, tenantUserSessionID := authzSignupAndLoginUserWithUserAgent(t, authzTestUsername("tenant_menu_user"), "12345678", tenantUserAgent)
 
-			menuA, err := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+			menuA, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Tenant A Menu",
 				Path:     "/tenant-a-menu",
-				Routes: []authz.Route{
+				Routes: []modelauthz.Route{
 					{Path: "/api/authz/menus", Methods: []string{http.MethodGet}},
 				},
 			})
@@ -380,11 +381,11 @@ func TestAuthzMenu(t *testing.T) {
 			require.NotEmpty(t, menuA.ID)
 			tenantAMenuID := menuA.ID
 
-			menuB, err := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+			menuB, err := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 				ParentID: "root",
 				Label:    "Tenant B Menu",
 				Path:     "/tenant-b-menu",
-				Routes: []authz.Route{
+				Routes: []modelauthz.Route{
 					{Path: "/api/authz/menus", Methods: []string{http.MethodGet}},
 				},
 			})
@@ -398,13 +399,13 @@ func TestAuthzMenu(t *testing.T) {
 			authzBindTenantRole(t, tenantB, tenantUserID, tenantBRoleID)
 
 			userMenuCli := authzTenantClient(t, tenantUserSessionID, tenantA)
-			list, err := userMenuCli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath)
+			list, err := userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireMenu(t, list.Items, tenantAMenuID)
 			requireNoMenu(t, list.Items, tenantBMenuID)
 
 			userMenuCli = authzTenantClient(t, tenantUserSessionID, tenantB)
-			list, err = userMenuCli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath)
+			list, err = userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireMenu(t, list.Items, tenantBMenuID)
 			requireNoMenu(t, list.Items, tenantAMenuID)
@@ -420,11 +421,11 @@ func TestAuthzRole(t *testing.T) {
 		var roleID string
 		var roleName string
 
-		roleMenu, menuErr := cli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{
+		roleMenu, menuErr := cli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{
 			ParentID: "root",
 			Label:    "Role Test Menu",
 			Path:     "/role-test",
-			Routes: []authz.Route{
+			Routes: []modelauthz.Route{
 				{Path: "/api/authz/roles", Methods: []string{http.MethodGet}},
 			},
 		})
@@ -433,26 +434,26 @@ func TestAuthzRole(t *testing.T) {
 		roleMenuID := roleMenu.ID
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+			list, err := cli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
 		})
 
 		t.Run("create_requires_name", func(t *testing.T) {
-			_, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{})
+			_, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{})
 			requireRefusedAsInvalid(t, err)
 		})
 
 		t.Run("create_rejects_system_root", func(t *testing.T) {
 			// Both the reserved ID and the reserved name are rejected, so a
 			// user-created role can never masquerade as the system role.
-			_, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			_, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				ID:   rbac.RoleSystemRoot,
 				Name: "some_role_name",
 			})
 			requireRefusedAsInvalid(t, err)
-			_, err = cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			_, err = cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				Name: rbac.RoleSystemRoot,
 			})
 			requireRefusedAsInvalid(t, err)
@@ -463,19 +464,19 @@ func TestAuthzRole(t *testing.T) {
 			// permission sync silently expanding only the menus it can find —
 			// a role that looks configured with a slice of it missing, and
 			// nothing downstream able to see the gap.
-			_, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			_, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				Name:    authzTestUsername("dangling_menu_role"),
 				MenuIDs: []string{roleMenuID, "no/such/menu"},
 			})
 			testutil.RequireError(t, err, http.StatusBadRequest)
 			require.ErrorContains(t, err, "menus do not exist: no/such/menu")
 
-			created, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			created, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				Name:    authzTestUsername("dangling_menu_role"),
 				MenuIDs: []string{roleMenuID},
 			})
 			require.NoError(t, err)
-			_, err = cli.Put[authz.Role](t.Context(), rolePath+"/"+created.ID, &authz.Role{
+			_, err = cli.Put[modelauthz.Role](t.Context(), rolePath+"/"+created.ID, &modelauthz.Role{
 				Name:    created.Name,
 				MenuIDs: []string{"no/such/menu"},
 			})
@@ -488,11 +489,11 @@ func TestAuthzRole(t *testing.T) {
 		t.Run("create", func(t *testing.T) {
 			// The ID is framework-assigned; clients only provide the name.
 			roleName = authzTestUsername("test_role")
-			createReq := &authz.Role{
+			createReq := &modelauthz.Role{
 				Name:    roleName,
 				MenuIDs: []string{roleMenuID},
 			}
-			rsp, err := cli.Post[authz.Role](t.Context(), rolePath, createReq)
+			rsp, err := cli.Post[modelauthz.Role](t.Context(), rolePath, createReq)
 			require.NoError(t, err)
 			require.NotEmpty(t, rsp.ID)
 			require.EqualValues(t, tenant.Default, rsp.TenantID)
@@ -503,18 +504,18 @@ func TestAuthzRole(t *testing.T) {
 		})
 
 		t.Run("get", func(t *testing.T) {
-			rsp, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+roleID)
+			rsp, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+roleID)
 			require.NoError(t, err)
 			require.Equal(t, roleID, rsp.ID)
 			require.Equal(t, roleName, rsp.Name)
 		})
 
 		t.Run("update", func(t *testing.T) {
-			updateReq := &authz.Role{
+			updateReq := &modelauthz.Role{
 				Name:    authzTestUsername("test_role_updated"),
 				MenuIDs: []string{roleMenuID},
 			}
-			rsp, err := cli.Put[authz.Role](t.Context(), rolePath+"/"+roleID, updateReq)
+			rsp, err := cli.Put[modelauthz.Role](t.Context(), rolePath+"/"+roleID, updateReq)
 			require.NoError(t, err)
 			require.Equal(t, roleID, rsp.ID)
 			require.Equal(t, updateReq.Name, rsp.Name)
@@ -523,13 +524,13 @@ func TestAuthzRole(t *testing.T) {
 
 		t.Run("update_name_preserves_role_id_policies", func(t *testing.T) {
 			nextName := authzTestUsername("test_role_updated_again")
-			_, err := cli.Put[authz.Role](t.Context(), rolePath+"/"+roleID, &authz.Role{
+			_, err := cli.Put[modelauthz.Role](t.Context(), rolePath+"/"+roleID, &modelauthz.Role{
 				Name:    nextName,
 				MenuIDs: []string{roleMenuID},
 			})
 			require.NoError(t, err)
 
-			got, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+roleID)
+			got, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+roleID)
 			require.NoError(t, err)
 			require.Equal(t, nextName, got.Name)
 			roleName = got.Name
@@ -551,17 +552,17 @@ func TestAuthzRole(t *testing.T) {
 			// update dropping them would revoke the role's permissions on its
 			// own, which is the documented replace semantics and not what is
 			// under test here.
-			current, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+roleID)
+			current, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+roleID)
 			require.NoError(t, err)
 
-			_, err = cli.Put[authz.Role](t.Context(), rolePath+"/"+roleID, &authz.Role{
+			_, err = cli.Put[modelauthz.Role](t.Context(), rolePath+"/"+roleID, &modelauthz.Role{
 				TenantID: "other",
 				Name:     current.Name,
 				MenuIDs:  current.MenuIDs,
 			})
 			require.NoError(t, err)
 
-			moved, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+roleID)
+			moved, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+roleID)
 			require.NoError(t, err)
 			require.EqualValues(t, tenant.Default, moved.TenantID)
 
@@ -570,8 +571,8 @@ func TestAuthzRole(t *testing.T) {
 		})
 
 		t.Run("patch", func(t *testing.T) {
-			patchReq := &authz.Role{Name: roleName}
-			rsp, err := cli.Patch[authz.Role](t.Context(), rolePath+"/"+roleID, patchReq)
+			patchReq := &modelauthz.Role{Name: roleName}
+			rsp, err := cli.Patch[modelauthz.Role](t.Context(), rolePath+"/"+roleID, patchReq)
 			require.NoError(t, err)
 			require.Equal(t, roleID, rsp.ID)
 			require.Equal(t, roleName, rsp.Name)
@@ -579,17 +580,17 @@ func TestAuthzRole(t *testing.T) {
 
 		t.Run("patch_name", func(t *testing.T) {
 			nextName := authzTestUsername("test_role_patched")
-			_, err := cli.Patch[authz.Role](t.Context(), rolePath+"/"+roleID, &authz.Role{Name: nextName})
+			_, err := cli.Patch[modelauthz.Role](t.Context(), rolePath+"/"+roleID, &modelauthz.Role{Name: nextName})
 			require.NoError(t, err)
 
-			got, err := cli.Get[authz.Role](t.Context(), rolePath+"/"+roleID)
+			got, err := cli.Get[modelauthz.Role](t.Context(), rolePath+"/"+roleID)
 			require.NoError(t, err)
 			require.Equal(t, nextName, got.Name)
 			roleName = got.Name
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+			list, err := cli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -616,7 +617,7 @@ func TestAuthzRoleBinding(t *testing.T) {
 
 		// Create a role for assigning to user.
 		bindingRoleName := authzTestUsername("rb_role")
-		role, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+		role, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 			Name: bindingRoleName,
 		})
 		require.NoError(t, err)
@@ -624,18 +625,18 @@ func TestAuthzRoleBinding(t *testing.T) {
 		roleID = role.ID
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.RoleBinding]](t.Context(), roleBindingPath)
+			list, err := cli.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
 		})
 
 		t.Run("create", func(t *testing.T) {
-			createReq := &authz.RoleBinding{
+			createReq := &modelauthz.RoleBinding{
 				SubjectID: userID,
 				RoleID:    roleID,
 			}
-			rsp, err := cli.Post[authz.RoleBinding](t.Context(), roleBindingPath, createReq)
+			rsp, err := cli.Post[modelauthz.RoleBinding](t.Context(), roleBindingPath, createReq)
 			require.NoError(t, err)
 			require.NotEmpty(t, rsp.ID)
 			require.EqualValues(t, tenant.Default, rsp.TenantID)
@@ -646,7 +647,7 @@ func TestAuthzRoleBinding(t *testing.T) {
 		})
 
 		t.Run("get", func(t *testing.T) {
-			rsp, err := cli.Get[authz.RoleBinding](t.Context(), roleBindingPath+"/"+roleBindingID)
+			rsp, err := cli.Get[modelauthz.RoleBinding](t.Context(), roleBindingPath+"/"+roleBindingID)
 			require.NoError(t, err)
 			require.Equal(t, roleBindingID, rsp.ID)
 			require.EqualValues(t, tenant.Default, rsp.TenantID)
@@ -655,7 +656,7 @@ func TestAuthzRoleBinding(t *testing.T) {
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*authz.RoleBinding]](t.Context(), roleBindingPath)
+			list, err := cli.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -666,14 +667,14 @@ func TestAuthzRoleBinding(t *testing.T) {
 		// that the authorization did: a rule left behind keeps allowing requests
 		// with no record left to revoke it.
 		t.Run("delete_role_cleans_bindings_and_their_rules", func(t *testing.T) {
-			deletedRole, err := cli.Post[authz.Role](t.Context(), rolePath, &authz.Role{
+			deletedRole, err := cli.Post[modelauthz.Role](t.Context(), rolePath, &modelauthz.Role{
 				Name: "deleted_role",
 			})
 			require.NoError(t, err)
 			require.NotEmpty(t, deletedRole.ID)
 			deletedRoleID := deletedRole.ID
 
-			binding, err := cli.Post[authz.RoleBinding](t.Context(), roleBindingPath, &authz.RoleBinding{
+			binding, err := cli.Post[modelauthz.RoleBinding](t.Context(), roleBindingPath, &modelauthz.RoleBinding{
 				SubjectID: userID,
 				RoleID:    deletedRoleID,
 			})
@@ -683,9 +684,9 @@ func TestAuthzRoleBinding(t *testing.T) {
 			_, err = cli.Delete[struct{}](t.Context(), rolePath+"/"+deletedRoleID, nil)
 			require.NoError(t, err)
 
-			remaining := make([]*authz.RoleBinding, 0)
-			err = database.Database[*authz.RoleBinding](context.Background()).
-				WithQuery(&authz.RoleBinding{TenantID: tenant.Default, RoleID: deletedRoleID}).
+			remaining := make([]*modelauthz.RoleBinding, 0)
+			err = database.Database[*modelauthz.RoleBinding](context.Background()).
+				WithQuery(&modelauthz.RoleBinding{TenantID: tenant.Default, RoleID: deletedRoleID}).
 				List(&remaining)
 			require.NoError(t, err)
 			require.Empty(t, remaining)
@@ -731,22 +732,22 @@ func TestIAMUserPatchTenantAuthorization(t *testing.T) {
 	authzBindTenantRole(t, tenantA, rootUsername, rootMemberRoleID)
 
 	cli := authzTenantClient(t, adminSessionID, tenantA)
-	rsp, err := cli.Patch[iam.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID,
-		iam.AdminUserPatchReq{Status: new(iam.UserStatusActive)})
+	rsp, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID,
+		modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 	require.NoError(t, err)
-	require.Equal(t, iam.UserStatusActive, rsp.User.Status)
+	require.Equal(t, modeliamuser.UserStatusActive, rsp.User.Status)
 
-	_, err = cli.Patch[iam.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+rootUsername,
-		iam.AdminUserPatchReq{Status: new(iam.UserStatusActive)})
+	_, err = cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+rootUsername,
+		modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 	testutil.RequireError(t, err, http.StatusForbidden)
 
-	_, err = cli.Patch[iam.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantBUserID,
-		iam.AdminUserPatchReq{Status: new(iam.UserStatusActive)})
+	_, err = cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantBUserID,
+		modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 	require.Error(t, err)
 
 	cli = authzTenantClient(t, adminSessionID, tenantB)
-	_, err = cli.Patch[iam.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID,
-		iam.AdminUserPatchReq{Status: new(iam.UserStatusActive)})
+	_, err = cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID,
+		modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 	require.Error(t, err)
 }
 
@@ -772,7 +773,7 @@ func TestIAMAdminUserTenantListGet(t *testing.T) {
 	cli := authzTenantClient(t, adminSessionID, tenantA)
 
 	t.Run("list_tenant_users", func(t *testing.T) {
-		list, err := cli.Get[client.ListResult[iam.AdminUserView]](t.Context(), userAdminPath)
+		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), userAdminPath)
 		require.NoError(t, err)
 		require.Positive(t, list.Total)
 		requireAdminUserView(t, list.Items, adminUserID)
@@ -782,13 +783,13 @@ func TestIAMAdminUserTenantListGet(t *testing.T) {
 	})
 
 	t.Run("get_tenant_user", func(t *testing.T) {
-		got, err := cli.Get[iam.AdminUserGetRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID)
+		got, err := cli.Get[modeliamuser.AdminUserGetRsp](t.Context(), userAdminPath+"/"+targetTenantAUserID)
 		require.NoError(t, err)
 		require.Equal(t, targetTenantAUserID, got.User.ID)
 	})
 
 	t.Run("get_other_tenant_user_forbidden", func(t *testing.T) {
-		_, err := cli.Get[iam.AdminUserGetRsp](t.Context(), userAdminPath+"/"+targetTenantBUserID)
+		_, err := cli.Get[modeliamuser.AdminUserGetRsp](t.Context(), userAdminPath+"/"+targetTenantBUserID)
 		require.Error(t, err)
 	})
 }
@@ -823,7 +824,7 @@ func TestIAMLoginStoresSessionTenant(t *testing.T) {
 	roleID := authzCreateTenantRole(t, tenantID, authzTestUsername("tenant_login_role"))
 	authzBindTenantRole(t, tenantID, userID, roleID)
 
-	sessionID := loginSessionIDFromCookieWithUserAgent(t, iam.LoginReq{
+	sessionID := loginSessionIDFromCookieWithUserAgent(t, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 		TenantID: tenantID,
@@ -842,7 +843,7 @@ func TestIAMLoginRejectsTenantOutsideMembership(t *testing.T) {
 	cli, err := client.New(baseURL, client.WithUserAgent(tenantUserAgent))
 	require.NoError(t, err)
 
-	_, err = cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+	_, err = cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 		TenantID: authzTestUsername("tenant_login_forbidden"),
@@ -855,7 +856,7 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
 
-		rsp, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: rootUsername,
 			Password: rootPassword,
 		})
@@ -871,7 +872,7 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
 
-		rsp, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: username,
 			Password: password,
 		})
@@ -892,7 +893,7 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 		})
 		cli := authzSessionClient(t, sessionID)
 
-		rsp, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 		require.False(t, rsp.Principal.IsSystemRoot)
 
@@ -901,13 +902,13 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 		})
 		require.NoError(t, rbac.RBAC().AssignSystemRole(context.Background(), userID, rbac.RoleSystemRoot))
 
-		rsp, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 		require.True(t, rsp.Principal.IsSystemRoot)
 
 		require.NoError(t, rbac.RBAC().UnassignSystemRole(context.Background(), userID, rbac.RoleSystemRoot))
 
-		rsp, err = cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		rsp, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		require.NoError(t, err)
 		require.False(t, rsp.Principal.IsSystemRoot)
 	})
@@ -916,7 +917,7 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 func authzAdminSessionID(t *testing.T) string {
 	t.Helper()
 
-	return loginSessionIDFromCookie(t, iam.LoginReq{
+	return loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 		Username: rootUsername,
 		Password: rootPassword,
 	})
@@ -926,7 +927,7 @@ func authzSignupAndLoginUser(t *testing.T, username, password string) (string, s
 	t.Helper()
 
 	userID := authzSignupUser(t, username, password)
-	sessionID := loginSessionIDFromCookie(t, iam.LoginReq{
+	sessionID := loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})
@@ -937,7 +938,7 @@ func authzSignupAndLoginUserWithUserAgent(t *testing.T, username, password, user
 	t.Helper()
 
 	userID := authzSignupUser(t, username, password)
-	sessionID := loginSessionIDFromCookieWithUserAgent(t, iam.LoginReq{
+	sessionID := loginSessionIDFromCookieWithUserAgent(t, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	}, userAgent)
@@ -949,7 +950,7 @@ func authzSignupUser(t *testing.T, username, password string) string {
 
 	cli, err := client.New(baseURL)
 	require.NoError(t, err)
-	rsp, err := cli.Post[iam.SignupRsp](t.Context(), signupPath, iam.SignupReq{
+	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   username,
 		Password:   password,
 		RePassword: password,
@@ -965,13 +966,13 @@ func authzTestUsername(prefix string) string {
 	return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
 }
 
-func loginSessionIDFromCookie(t *testing.T, reqPayload iam.LoginReq) string {
+func loginSessionIDFromCookie(t *testing.T, reqPayload modeliamaccount.LoginReq) string {
 	t.Helper()
 
 	return loginSessionIDFromCookieWithUserAgent(t, reqPayload, "")
 }
 
-func loginSessionIDFromCookieWithUserAgent(t *testing.T, reqPayload iam.LoginReq, userAgent string) string {
+func loginSessionIDFromCookieWithUserAgent(t *testing.T, reqPayload modeliamaccount.LoginReq, userAgent string) string {
 	t.Helper()
 
 	options := make([]client.Option, 0, 1)
@@ -984,7 +985,7 @@ func loginSessionIDFromCookieWithUserAgent(t *testing.T, reqPayload iam.LoginReq
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, reqPayload)
 	require.NoError(t, err)
 
-	rsp := testutil.DecodeResp[iam.LoginRsp](t, apiResp)
+	rsp := testutil.DecodeResp[modeliamaccount.LoginRsp](t, apiResp)
 	require.False(t, rsp.ServerTime.IsZero())
 	require.False(t, rsp.Session.ExpiresAt.IsZero())
 	if reqPayload.TenantID != "" {
@@ -1040,12 +1041,12 @@ func authzCreateTenantRole(t *testing.T, tenantID, name string, menuIDs ...strin
 	// The tenant comes from the context, which is what a request would supply;
 	// setting the column here would be overwritten by the stamp anyway.
 	ctx := tenant.NewContext(context.Background(), tenantID)
-	role := &authz.Role{
+	role := &modelauthz.Role{
 		ID:      uuid.NewV7().String(),
 		Name:    name,
 		MenuIDs: menuIDs,
 	}
-	require.NoError(t, database.Database[*authz.Role](ctx).Create(role))
+	require.NoError(t, database.Database[*modelauthz.Role](ctx).Create(role))
 	return role.ID
 }
 
@@ -1053,11 +1054,11 @@ func authzBindTenantRole(t *testing.T, tenantID, subjectID, roleID string) {
 	t.Helper()
 
 	ctx := tenant.NewContext(context.Background(), tenantID)
-	roleBinding := &authz.RoleBinding{
+	roleBinding := &modelauthz.RoleBinding{
 		SubjectID: subjectID,
 		RoleID:    roleID,
 	}
-	require.NoError(t, database.Database[*authz.RoleBinding](ctx).Create(roleBinding))
+	require.NoError(t, database.Database[*modelauthz.RoleBinding](ctx).Create(roleBinding))
 }
 
 // authzGrantTenantPolicy sets the whole permission set of a role, because that
@@ -1079,7 +1080,7 @@ func filterSubjects(subjects []string, target string) []string {
 	return matched
 }
 
-func requireAdminUserView(t *testing.T, users []iam.AdminUserView, userID string) iam.AdminUserView {
+func requireAdminUserView(t *testing.T, users []modeliamuser.AdminUserView, userID string) modeliamuser.AdminUserView {
 	t.Helper()
 
 	for _, user := range users {
@@ -1088,10 +1089,10 @@ func requireAdminUserView(t *testing.T, users []iam.AdminUserView, userID string
 		}
 	}
 	require.Failf(t, "admin user view not found", "user_id=%s", userID)
-	return iam.AdminUserView{}
+	return modeliamuser.AdminUserView{}
 }
 
-func requireNoAdminUserView(t *testing.T, users []iam.AdminUserView, userID string) {
+func requireNoAdminUserView(t *testing.T, users []modeliamuser.AdminUserView, userID string) {
 	t.Helper()
 
 	for _, user := range users {
@@ -1111,15 +1112,15 @@ func TestAuthzRoleBindingAppointsTheBuiltInAdministrator(t *testing.T) {
 	userCli := authzTenantClient(t, userSessionID, tenantID)
 
 	// A menu of the global catalog the user holds no role for.
-	menu, err := rootCli.Post[authz.Menu](t.Context(), menuPath, &authz.Menu{ParentID: "root", Label: "Catalog Menu", Path: "/catalog-menu"})
+	menu, err := rootCli.Post[modelauthz.Menu](t.Context(), menuPath, &modelauthz.Menu{ParentID: "root", Label: "Catalog Menu", Path: "/catalog-menu"})
 	require.NoError(t, err)
 	require.NotEmpty(t, menu.ID)
 
-	_, err = userCli.Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	// The root subject acts across tenants, so the binding names its tenant.
-	binding, err := rootCli.Post[authz.RoleBinding](t.Context(), roleBindingPath, &authz.RoleBinding{
+	binding, err := rootCli.Post[modelauthz.RoleBinding](t.Context(), roleBindingPath, &modelauthz.RoleBinding{
 		TenantID:  tenant.ID(tenantID),
 		SubjectID: userID,
 		RoleID:    rbac.RoleAdmin,
@@ -1128,27 +1129,27 @@ func TestAuthzRoleBindingAppointsTheBuiltInAdministrator(t *testing.T) {
 	require.EqualValues(t, tenantID, binding.TenantID)
 	requireGroupingRule(t, userID, rbac.RoleAdmin, tenantID)
 
-	_, err = userCli.Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	require.NoError(t, err, "the administrator reaches every route of the tenant")
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenantID, userID, rolePath, http.MethodGet)
 	require.NoError(t, err)
-	require.Equal(t, gst.GrantSourceTenantAdmin, decision.Source)
+	require.Equal(t, rbac.GrantSourceTenantAdmin, decision.Source)
 
-	menus, err := userCli.Get[client.ListResult[*authz.Menu]](t.Context(), menuPath)
+	menus, err := userCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 	require.NoError(t, err)
 	requireMenu(t, menus.Items, menu.ID)
 
 	_, err = authzTenantClient(t, userSessionID, authzTestUsername("tenant_admin_elsewhere")).
-		Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+		Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	_, err = rootCli.Delete[struct{}](t.Context(), roleBindingPath+"/"+binding.ID, nil)
 	require.NoError(t, err)
-	_, err = userCli.Get[client.ListResult[*authz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 }
 
-func requireRoute(t *testing.T, routes []authz.Route, path string, methods []string) {
+func requireRoute(t *testing.T, routes []modelauthz.Route, path string, methods []string) {
 	t.Helper()
 	for _, route := range routes {
 		if route.Path == path {
@@ -1159,7 +1160,7 @@ func requireRoute(t *testing.T, routes []authz.Route, path string, methods []str
 	require.Failf(t, "route not found", "path: %s", path)
 }
 
-func requireMenu(t *testing.T, menus []*authz.Menu, menuID string) {
+func requireMenu(t *testing.T, menus []*modelauthz.Menu, menuID string) {
 	t.Helper()
 	for _, menu := range menus {
 		if menu.ID == menuID {
@@ -1169,7 +1170,7 @@ func requireMenu(t *testing.T, menus []*authz.Menu, menuID string) {
 	require.Failf(t, "menu not found", "menu_id: %s", menuID)
 }
 
-func requireNoMenu(t *testing.T, menus []*authz.Menu, menuID string) {
+func requireNoMenu(t *testing.T, menus []*modelauthz.Menu, menuID string) {
 	t.Helper()
 	for _, menu := range menus {
 		require.NotEqual(t, menuID, menu.ID)
@@ -1203,10 +1204,10 @@ func requireNoAuthzRule(t *testing.T, ptype, v0, v1, v2, v3, v4 string) {
 	require.Empty(t, rules)
 }
 
-func listAuthzRules(t *testing.T, ptype, v0, v1, v2, v3, v4 string) []*authz.AuthzRule {
+func listAuthzRules(t *testing.T, ptype, v0, v1, v2, v3, v4 string) []*modelauthz.AuthzRule {
 	t.Helper()
-	rules := make([]*authz.AuthzRule, 0)
-	require.NoError(t, database.Database[*authz.AuthzRule](context.Background()).WithQuery(&authz.AuthzRule{
+	rules := make([]*modelauthz.AuthzRule, 0)
+	require.NoError(t, database.Database[*modelauthz.AuthzRule](context.Background()).WithQuery(&modelauthz.AuthzRule{
 		Ptype: ptype,
 		V0:    v0,
 		V1:    v1,

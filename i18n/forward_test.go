@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/i18n"
-	internali18n "github.com/hydroan/gst/internal/i18n"
+	internali18n "github.com/hydroan/gst/internal/i18n" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/stretchr/testify/require"
 )
 

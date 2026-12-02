@@ -21,7 +21,7 @@ import (
 	"github.com/hydroan/gst/client"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	"github.com/hydroan/gst/internal/testutil"
-	"github.com/hydroan/gst/module/iam"
+	"github.com/hydroan/gst/module/iam" //gst:import the signatures name the types a project spells
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 )

@@ -7,7 +7,7 @@ package helloworld
 
 import (
 	"github.com/hydroan/gst/module"
-	"github.com/hydroan/gst/service"
+	"github.com/hydroan/gst/service" //gst:import the module is the example a project copies as it stands
 )
 
 // Register registers two modules: Helloworld and Helloworld2.

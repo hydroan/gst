@@ -1,6 +1,6 @@
 package helloworld
 
-import "github.com/hydroan/gst"
+import "github.com/hydroan/gst" //gst:import the module is the example a project copies as it stands
 
 func (s *Service2) CreateBefore(ctx *gst.ServiceContext, hw *Helloworld2) error {
 	log := s.WithContext(ctx, ctx.Phase())

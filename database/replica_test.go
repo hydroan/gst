@@ -267,7 +267,7 @@ func TestReplicaRouting(t *testing.T) {
 		nodes := dbruntime.NodesFor(top.handle)
 		require.Len(t, nodes, 2)
 		require.ElementsMatch(t,
-			[]string{dbnode.RolePrimary, dbnode.RoleReplica},
+			[]string{database.RolePrimary, database.RoleReplica},
 			[]string{nodes[0].Role, nodes[1].Role})
 		for _, node := range nodes {
 			require.Equal(t, config.App.Database.MaxOpenConns, node.DB.Stats().MaxOpenConnections,
@@ -281,11 +281,11 @@ func TestReplicaRouting(t *testing.T) {
 
 		rows := make([]*routedRecord, 0)
 		require.NoError(t, database.DatabaseOn[*routedRecord](ctx, session).List(&rows))
-		require.Equal(t, dbnode.RolePrimary, capture.last(), "a plain read logs as served by the primary")
+		require.Equal(t, database.RolePrimary, capture.last(), "a plain read logs as served by the primary")
 
 		rows = rows[:0]
 		require.NoError(t, database.DatabaseOn[*routedRecord](ctx, session).WithReplica().List(&rows))
-		require.Equal(t, dbnode.RoleReplica, capture.last(), "a WithReplica read logs as served by the replica")
+		require.Equal(t, database.RoleReplica, capture.last(), "a WithReplica read logs as served by the replica")
 	})
 
 	t.Run("framework transactions of a PreferReplica model run on the primary", func(t *testing.T) {

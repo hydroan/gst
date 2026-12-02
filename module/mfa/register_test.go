@@ -101,7 +101,7 @@ func TestTOTPStatus(t *testing.T) {
 
 	t.Run("not_enabled", func(t *testing.T) {
 		resp := requestTOTPStatus(t, account.SessionID)
-		rsp := testutil.DecodeResp[*mfa.TOTPStatusRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.TOTPStatusRsp](t, resp)
 		require.Empty(t, rsp.Devices)
 		require.False(t, rsp.Enabled)
 		testutil.RequireDataFields(t, resp, "enabled")
@@ -112,7 +112,7 @@ func TestTOTPStatus(t *testing.T) {
 
 	t.Run("enabled", func(t *testing.T) {
 		resp := requestTOTPStatus(t, account.SessionID)
-		rsp := testutil.DecodeResp[*mfa.TOTPStatusRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.TOTPStatusRsp](t, resp)
 		require.True(t, rsp.Enabled)
 		require.NotEmpty(t, rsp.Devices)
 		for _, d := range rsp.Devices {
@@ -128,7 +128,7 @@ func TestTOTPStatus(t *testing.T) {
 
 	t.Run("disabled_after_unbind", func(t *testing.T) {
 		resp := requestTOTPStatus(t, account.SessionID)
-		rsp := testutil.DecodeResp[*mfa.TOTPStatusRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.TOTPStatusRsp](t, resp)
 		require.False(t, rsp.Enabled)
 		require.Empty(t, rsp.Devices)
 		testutil.RequireDataFields(t, resp, "enabled")
@@ -142,7 +142,7 @@ func TestTOTPBind(t *testing.T) {
 
 	resp, err := cli.Do(t.Context(), http.MethodPost, bindPath, nil)
 	require.NoError(t, err)
-	rsp := testutil.DecodeResp[*mfa.TOTPBindRsp](t, resp)
+	rsp := testutil.DecodeResp[*modelmfa.TOTPBindRsp](t, resp)
 	require.NotNil(t, rsp)
 	require.NotEmpty(t, rsp.ChallengeID)
 	require.NotEmpty(t, rsp.OtpauthURL)
@@ -164,13 +164,13 @@ func TestTOTPConfirm(t *testing.T) {
 		code, err := totp.GenerateCode(secret, time.Now())
 		require.NoError(t, err)
 		for name, tt := range map[string]struct {
-			req   mfa.TOTPConfirmReq
+			req   modelmfa.TOTPConfirmReq
 			field string
 		}{
-			"without a challenge":          {mfa.TOTPConfirmReq{Code: code, DeviceName: "test-device"}, "challenge_id"},
-			"a code of the wrong length":   {mfa.TOTPConfirmReq{ChallengeID: challengeID, Code: "12345", DeviceName: "test-device"}, "code"},
-			"without a device name":        {mfa.TOTPConfirmReq{ChallengeID: challengeID, Code: code}, "device_name"},
-			"a device name past the limit": {mfa.TOTPConfirmReq{ChallengeID: challengeID, Code: code, DeviceName: strings.Repeat("x", 101)}, "device_name"},
+			"without a challenge":          {modelmfa.TOTPConfirmReq{Code: code, DeviceName: "test-device"}, "challenge_id"},
+			"a code of the wrong length":   {modelmfa.TOTPConfirmReq{ChallengeID: challengeID, Code: "12345", DeviceName: "test-device"}, "code"},
+			"without a device name":        {modelmfa.TOTPConfirmReq{ChallengeID: challengeID, Code: code}, "device_name"},
+			"a device name past the limit": {modelmfa.TOTPConfirmReq{ChallengeID: challengeID, Code: code, DeviceName: strings.Repeat("x", 101)}, "device_name"},
 		} {
 			_, err := cli.Do(t.Context(), http.MethodPost, confirmPath, tt.req)
 			rejection := testutil.RequireError(t, err, http.StatusBadRequest)
@@ -182,7 +182,7 @@ func TestTOTPConfirm(t *testing.T) {
 	t.Run("invalid_challenge", func(t *testing.T) {
 		code, err := totp.GenerateCode(secret, time.Now())
 		require.NoError(t, err)
-		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, mfa.TOTPConfirmReq{
+		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 			ChallengeID: "missing-challenge",
 			Code:        code,
 			DeviceName:  "test-device-missing-challenge",
@@ -198,7 +198,7 @@ func TestTOTPConfirm(t *testing.T) {
 		if code == invalidCode {
 			invalidCode = "000001"
 		}
-		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, mfa.TOTPConfirmReq{
+		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 			ChallengeID: challengeID,
 			Code:        invalidCode,
 			DeviceName:  "test-device-2",
@@ -206,13 +206,13 @@ func TestTOTPConfirm(t *testing.T) {
 		require.Error(t, err)
 		require.Nil(t, resp)
 
-		resp, err = cli.Do(t.Context(), http.MethodPost, confirmPath, mfa.TOTPConfirmReq{
+		resp, err = cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 			ChallengeID: challengeID,
 			Code:        code,
 			DeviceName:  "test-device",
 		})
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.TOTPConfirmRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.TOTPConfirmRsp](t, resp)
 		require.NotEmpty(t, rsp.DeviceID)
 		require.NotEmpty(t, rsp.BackupCodes)
 		require.Len(t, rsp.BackupCodes, 10)
@@ -225,7 +225,7 @@ func TestTOTPConfirm(t *testing.T) {
 	t.Run("duplicate_challenge", func(t *testing.T) {
 		code, err := totp.GenerateCode(secret, time.Now())
 		require.NoError(t, err)
-		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, mfa.TOTPConfirmReq{
+		resp, err := cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 			ChallengeID: challengeID,
 			Code:        code,
 			DeviceName:  "test-device-dup",
@@ -242,7 +242,7 @@ func TestTOTPLogin(t *testing.T) {
 	t.Run("requires_second_factor", func(t *testing.T) {
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
 			Password: account.Password,
 		})
@@ -255,7 +255,7 @@ func TestTOTPLogin(t *testing.T) {
 		// wrong password never reveals whether the account is MFA-enrolled.
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
 			Password: "wrong-password",
 		})
@@ -267,7 +267,7 @@ func TestTOTPLogin(t *testing.T) {
 		// The current period's code was consumed by confirm; take the next one.
 		code := nextPeriodTOTPCode(t, secret)
 		loginStart := time.Now().UTC().Truncate(time.Millisecond)
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username: account.Username,
 			Password: account.Password,
 			TOTPCode: code,
@@ -283,7 +283,7 @@ func TestTOTPLogin(t *testing.T) {
 		// The consumed code cannot log in a second time.
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
 			Password: account.Password,
 			TOTPCode: code,
@@ -295,7 +295,7 @@ func TestTOTPLogin(t *testing.T) {
 		require.NotEmpty(t, backupCodes)
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
 			Password:   account.Password,
 			TOTPCode:   "000000",
@@ -307,7 +307,7 @@ func TestTOTPLogin(t *testing.T) {
 
 	t.Run("with_backup_code", func(t *testing.T) {
 		require.Len(t, backupCodes, 10)
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username:   account.Username,
 			Password:   account.Password,
 			BackupCode: backupCodes[1],
@@ -317,7 +317,7 @@ func TestTOTPLogin(t *testing.T) {
 		// One-time: the consumed recovery code cannot log in again.
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
 			Password:   account.Password,
 			BackupCode: backupCodes[1],
@@ -346,7 +346,7 @@ func TestTOTPLogin(t *testing.T) {
 		for range totpVerificationBudget - 1 {
 			failTOTPLoginForTest(t, budgeted)
 		}
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username:   budgeted.Username,
 			Password:   budgeted.Password,
 			BackupCode: budgetedBackupCodes[0],
@@ -357,7 +357,7 @@ func TestTOTPLogin(t *testing.T) {
 
 		// Once the budget is spent even a correct proof is refused, and the
 		// refused recovery code stays unspent.
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   budgeted.Username,
 			Password:   budgeted.Password,
 			BackupCode: budgetedBackupCodes[1],
@@ -366,7 +366,7 @@ func TestTOTPLogin(t *testing.T) {
 		assertBackupCodeHashCount(t, budgetedDeviceID, 9)
 
 		// The unbind budget is kept apart, so the same code still unbinds.
-		_, err = mfaSessionClient(t, budgeted.SessionID).Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err = mfaSessionClient(t, budgeted.SessionID).Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   budgetedDeviceID,
 			BackupCode: budgetedBackupCodes[1],
 		})
@@ -378,7 +378,7 @@ func TestTOTPLogin(t *testing.T) {
 		outageDeviceID, _, outageBackupCodes := bindTOTPDeviceForTest(t, outage.SessionID, "test-device-login-outage")
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		login := iam.LoginReq{
+		login := modeliamaccount.LoginReq{
 			Username:   outage.Username,
 			Password:   outage.Password,
 			BackupCode: outageBackupCodes[0],
@@ -402,14 +402,14 @@ func TestTOTPUnbind(t *testing.T) {
 	cli := mfaSessionClient(t, account.SessionID)
 
 	t.Run("missing_fresh_auth", func(t *testing.T) {
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{DeviceID: deviceID})
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{DeviceID: deviceID})
 		testutil.RequireError(t, err, http.StatusBadRequest, "fresh authentication required")
 		assertTOTPDeviceActive(t, deviceID)
 	})
 
 	t.Run("multiple_verification_methods", func(t *testing.T) {
 		require.NotEmpty(t, backupCodes)
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   deviceID,
 			TOTPCode:   "000000",
 			BackupCode: backupCodes[0],
@@ -420,7 +420,7 @@ func TestTOTPUnbind(t *testing.T) {
 	})
 
 	t.Run("invalid_totp", func(t *testing.T) {
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID: deviceID,
 			TOTPCode: "000000",
 		})
@@ -443,12 +443,12 @@ func TestTOTPUnbind(t *testing.T) {
 		// The current period's code was consumed by confirm inside
 		// bindTOTPDeviceForTest, so this request needs the next period's code.
 		code := nextPeriodTOTPCode(t, secret)
-		resp, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		resp, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID: deviceID,
 			TOTPCode: code,
 		})
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.TOTPUnbindRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.TOTPUnbindRsp](t, resp)
 		require.Equal(t, 0, rsp.DeviceCount)
 		testutil.RequireDataFields(t, resp, "device_count")
 	})
@@ -461,7 +461,7 @@ func TestTOTPUnbind(t *testing.T) {
 			failTOTPUnbindForTest(t, spentCli, spentDeviceID)
 		}
 
-		_, err := spentCli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := spentCli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   spentDeviceID,
 			BackupCode: spentBackupCodes[0],
 		})
@@ -470,7 +470,7 @@ func TestTOTPUnbind(t *testing.T) {
 		assertBackupCodeHashCount(t, spentDeviceID, 10)
 
 		// The login budget is kept apart, so the same code still logs in.
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username:   spent.Username,
 			Password:   spent.Password,
 			BackupCode: spentBackupCodes[0],
@@ -487,7 +487,7 @@ func TestTOTPUnbind(t *testing.T) {
 			failTOTPUnbindForTest(t, resettingCli, keptDeviceID)
 		}
 
-		_, err := resettingCli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := resettingCli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   removedDeviceID,
 			BackupCode: resettingBackupCodes[0],
 		})
@@ -510,18 +510,18 @@ func TestTOTPUnbindWithBackupCode(t *testing.T) {
 	// narrowed consumption write must actually remove the hash: a mistyped
 	// column name would leave all ten hashes in place and fail silently.
 	require.Len(t, backupCodes, 10)
-	resp, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+	resp, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 		DeviceID:   removedDeviceID,
 		BackupCode: backupCodes[0],
 	})
 	require.NoError(t, err)
-	rsp := testutil.DecodeResp[*mfa.TOTPUnbindRsp](t, resp)
+	rsp := testutil.DecodeResp[*modelmfa.TOTPUnbindRsp](t, resp)
 	require.Equal(t, 1, rsp.DeviceCount)
 
 	assertBackupCodeHashCount(t, keptDeviceID, 9)
 
 	// A consumed recovery code cannot be replayed for another unbind.
-	_, err = cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+	_, err = cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 		DeviceID:   keptDeviceID,
 		BackupCode: backupCodes[0],
 	})
@@ -535,7 +535,7 @@ func TestTOTPUnbindErrorContract(t *testing.T) {
 	cli := mfaSessionClient(t, account.SessionID)
 
 	t.Run("missing_device_id", func(t *testing.T) {
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{TOTPCode: "000000"})
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{TOTPCode: "000000"})
 		rejection := testutil.RequireError(t, err, http.StatusBadRequest, "device_id is a required field")
 		require.Equal(t, []client.FieldViolation{{Field: "device_id", Description: "device_id is a required field"}}, rejection.FieldViolations)
 	})
@@ -545,7 +545,7 @@ func TestTOTPUnbindErrorContract(t *testing.T) {
 		// malformed request, refused naming the field before any credential
 		// is judged.
 		for _, code := range []string{"12345", "12ab56"} {
-			_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{DeviceID: deviceID, TOTPCode: code})
+			_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{DeviceID: deviceID, TOTPCode: code})
 			rejection := testutil.RequireError(t, err, http.StatusBadRequest)
 			require.Len(t, rejection.FieldViolations, 1, code)
 			require.Equal(t, "totp_code", rejection.FieldViolations[0].Field, code)
@@ -556,7 +556,7 @@ func TestTOTPUnbindErrorContract(t *testing.T) {
 	t.Run("invalid_credential_hides_device_existence", func(t *testing.T) {
 		// Credentials are judged before the target lookup: a wrong code with a
 		// missing device answers 401, never 404.
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID: "missing-device",
 			TOTPCode: "000000",
 		})
@@ -566,7 +566,7 @@ func TestTOTPUnbindErrorContract(t *testing.T) {
 	t.Run("device_not_found_with_valid_credential", func(t *testing.T) {
 		// A valid code passes fresh auth before the 404; its replay marker is
 		// burned, which is the accepted safety trade-off.
-		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID: "missing-device",
 			TOTPCode: nextPeriodTOTPCode(t, secret),
 		})
@@ -579,7 +579,7 @@ func TestTOTPAdmin(t *testing.T) {
 	account := newTOTPTestAccount(t, "totp_admin_target")
 	deviceID, _, _ := bindTOTPDeviceForTest(t, account.SessionID, "test-device-admin")
 
-	rootSessionID := loginSessionIDFromCookie(t, iam.LoginReq{
+	rootSessionID := loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 		Username: rbac.UserRoot,
 		Password: rootPassword,
 	})
@@ -589,7 +589,7 @@ func TestTOTPAdmin(t *testing.T) {
 	t.Run("root_reads_target_status", func(t *testing.T) {
 		resp, err := rootCli.Do(t.Context(), http.MethodGet, adminPath, nil)
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.AdminTOTPStatusRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.AdminTOTPStatusRsp](t, resp)
 		require.True(t, rsp.Enabled)
 		require.Len(t, rsp.Devices, 1)
 		require.Equal(t, deviceID, rsp.Devices[0].ID)
@@ -612,14 +612,14 @@ func TestTOTPAdmin(t *testing.T) {
 		// bypass the target checks entirely.
 		resp, err := rootCli.Do(t.Context(), http.MethodGet, "/api/mfa/admin/users/"+rbac.UserRoot+"/totp", nil)
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.AdminTOTPStatusRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.AdminTOTPStatusRsp](t, resp)
 		require.False(t, rsp.Enabled)
 	})
 
 	t.Run("root_resets_enrollment_and_target_logs_in_without_second_factor", func(t *testing.T) {
 		resp, err := rootCli.Do(t.Context(), http.MethodDelete, adminPath, nil)
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.AdminTOTPResetRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.AdminTOTPResetRsp](t, resp)
 		require.Equal(t, 1, rsp.RemovedDeviceCount)
 
 		devices := make([]*modelmfa.TOTPDevice, 0)
@@ -630,7 +630,7 @@ func TestTOTPAdmin(t *testing.T) {
 
 		// The rescue closes end to end: the reset account logs in with the
 		// first factor alone.
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username: account.Username,
 			Password: account.Password,
 		})
@@ -639,7 +639,7 @@ func TestTOTPAdmin(t *testing.T) {
 	t.Run("reset_without_enrollment_removes_nothing", func(t *testing.T) {
 		resp, err := rootCli.Do(t.Context(), http.MethodDelete, adminPath, nil)
 		require.NoError(t, err)
-		rsp := testutil.DecodeResp[*mfa.AdminTOTPResetRsp](t, resp)
+		rsp := testutil.DecodeResp[*modelmfa.AdminTOTPResetRsp](t, resp)
 		require.Zero(t, rsp.RemovedDeviceCount)
 	})
 
@@ -658,13 +658,13 @@ func TestTOTPAdmin(t *testing.T) {
 
 		cli, err := client.New(baseURL)
 		require.NoError(t, err)
-		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   locked.Username,
 			Password:   locked.Password,
 			BackupCode: lockedBackupCodes[0],
 		})
 		testutil.RequireError(t, err, http.StatusTooManyRequests, "too many failed verification attempts")
-		_, err = lockedCli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err = lockedCli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   lockedDeviceID,
 			BackupCode: lockedBackupCodes[0],
 		})
@@ -675,17 +675,17 @@ func TestTOTPAdmin(t *testing.T) {
 
 		// Enrolling again right after the rescue must not inherit the lockout
 		// the lost factor ran into: the new device logs in and unbinds at once.
-		reenrolledSessionID := loginSessionIDFromCookie(t, iam.LoginReq{
+		reenrolledSessionID := loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username: locked.Username,
 			Password: locked.Password,
 		})
 		reenrolledDeviceID, reenrolledSecret, reenrolledBackupCodes := bindTOTPDeviceForTest(t, reenrolledSessionID, "test-device-admin-reenrolled")
-		_ = loginSessionIDFromCookie(t, iam.LoginReq{
+		_ = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 			Username: locked.Username,
 			Password: locked.Password,
 			TOTPCode: nextPeriodTOTPCode(t, reenrolledSecret),
 		})
-		_, err = mfaSessionClient(t, reenrolledSessionID).Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+		_, err = mfaSessionClient(t, reenrolledSessionID).Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 			DeviceID:   reenrolledDeviceID,
 			BackupCode: reenrolledBackupCodes[0],
 		})
@@ -700,7 +700,7 @@ func TestTOTPCrossEndpointReplayProtection(t *testing.T) {
 
 	confirmCode, err := totp.GenerateCode(secret, time.Now())
 	require.NoError(t, err)
-	confirmRsp, err := cli.Post[mfa.TOTPConfirmRsp](t.Context(), confirmPath, mfa.TOTPConfirmReq{
+	confirmRsp, err := cli.Post[modelmfa.TOTPConfirmRsp](t.Context(), confirmPath, modelmfa.TOTPConfirmReq{
 		ChallengeID: challengeID,
 		Code:        confirmCode,
 		DeviceName:  "test-device-replay",
@@ -710,7 +710,7 @@ func TestTOTPCrossEndpointReplayProtection(t *testing.T) {
 
 	// The replay marker is shared across endpoints: the code consumed by
 	// confirm cannot authorize an unbind within its validation window.
-	_, err = cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+	_, err = cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 		DeviceID: confirmRsp.DeviceID,
 		TOTPCode: confirmCode,
 	})
@@ -737,7 +737,7 @@ func TestTOTPConfirmConcurrentDuplicate(t *testing.T) {
 		wg.Add(1)
 		go func(i int, cli *client.Client) {
 			defer wg.Done()
-			_, results[i] = cli.Do(t.Context(), http.MethodPost, confirmPath, mfa.TOTPConfirmReq{
+			_, results[i] = cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 				ChallengeID: challengeID,
 				Code:        code,
 				DeviceName:  fmt.Sprintf("test-device-concurrent-%d", i),
@@ -808,7 +808,7 @@ func newTOTPTestAccount(t *testing.T, prefix string) totpTestAccount {
 
 	cli, err := client.New(baseURL)
 	require.NoError(t, err)
-	rsp, err := cli.Post[iam.SignupRsp](t.Context(), signupPath, iam.SignupReq{
+	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   account.Username,
 		Password:   account.Password,
 		RePassword: account.Password,
@@ -819,7 +819,7 @@ func newTOTPTestAccount(t *testing.T, prefix string) totpTestAccount {
 	require.NotEmpty(t, rsp.Message)
 	account.UserID = rsp.UserID
 
-	account.SessionID = loginSessionIDFromCookie(t, iam.LoginReq{
+	account.SessionID = loginSessionIDFromCookie(t, modeliamaccount.LoginReq{
 		Username: account.Username,
 		Password: account.Password,
 	})
@@ -851,7 +851,7 @@ func createTOTPBindingChallenge(t *testing.T, sessionID string) (string, string)
 	t.Helper()
 
 	cli := mfaSessionClient(t, sessionID)
-	rsp, err := cli.Post[mfa.TOTPBindRsp](t.Context(), bindPath, nil)
+	rsp, err := cli.Post[modelmfa.TOTPBindRsp](t.Context(), bindPath, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, rsp.ChallengeID)
 	require.NotEmpty(t, rsp.OtpauthURL)
@@ -862,7 +862,7 @@ func unbindTOTPDeviceWithBackupCode(t *testing.T, sessionID, deviceID, backupCod
 	t.Helper()
 
 	cli := mfaSessionClient(t, sessionID)
-	rsp, err := cli.Post[mfa.TOTPUnbindRsp](t.Context(), unbindPath, mfa.TOTPUnbindReq{
+	rsp, err := cli.Post[modelmfa.TOTPUnbindRsp](t.Context(), unbindPath, modelmfa.TOTPUnbindReq{
 		DeviceID:   deviceID,
 		BackupCode: backupCode,
 	})
@@ -870,7 +870,7 @@ func unbindTOTPDeviceWithBackupCode(t *testing.T, sessionID, deviceID, backupCod
 	require.Zero(t, rsp.DeviceCount, "the status fixture unbinds its only device")
 }
 
-func loginSessionIDFromCookie(t *testing.T, reqPayload iam.LoginReq) string {
+func loginSessionIDFromCookie(t *testing.T, reqPayload modeliamaccount.LoginReq) string {
 	t.Helper()
 
 	cli, err := client.New(baseURL)
@@ -879,7 +879,7 @@ func loginSessionIDFromCookie(t *testing.T, reqPayload iam.LoginReq) string {
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, reqPayload)
 	require.NoError(t, err)
 
-	rsp := testutil.DecodeResp[iam.LoginRsp](t, apiResp)
+	rsp := testutil.DecodeResp[modeliamaccount.LoginRsp](t, apiResp)
 	require.False(t, rsp.ServerTime.IsZero())
 	require.False(t, rsp.Session.ExpiresAt.IsZero())
 
@@ -940,7 +940,7 @@ func bindTOTPDeviceForTest(t *testing.T, sessionID, deviceName string) (string, 
 
 	cli := mfaSessionClient(t, sessionID)
 
-	bindRsp, err := cli.Post[mfa.TOTPBindRsp](t.Context(), bindPath, nil)
+	bindRsp, err := cli.Post[modelmfa.TOTPBindRsp](t.Context(), bindPath, nil)
 	require.NoError(t, err)
 	require.NotEmpty(t, bindRsp.ChallengeID)
 	require.NotEmpty(t, bindRsp.OtpauthURL)
@@ -949,7 +949,7 @@ func bindTOTPDeviceForTest(t *testing.T, sessionID, deviceName string) (string, 
 	code, err := totp.GenerateCode(secret, time.Now())
 	require.NoError(t, err)
 
-	confirmRsp, err := cli.Post[mfa.TOTPConfirmRsp](t.Context(), confirmPath, mfa.TOTPConfirmReq{
+	confirmRsp, err := cli.Post[modelmfa.TOTPConfirmRsp](t.Context(), confirmPath, modelmfa.TOTPConfirmReq{
 		ChallengeID: bindRsp.ChallengeID,
 		Code:        code,
 		DeviceName:  deviceName,
@@ -980,7 +980,7 @@ func failTOTPLoginForTest(t *testing.T, account totpTestAccount) {
 
 	cli, err := client.New(baseURL)
 	require.NoError(t, err)
-	_, err = cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+	_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username:   account.Username,
 		Password:   account.Password,
 		BackupCode: wrongBackupCode,
@@ -993,7 +993,7 @@ func failTOTPLoginForTest(t *testing.T, account totpTestAccount) {
 func failTOTPUnbindForTest(t *testing.T, cli *client.Client, deviceID string) {
 	t.Helper()
 
-	_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, mfa.TOTPUnbindReq{
+	_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
 		DeviceID:   deviceID,
 		BackupCode: wrongBackupCode,
 	})

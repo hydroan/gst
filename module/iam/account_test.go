@@ -20,11 +20,11 @@ import (
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/logger"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
+	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	serviceiamaccount "github.com/hydroan/gst/internal/moduleservice/iam/account"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	"github.com/hydroan/gst/internal/testutil"
-	"github.com/hydroan/gst/module/iam"
 	gstredis "github.com/hydroan/gst/redis"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -68,7 +68,7 @@ func TestAccountLogin(t *testing.T) {
 
 		cli := accountNewClient(t)
 
-		rsp, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: user.Username,
 			Password: user.Password,
 		})
@@ -129,7 +129,7 @@ func TestAccountLogin(t *testing.T) {
 		require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 		t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
 
-		_, err := accountNewClient(t).Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		_, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: user.Username,
 			Password: "wrong-password",
 		})
@@ -172,7 +172,7 @@ func TestAccountLogin(t *testing.T) {
 func accountRequireLoginRejected(t *testing.T, username, password string) {
 	t.Helper()
 
-	_, err := accountNewClient(t).Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+	_, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})
@@ -187,14 +187,14 @@ func accountRequireLoginRejected(t *testing.T, username, password string) {
 func TestAccountSeededCredentialLogsIn(t *testing.T) {
 	ctx := context.Background()
 	username := fmt.Sprintf("acct_seeded_%d", time.Now().UnixNano())
-	user := &iam.User{Username: username, Status: iam.UserStatusActive}
-	require.NoError(t, database.Database[*iam.User](ctx).Create(user))
-	credential, err := iam.NewPasswordCredential(ctx, user.ID, "12345678", true)
+	user := &modeliamuser.User{Username: username, Status: modeliamuser.UserStatusActive}
+	require.NoError(t, database.Database[*modeliamuser.User](ctx).Create(user))
+	credential, err := serviceiamaccount.NewPasswordCredential(ctx, user.ID, "12345678", true)
 	require.NoError(t, err)
-	require.NoError(t, database.Database[*iam.PasswordCredential](ctx).Create(credential))
+	require.NoError(t, database.Database[*modeliamaccount.PasswordCredential](ctx).Create(credential))
 
 	cli := accountNewClient(t)
-	rsp, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{Username: username, Password: "12345678"})
+	rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
 	require.NoError(t, err)
 	require.Equal(t, user.ID, rsp.Principal.UserID)
 	require.True(t, rsp.Principal.MustChangePassword, "the flag the credential was created with has to reach the principal")
@@ -210,20 +210,20 @@ func TestAccountSeededCredentialLogsIn(t *testing.T) {
 func TestAccountCreateAccountLogsIn(t *testing.T) {
 	ctx := context.Background()
 	username := fmt.Sprintf("acct_created_%d", time.Now().UnixNano())
-	user := &iam.User{Username: username, Status: iam.UserStatusActive}
-	require.NoError(t, iam.CreateAccount(ctx, user, "12345678", true))
+	user := &modeliamuser.User{Username: username, Status: modeliamuser.UserStatusActive}
+	require.NoError(t, serviceiamaccount.CreateAccount(ctx, user, "12345678", true))
 	require.NotEmpty(t, user.ID, "the insert has to hand the id back")
 
-	account := iamtest.Login(t, iam.LoginReq{Username: username, Password: "12345678"})
+	account := iamtest.Login(t, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
 	require.Equal(t, user.ID, account.UserID)
 	require.Equal(t, username, account.Username)
 	require.NotEmpty(t, account.SessionID)
-	rsp, err := accountNewClient(t).Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{Username: username, Password: "12345678"})
+	rsp, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
 	require.NoError(t, err)
 	require.True(t, rsp.Principal.MustChangePassword, "the flag the credential was created with has to reach the principal")
 
 	accountRequireLoginRejected(t, username, "87654321")
-	require.Error(t, iam.CreateAccount(ctx, nil, "12345678", false))
+	require.Error(t, serviceiamaccount.CreateAccount(ctx, nil, "12345678", false))
 }
 
 func TestAccountLogout(t *testing.T) {
@@ -234,7 +234,7 @@ func TestAccountLogout(t *testing.T) {
 	t.Run("logout", func(t *testing.T) {
 		cli := accountSessionClient(t, user.SessionID)
 
-		rsp, err := cli.Post[iam.LogoutRsp](t.Context(), logoutPath, nil)
+		rsp, err := cli.Post[modeliamaccount.LogoutRsp](t.Context(), logoutPath, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, rsp.Msg)
 
@@ -245,7 +245,7 @@ func TestAccountLogout(t *testing.T) {
 	t.Run("unauthorized_after_logout", func(t *testing.T) {
 		cli := accountSessionClient(t, user.SessionID)
 
-		_, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -274,7 +274,7 @@ func TestAccountLogout(t *testing.T) {
 
 		cli := accountSessionClient(t, brokenIndexUser.SessionID)
 
-		_, err := cli.Post[iam.LogoutRsp](t.Context(), logoutPath, nil)
+		_, err := cli.Post[modeliamaccount.LogoutRsp](t.Context(), logoutPath, nil)
 		testutil.RequireError(t, err, http.StatusInternalServerError, "failed to log out")
 	})
 }
@@ -302,7 +302,7 @@ func TestAccountLoginSecondFactorVerifier(t *testing.T) {
 	t.Run("verifier_rejection_blocks_login", func(t *testing.T) {
 		cli := accountNewClient(t)
 
-		_, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: user.Username,
 			Password: user.Password,
 			TOTPCode: "654321",
@@ -321,7 +321,7 @@ func TestAccountLoginSecondFactorVerifier(t *testing.T) {
 		mu.Unlock()
 
 		cli := accountNewClient(t)
-		_, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: user.Username,
 			Password: "wrong-password",
 		})
@@ -382,7 +382,7 @@ func TestAccountLoginObservers(t *testing.T) {
 		takeEvents()
 
 		cli := accountNewClient(t)
-		_, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: user.Username,
 			Password: "wrong-password",
 		})
@@ -400,7 +400,7 @@ func TestAccountLoginObservers(t *testing.T) {
 		takeEvents()
 
 		cli := accountNewClient(t)
-		_, err := cli.Post[iam.LoginRsp](t.Context(), loginPath, iam.LoginReq{
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 			Username: "acct_login_observer_missing",
 			Password: "12345678",
 		})
@@ -418,7 +418,7 @@ func TestAccountLoginObservers(t *testing.T) {
 		takeEvents()
 
 		cli := accountSessionClient(t, user.SessionID)
-		_, err := cli.Post[iam.LogoutRsp](t.Context(), logoutPath, nil)
+		_, err := cli.Post[modeliamaccount.LogoutRsp](t.Context(), logoutPath, nil)
 		require.NoError(t, err)
 
 		got := takeEvents()
@@ -444,7 +444,7 @@ func TestAccountChangePassword(t *testing.T) {
 
 		cli := accountSessionClient(t, invalidUser.SessionID)
 
-		_, err := cli.Post[iam.ChangePasswordRsp](t.Context(), changepasswordPath, iam.ChangePasswordReq{
+		_, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: "",
 			NewPassword: newPassword,
 		})
@@ -457,7 +457,7 @@ func TestAccountChangePassword(t *testing.T) {
 
 		cli := accountSessionClient(t, invalidUser.SessionID)
 
-		_, err := cli.Post[iam.ChangePasswordRsp](t.Context(), changepasswordPath, iam.ChangePasswordReq{
+		_, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: invalidUser.Password,
 			NewPassword: "",
 		})
@@ -470,7 +470,7 @@ func TestAccountChangePassword(t *testing.T) {
 
 		cli := accountSessionClient(t, invalidUser.SessionID)
 
-		_, err := cli.Post[iam.ChangePasswordRsp](t.Context(), changepasswordPath, iam.ChangePasswordReq{
+		_, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: invalidUser.Password,
 			NewPassword: "12345",
 		})
@@ -504,7 +504,7 @@ func TestAccountChangePassword(t *testing.T) {
 		svc := &serviceiamaccount.ChangePasswordService{}
 		svc.Logger = logger.Fallback("service")
 
-		resp, err := svc.Create(serviceCtx, &iam.ChangePasswordReq{
+		resp, err := svc.Create(serviceCtx, &modeliamaccount.ChangePasswordReq{
 			OldPassword: syncFailUser.Password,
 			NewPassword: syncFailPassword,
 		})
@@ -554,7 +554,7 @@ func TestAccountChangePassword(t *testing.T) {
 		svc := &serviceiamaccount.ChangePasswordService{}
 		svc.Logger = logger.Fallback("service")
 
-		_, err = svc.Create(serviceCtx, &iam.ChangePasswordReq{
+		_, err = svc.Create(serviceCtx, &modeliamaccount.ChangePasswordReq{
 			OldPassword: revokeFailUser.Password,
 			NewPassword: revokeFailPassword,
 		})
@@ -571,7 +571,7 @@ func TestAccountChangePassword(t *testing.T) {
 	t.Run("change_password", func(t *testing.T) {
 		cli := accountSessionClient(t, user.SessionID)
 
-		rsp, err := cli.Post[iam.ChangePasswordRsp](t.Context(), changepasswordPath, iam.ChangePasswordReq{
+		rsp, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: user.Password,
 			NewPassword: newPassword,
 		})
@@ -593,7 +593,7 @@ func TestAccountChangePassword(t *testing.T) {
 	t.Run("user_status_forbidden_without_admin_permission", func(t *testing.T) {
 		cli := accountSessionClient(t, user.SessionID)
 
-		_, err := cli.Patch[iam.AdminUserPatchRsp](t.Context(), adminUserPath(user.UserID), iam.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
+		_, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(user.UserID), modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 		testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 	})
 }
@@ -612,7 +612,7 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("forbidden_without_admin_permission", func(t *testing.T) {
 		cli := accountSessionClient(t, actor.SessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      victim.UserID,
 			NewPassword: resetPass,
 		})
@@ -628,7 +628,7 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("rejects_empty_target_user_id", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      "",
 			NewPassword: resetPass,
 		})
@@ -640,7 +640,7 @@ func TestAccountResetPassword(t *testing.T) {
 
 		cli := accountSessionClient(t, rootSessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      invalidVictim.UserID,
 			NewPassword: "",
 		})
@@ -652,7 +652,7 @@ func TestAccountResetPassword(t *testing.T) {
 
 		cli := accountSessionClient(t, rootSessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      invalidVictim.UserID,
 			NewPassword: "12345",
 		})
@@ -662,7 +662,7 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("missing_target_returns_not_found", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      "missing-reset-password-target",
 			NewPassword: resetPass,
 		})
@@ -688,7 +688,7 @@ func TestAccountResetPassword(t *testing.T) {
 
 		cli := accountSessionClient(t, rootSessionID)
 
-		_, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      brokenIndexVictim.UserID,
 			NewPassword: resetPass,
 		})
@@ -698,7 +698,7 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("reset_success", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		rsp, err := cli.Post[iam.ResetPasswordRsp](t.Context(), resetpasswordPath, iam.ResetPasswordReq{
+		rsp, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      victim.UserID,
 			NewPassword: resetPass,
 		})
@@ -712,7 +712,7 @@ func TestAccountResetPassword(t *testing.T) {
 
 		cli := accountSessionClient(t, victimSessionBeforeReset)
 
-		_, err := cli.Get[iam.CurrentGetRsp](t.Context(), currentPath)
+		_, err := cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -724,14 +724,14 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("must_change_password_blocks_admin_user_patch", func(t *testing.T) {
 		cli := accountSessionClient(t, victimSessionAfterReset)
 
-		_, err := cli.Patch[iam.AdminUserPatchRsp](t.Context(), adminUserPath(victim.UserID), iam.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
+		_, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(victim.UserID), modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 		testutil.RequireError(t, err, http.StatusForbidden, "password change required")
 	})
 
 	t.Run("victim_change_password", func(t *testing.T) {
 		cli := accountSessionClient(t, victimSessionAfterReset)
 
-		rsp, err := cli.Post[iam.ChangePasswordRsp](t.Context(), changepasswordPath, iam.ChangePasswordReq{
+		rsp, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: resetPass,
 			NewPassword: finalPass,
 		})
@@ -742,7 +742,7 @@ func TestAccountResetPassword(t *testing.T) {
 	t.Run("victim_account_status_forbidden_without_admin_permission_after_change_password", func(t *testing.T) {
 		cli := accountSessionClient(t, victimSessionAfterReset)
 
-		_, err := cli.Patch[iam.AdminUserPatchRsp](t.Context(), adminUserPath(victim.UserID), iam.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
+		_, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(victim.UserID), modeliamuser.AdminUserPatchReq{Status: new(modeliamuser.UserStatusActive)})
 		testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 	})
 }
@@ -774,7 +774,7 @@ func accountSignupUserWithEmail(t *testing.T, prefix, password, email string) ac
 
 	cli := accountNewClient(t)
 
-	rsp, err := cli.Post[iam.SignupRsp](t.Context(), signupPath, iam.SignupReq{
+	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   user.Username,
 		Password:   user.Password,
 		RePassword: user.Password,
@@ -843,7 +843,7 @@ func accountLoginClient(t *testing.T, username, password string) (*client.Client
 	t.Helper()
 
 	cli := accountNewClient(t)
-	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})
@@ -864,7 +864,7 @@ func accountLoginSessionCookieOverHTTPS(t *testing.T, username, password string)
 		client.WithUserAgent(accountTestUserAgent), client.WithHeader(header))
 	require.NoError(t, err)
 
-	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, iam.LoginReq{
+	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})

@@ -9,8 +9,8 @@ import (
 	"github.com/hydroan/gst/database"
 	"github.com/hydroan/gst/internal/gst"
 	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
+	serviceauthz "github.com/hydroan/gst/internal/moduleservice/authz"
 	"github.com/hydroan/gst/internal/tenant"
-	"github.com/hydroan/gst/module/authz"
 	"github.com/stretchr/testify/require"
 )
 
@@ -20,7 +20,7 @@ func TestReconcilePoliciesDetectsDrift(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("in sync when nothing was touched behind the framework", func(t *testing.T) {
-		report, err := authz.ReconcilePolicies(ctx)
+		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
 		require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
 	})
@@ -33,9 +33,9 @@ func TestReconcilePoliciesDetectsDrift(t *testing.T) {
 		}))
 		t.Cleanup(func() { _ = rbac.RBAC().SetRolePermissions(ctx, tenant.Default, role, nil) })
 
-		report, err := authz.ReconcilePolicies(ctx)
+		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
-		require.Contains(t, report.Drifts, authz.PolicyDrift{
+		require.Contains(t, report.Drifts, serviceauthz.PolicyDrift{
 			Kind: "permission", Direction: "orphaned",
 			Tenant: tenant.Default, Role: role, Object: object, Action: "GET",
 		}, "a permission granted to a role that does not exist should be reported")
@@ -54,9 +54,9 @@ func TestReconcilePoliciesDetectsDrift(t *testing.T) {
 		require.Len(t, rules, 1, "the binding should have stored exactly one grouping rule")
 		require.NoError(t, database.Database[*modelauthz.AuthzRule](ctx).Delete(rules...))
 
-		report, err := authz.ReconcilePolicies(ctx)
+		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
-		require.Contains(t, report.Drifts, authz.PolicyDrift{
+		require.Contains(t, report.Drifts, serviceauthz.PolicyDrift{
 			Kind: "binding", Direction: "missing",
 			Tenant: tenant.Default, Role: binding.RoleID, Subject: binding.SubjectID,
 		}, "a binding record with no stored rule should be reported")
@@ -73,7 +73,7 @@ func TestReconcilePoliciesSkipsRulesNoRecordDerives(t *testing.T) {
 		{Object: "/api/reconcile/open", Action: "GET"},
 	}))
 
-	report, err := authz.ReconcilePolicies(ctx)
+	report, err := serviceauthz.ReconcilePolicies(ctx)
 	require.NoError(t, err)
 	require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
 
@@ -99,7 +99,7 @@ func TestReconcilePoliciesJudgesTheBuiltInAdminAssignmentByItsBinding(t *testing
 		require.NoError(t, database.Database[*modelauthz.RoleBinding](ctx).Create(binding))
 		t.Cleanup(func() { require.NoError(t, database.Database[*modelauthz.RoleBinding](ctx).Delete(binding)) })
 
-		report, err := authz.ReconcilePolicies(ctx)
+		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
 		require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
 	})
@@ -111,9 +111,9 @@ func TestReconcilePoliciesJudgesTheBuiltInAdminAssignmentByItsBinding(t *testing
 			require.NoError(t, rbac.RBAC().UnassignRole(ctx, tenant.Default, subject, rbac.RoleAdmin))
 		})
 
-		report, err := authz.ReconcilePolicies(ctx)
+		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
-		require.Contains(t, report.Drifts, authz.PolicyDrift{
+		require.Contains(t, report.Drifts, serviceauthz.PolicyDrift{
 			Kind: "binding", Direction: "orphaned",
 			Tenant: tenant.Default, Role: rbac.RoleAdmin, Subject: subject,
 		}, "an assignment with no binding behind it should be reported")

@@ -1,7 +1,7 @@
 package helloworld
 
 import (
-	"github.com/hydroan/gst"
+	"github.com/hydroan/gst" //gst:import the module is the example a project copies as it stands
 )
 
 var counter = 0

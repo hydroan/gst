@@ -8,7 +8,7 @@ import (
 
 	"github.com/hydroan/gst/authn/jwt"
 	"github.com/hydroan/gst/config"
-	gstgrpc "github.com/hydroan/gst/grpc"
+	gstgrpc "github.com/hydroan/gst/grpc" //gst:import Method is declared by the internal package named like the package under test
 	"github.com/hydroan/gst/interceptor"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/stretchr/testify/require"

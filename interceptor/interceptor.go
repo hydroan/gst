@@ -13,7 +13,7 @@
 package interceptor
 
 import (
-	gstgrpc "github.com/hydroan/gst/grpc"
+	gstgrpc "github.com/hydroan/gst/grpc" //gst:import the signatures name the type a project spells
 	"github.com/hydroan/gst/internal/interceptor"
 )
 

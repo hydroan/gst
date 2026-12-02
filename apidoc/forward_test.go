@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/apidoc"
-	internalapidoc "github.com/hydroan/gst/internal/apidoc"
+	internalapidoc "github.com/hydroan/gst/internal/apidoc" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/stretchr/testify/require"
 )
 

@@ -3,7 +3,7 @@ package service_test
 import (
 	"testing"
 
-	internalservice "github.com/hydroan/gst/internal/service"
+	internalservice "github.com/hydroan/gst/internal/service" //gst:import the test holds what the public package forwards against the internal original
 	"github.com/hydroan/gst/service"
 )
 

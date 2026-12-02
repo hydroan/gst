@@ -17,11 +17,10 @@ import (
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
-	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/model"
+	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	"github.com/hydroan/gst/internal/tenant"
-	"github.com/hydroan/gst/module/iam"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -80,7 +79,7 @@ func TestAuthzInterceptor(t *testing.T) {
 	})
 
 	t.Run("as root", func(t *testing.T) {
-		rootSessionID := loginSessionIDFromCookieWithUserAgent(t, iam.LoginReq{Username: rootUsername, Password: rootPassword}, grpcUserAgent)
+		rootSessionID := loginSessionIDFromCookieWithUserAgent(t, modeliamaccount.LoginReq{Username: rootUsername, Password: rootPassword}, grpcUserAgent)
 		require.NoError(t, authzProbeCall(t, conn, "Deny", rootSessionID))
 		require.Equal(t, rbac.UserRoot, authzProbeLastCaller(t).UserID)
 	})
@@ -238,11 +237,11 @@ func grpcAuthzProbe(t *testing.T) *grpc.ClientConn {
 				Metadata: "gst/test/probe.proto",
 			}, nil)
 		},
-			interceptor.Method{Name: "/gst.test.Probe/Look", HTTPMethod: http.MethodGet, Route: grantedRoute},
-			interceptor.Method{Name: "/gst.test.Probe/Deny", HTTPMethod: http.MethodGet, Route: deniedRoute},
-			interceptor.Method{Name: "/gst.test.Probe/Peek", HTTPMethod: http.MethodGet, Route: probeThingRoute},
-			interceptor.Method{Name: "/gst.test.Probe/Tail", HTTPMethod: apiaction.MethodStream, Route: probeTailRoute},
-			interceptor.Method{Name: "/gst.test.Probe/ListUsers", HTTPMethod: http.MethodGet, Route: userAdminPath},
+			gstgrpc.Method{Name: "/gst.test.Probe/Look", HTTPMethod: http.MethodGet, Route: grantedRoute},
+			gstgrpc.Method{Name: "/gst.test.Probe/Deny", HTTPMethod: http.MethodGet, Route: deniedRoute},
+			gstgrpc.Method{Name: "/gst.test.Probe/Peek", HTTPMethod: http.MethodGet, Route: probeThingRoute},
+			gstgrpc.Method{Name: "/gst.test.Probe/Tail", HTTPMethod: gstgrpc.MethodStream, Route: probeTailRoute},
+			gstgrpc.Method{Name: "/gst.test.Probe/ListUsers", HTTPMethod: http.MethodGet, Route: userAdminPath},
 		)
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
