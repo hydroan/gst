@@ -70,7 +70,7 @@ git init
 | `model/**/*.go` | 声明数据结构、接口 DSL、轻量 model hook |
 | `service/**/*.go` | 实现业务逻辑、复杂 hook、查询过滤和返回补充 |
 | `service/**/*_test.go` | 与 service 文件同时由 `gg gen` 生成的测试骨架，含每个包的 `main_test.go`；生成后归项目维护，`gg gen` 只同步 TestMain 文件对 `pb`、`interceptor` 两个包的空白导入 |
-| `module/` | 注册内置或自定义模块，例如 IAM |
+| `module/` | 注册内置模块，例如 IAM |
 | `configx/` | 扩展配置 |
 | `cronjob/` | 注册定时任务（每个调度时刻整个部署只领一次，被打断的一轮再跑一次） |
 | `leader/` | 注册常驻任务（任一时刻整个部署只有一个副本在跑） |
