@@ -1,6 +1,6 @@
 # cluster：多副本部署示例
 
-一个用 `gg` 生成的最小项目，演示同一份代码在 Kubernetes 里起多个副本时框架的协调能力：定时任务每个调度时刻全部署只领一次、被打断的一轮换个副本再跑一次、常驻任务同一时刻只有一个副本在跑、一件事同一时刻只做一次、多个副本同时对空库建表、一个副本写进复制缓存的条目其余副本都跟上。定时任务、选主和锁都建在主库的租约表 `gst_leases` 上，协调能力本身不需要 Redis 或 etcd；复制缓存另外需要 Kafka 广播，示例的 iam 会话和跨副本的通知另外需要 Redis。
+一个用 `gg` 生成的最小项目，演示同一份代码在 Kubernetes 里起多个副本时框架的协调能力：定时任务每个调度时刻全部署只领一次、被打断的一轮换个副本再跑一次、常驻任务同一时刻只有一个副本在跑、一件事同一时刻只做一次、多个副本同时对空库建表、一个副本写进复制缓存的条目其余副本都跟上。定时任务、选主和锁都建在主库的租约表 `gst_leases` 上，协调能力本身不需要 Redis 或 etcd；复制缓存另外需要 Kafka 广播，示例的 iam 会话、跨副本的通知和副本共用的限流额度另外需要 Redis。
 
 每个场景都给了制造故障和核对结果的命令，可以拿它在真实集群里检验这些能力。
 
@@ -17,6 +17,7 @@
 | `model/flag.go`、`service/flag/` | 功能开关，全部署共用一张表：十个标准动作全开，含批量和 Patch，HTTP 的 `/api/flags` 和 gRPC 的 `CreateFlag`、`PatchFlag`、`CreateManyFlag` 等一一对应，Create 钩子给打开了却没写 percent 的开关补成 100，两种传输都经过它 |
 | `model/notice.go`、`service/notice/` | 通知：`POST /api/notices` 把一条通知发到 Redis 频道，`/api/notices/watch` 是一条 WebSocket 连接，把连接打开期间发布的通知逐条推给客户端。连接接在哪个副本上就一直在哪个副本上，通知靠频道送到每个副本的连接。这个模型没写 `GRPC()`，它的流只走 WebSocket |
 | `module/module.go`、`middleware/middleware.go`、`interceptor/interceptor.go` | iam 模块的登录和会话，authz 模块的角色、绑定和授权判定；会话检查和授权在 HTTP 上挂 `middleware.IAMSession()`、`middleware.Authz()`，在 gRPC 上挂 `interceptor.IAMSession()`、`interceptor.Authz()`。会话存在 Redis 里，三个副本共用，在哪个副本登录都算数；策略每个副本各存一份内存副本，一分钟从主库重载一次。内置的 root 账号由 iam 模块在第一次启动时播种，口令来自 `IAM_ROOT_PASSWORD` |
+| `middleware/api_key_quota.go`、`interceptor/api_key_quota.go` | 按 API key 限流：带 `X-API-Key` 头（gRPC 是 `x-api-key` 元数据）的请求，每个 key 最多连发 4 个，之后每 15 秒补回一个；不带的请求不受限。两个限流器都写了 `WithRedis`，桶放在 Redis 里，三个副本共用一份额度 |
 | `interceptor/served_by.go` | 项目自己的 gRPC 拦截器：每个经过项目拦截器的调用（健康与反射不经过）响应头带 `x-served-by`，写的是答话的副本，和行里的 `replica` 对得上 |
 | `pb/` | `gg gen` 从声明了 `GRPC()` 的模型推导的 `.proto` 和 Go 代码，提交进仓库 |
 | `Dockerfile` | 镜像：以非 root 用户运行，配置全部来自环境变量；PID 1 是 tini，方便从 Pod 里给进程发信号；带 curl、grpcurl 和 websocat，场景里在 Pod 里调本副本或集群内地址 |
@@ -615,7 +616,7 @@ rpc "$A" -d '{"size":1}' localhost:8081 cluster.FlagService/ListFlag
 login "$A"; rpc "$A" -d '{"size":1}' localhost:8081 cluster.FlagService/ListFlag | grep total
 ```
 
-`shutdown` 让 Redis 落盘后退出，容器一两秒内重启，六次探测里落在这个窗口的那一两次被拒：`Unauthenticated: session invalid`，日志里 `iam session rejected` 的 `reason` 才说明是 Redis 连不上（`lookup redis ... no such host`，Pod 没就绪时 headless 名字解析不到）——会话存储不可达按拒绝处理，客户端看到的是 401，不是 5xx；重启快得没被探测碰上也正常。Redis 回来后原会话照用，数据落过盘。删掉 `redis-0` 则临时卷一起没了，会话也没了，再调就是 `Unauthenticated`，重新登录即可：会话丢失只是一次登录的事，副本自己不受影响。
+`shutdown` 让 Redis 落盘后退出，容器一两秒内重启，六次探测里落在这个窗口的那一两次答 `Internal: failed to load session`，日志里 WARN `failed to load iam session` 的 `error` 说明是 Redis 连不上（`lookup redis ... no such host`，Pod 没就绪时 headless 名字解析不到）——会话存储不可达是服务端的故障，答的是 5xx 而不是 401，会话原样留着等存储回来；重启快得没被探测碰上也正常。Redis 回来后原会话照用，数据落过盘。删掉 `redis-0` 则临时卷一起没了，会话也没了，再调就是 `Unauthenticated`，重新登录即可：会话丢失只是一次登录的事，副本自己不受影响。
 
 ### 八、权限变更在副本间传播
 
@@ -755,6 +756,50 @@ kubectl -n $NS exec "$A" -c cluster -- curl -s -A "$UA" -b "session_id=$SESSION"
 ```
 
 「批量写缓存」是一条流，HTTP 上握手用的是 GET。第一次 erin 的角色只有「GET /api/cache_entries/load」：两个入口都开不了，WebSocket 握手答 403，gRPC 答 `PermissionDenied`。授权不按握手的 GET 判：一条流在两个入口上都按 `STREAM` 这个词判，只授了 GET 的角色开不了它。第二次补上「STREAM /api/cache_entries/load」：WebSocket 回 `{"replica":"<A>:8080","count":1}` 后正常关闭，gRPC 回 `"count": "1"`，一条策略两个入口都放行。最后一条是授权模块的路由清单，这条流列在 `STREAM` 下，照着清单授权就对。这一步的调用都打在 A 上：策略是在 A 上写的，A 当场生效，其余副本最晚一分钟后跟上，见第八组。
+
+### 十、限流：副本共用一份额度
+
+`middleware/api_key_quota.go` 和 `interceptor/api_key_quota.go` 各挂了一个限流器：带 API key 的请求，每个 key 最多连发 4 个，之后每 15 秒补回一个；不带 key 的请求不受限，所以前面的场景都碰不到它。两个限流器都写了 `WithRedis`，桶放在 Redis 里，三个副本花的是同一个桶；不写的话每个副本各有一个桶，一个 key 合起来能连发 12 个。前三个副本记为 A、B、C：
+
+```bash
+A=$(pods | sed -n 1p); B=$(pods | sed -n 2p); C=$(pods | sed -n 3p); login "$A"
+# quota POD KEY：在 POD 上带 API key 调一次它自己的 HTTP 接口，打印状态码、桶里还剩几个、被拒时几秒后再来。
+quota() { kubectl -n $NS exec "$1" -c cluster -- curl -s -o /dev/null -A "$UA" -b "session_id=$SESSION" -H "X-API-Key: $2" -w '%{http_code} remaining=%header{x-ratelimit-remaining} retry-after=%header{retry-after}\n' 'localhost:8080/api/flags?_size=1'; }
+```
+
+#### 10.1 三个副本花的是同一个桶
+
+```bash
+for p in $A $B $C $A $B $C; do echo "$p $(quota $p alice)"; done
+quota $A bob
+kubectl -n $NS exec redis-0 -- redis-cli --scan --pattern 'gst:ratelimit:*'
+kubectl -n $NS exec redis-0 -- redis-cli hgetall gst:ratelimit:api_key_http:alice
+kubectl -n $NS exec redis-0 -- redis-cli pttl gst:ratelimit:api_key_http:alice
+```
+
+六个请求轮着落在三个副本上，`remaining` 依次是 3、2、1、0，第五、第六个被拒：`429`，`retry-after=15`，15 秒后桶里才有下一个令牌。每个副本各算的话，这六个都会放行。换一个 key（bob）用的是它自己的桶，还剩 3 个。Redis 里每个桶一个键 `gst:ratelimit:<限流器的名字>:<key>`（`gst` 是 `redis.namespace` 的默认值），存着剩余的令牌（`tokens`）和算出它的时刻（`at`，Redis 自己的时钟，微秒），过期时间就是桶重新装满还要多久，这里不到一分钟。
+
+#### 10.2 gRPC 的限流器用它自己的桶
+
+```bash
+for p in $A $B $C $A $B; do rpc "$p" -v -H 'x-api-key: alice' -d '{"size":1}' localhost:8081 cluster.FlagService/ListFlag 2>&1 | grep -E 'x-served-by|grpc-retry-pushback-ms|Code:|Message:' | tr -s ' \n' ' '; echo; done
+```
+
+alice 在 HTTP 上的桶已经空了，在 gRPC 上照样先放行 4 个：两个限流器的名字不同（`api_key_http`、`api_key_grpc`），各用各的桶，名字在一个进程里也不许重复。第五个调用被拒，不管落在哪个副本上：`Code: ResourceExhausted`、`Message: too many requests`，尾部元数据 `grpc-retry-pushback-ms` 是离下一个令牌还有多少毫秒。
+
+#### 10.3 Redis 没了：各副本各算各的，回来后自己接上
+
+```bash
+kubectl -n $NS scale statefulset/redis --replicas=0; kubectl -n $NS wait --for=delete pod/redis-0 --timeout=60s
+for p in $A $B $C $A $B $C; do echo "$p $(quota $p carol)"; done
+kubectl -n $NS scale statefulset/redis --replicas=1; kubectl -n $NS rollout status statefulset/redis --timeout=120s
+sleep 10; login "$A"
+for p in $A $B $C $A $B $C; do echo "$p $(quota $p carol)"; done
+for p in $A $B $C; do kubectl -n $NS logs "$p" -c cluster | jq -R -c 'fromjson? | select(.msg | tostring | test("rate limiters")) | {ts, level, msg}'; done
+for p in $A $B $C; do kubectl -n $NS exec "$p" -c cluster -- curl -s localhost:8080/metrics | grep '^gst_ratelimit_fallback_total{transport="http"}'; done
+```
+
+Redis 停掉期间看 `remaining`：3、3、3、2、2、2，每个副本用的是自己进程里的桶，限流还在，只是各副本之间不共用。每个副本上的第一个请求在限流器这里多等 250 毫秒，那是它等 Redis 答复的上限，之后的请求不再去问 Redis。这六个请求的状态码是 `500`（`failed to load session`），与限流无关：会话也存在 Redis 里，限流器放行之后，会话检查读不到会话。Redis 回来后各副本几秒内自己切回（限流器每 200 毫秒探一次，headless 名字重新解析得到也要几秒）：`remaining` 又是 3、2、1、0，后两个 `429`，三个副本重新共用一个桶。桶是新的，会话也要重新登录，因为 Redis 的数据随 Pod 一起没了。每个副本的日志里各有一条 WARN `rate limiters lost redis, every replica limiting on its own` 和一条 INFO `rate limiters reached redis again, the replicas sharing their buckets`；指标 `gst_ratelimit_fallback_total` 是这个副本在这段时间里用自己的桶判定的请求数，这里每个副本都是 2。
 
 ## 正式环境
 

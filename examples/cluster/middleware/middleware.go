@@ -40,6 +40,9 @@ package middleware
 import "github.com/hydroan/gst/middleware"
 
 func init() {
+	// The quota of the requests carrying an API key, ahead of the session
+	// check: a request over it is refused before anything is read for it.
+	middleware.Register(apiKeyQuota)
 	// The session check of the iam module: every API route not declared
 	// Public() names a session or is refused. Behind it the authorization
 	// of the authz module decides, from the roles the session's user holds,
