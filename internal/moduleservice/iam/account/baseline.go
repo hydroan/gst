@@ -17,12 +17,18 @@ import (
 // CreateAccount writes newUser and its password credential, the two rows an
 // account that logs in with a password is made of, in one transaction: its
 // own, or the one ctx already carries. newUser is written as given, so an id
-// set beforehand stays and an empty one is generated on insert; password is
-// hashed the way the module stores and verifies one, and with
-// mustChangePassword the first login asks for a replacement.
+// set beforehand stays and an empty one is generated on insert, save for its
+// username, which is written without the whitespace around it and held to
+// the rule of ValidateUsername. password is hashed the way the module stores
+// and verifies one, and with mustChangePassword the first login asks for a
+// replacement.
 func CreateAccount(ctx context.Context, newUser *modeliamuser.User, password string, mustChangePassword bool) error {
 	if newUser == nil {
 		return gst.NewError(http.StatusBadRequest, userRequiredMsg)
+	}
+	newUser.Username = NormalizeUsername(newUser.Username)
+	if err := ValidateUsername(newUser.Username); err != nil {
+		return err
 	}
 	return database.Transaction(ctx, func(ctx context.Context) error {
 		if err := database.Database[*modeliamuser.User](ctx).Create(newUser); err != nil {

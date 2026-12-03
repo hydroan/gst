@@ -2,7 +2,6 @@ package serviceiamuser
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/cockroachdb/errors"
 
@@ -64,9 +63,9 @@ func (u *AdminUserPatchService) Patch(ctx *gst.ServiceContext, req *modeliamuser
 	}
 
 	if req.Username != nil {
-		username := strings.TrimSpace(*req.Username)
-		if username == "" {
-			return nil, gst.NewError(http.StatusBadRequest, usernameCannotBeEmptyMsg)
+		username := serviceiamaccount.NormalizeUsername(*req.Username)
+		if err = serviceiamaccount.ValidateUsername(username); err != nil {
+			return nil, err
 		}
 		target.Username = username
 	}

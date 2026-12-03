@@ -23,8 +23,10 @@ const (
 // The credentials a login, a signup or a new password must carry.
 const (
 	usernameRequiredMsg    = "username is required"
+	usernameTooLongMsg     = "username must be at most 50 characters long"
 	passwordRequiredMsg    = "password is required"
-	passwordTooShortMsg    = "password must be at least 6 characters long"
+	passwordTooShortMsg    = "password must be at least 8 characters long"
+	passwordTooLongMsg     = "password must be at most 72 bytes long"
 	passwordsDoNotMatchMsg = "passwords do not match"
 )
 
@@ -32,8 +34,15 @@ const (
 const (
 	tooManySignupAttemptsMsg     = "too many signup attempts"
 	usernameAlreadyExistsMsg     = "username already exists"
+	emailAlreadyInUseMsg         = "email is already in use"
 	failedToCheckExistingUserMsg = "failed to check existing user"
 	failedToCreateUserMsg        = "failed to create user"
+)
+
+// The email address an account is reached at.
+const (
+	emailMustBeValidEmailAddressMsg = "email must be a valid email address"
+	emailTooLongMsg                 = "email must be at most 191 characters long"
 )
 
 // The user a request acts as or on.
@@ -79,14 +88,20 @@ func init() {
 		failedToLogOutMsg:             "退出登录失败",
 
 		usernameRequiredMsg:    "用户名不能为空",
+		usernameTooLongMsg:     "用户名长度不能超过 50 个字符",
 		passwordRequiredMsg:    "密码不能为空",
-		passwordTooShortMsg:    "密码长度不能少于 6 个字符",
+		passwordTooShortMsg:    "密码长度不能少于 8 个字符",
+		passwordTooLongMsg:     "密码长度不能超过 72 个字节",
 		passwordsDoNotMatchMsg: "两次输入的密码不一致",
 
 		tooManySignupAttemptsMsg:     "注册尝试次数过多",
 		usernameAlreadyExistsMsg:     "用户名已存在",
+		emailAlreadyInUseMsg:         "邮箱已被使用",
 		failedToCheckExistingUserMsg: "检查用户是否已存在失败",
 		failedToCreateUserMsg:        "创建用户失败",
+
+		emailMustBeValidEmailAddressMsg: "邮箱格式不正确",
+		emailTooLongMsg:                 "邮箱长度不能超过 191 个字符",
 
 		sessionInvalidMsg:            "会话无效",
 		currentUserNotFoundMsg:       "当前用户不存在",
@@ -123,14 +138,20 @@ func init() {
 		failedToLogOutMsg:             "登出失敗",
 
 		usernameRequiredMsg:    "使用者名稱不可為空",
+		usernameTooLongMsg:     "使用者名稱長度不能超過 50 個字元",
 		passwordRequiredMsg:    "密碼不可為空",
-		passwordTooShortMsg:    "密碼長度不能少於 6 個字元",
+		passwordTooShortMsg:    "密碼長度不能少於 8 個字元",
+		passwordTooLongMsg:     "密碼長度不能超過 72 個位元組",
 		passwordsDoNotMatchMsg: "兩次輸入的密碼不一致",
 
 		tooManySignupAttemptsMsg:     "註冊嘗試次數過多",
 		usernameAlreadyExistsMsg:     "使用者名稱已存在",
+		emailAlreadyInUseMsg:         "電子信箱已被使用",
 		failedToCheckExistingUserMsg: "檢查使用者是否已存在失敗",
 		failedToCreateUserMsg:        "建立使用者失敗",
+
+		emailMustBeValidEmailAddressMsg: "電子信箱格式不正確",
+		emailTooLongMsg:                 "電子信箱長度不能超過 191 個字元",
 
 		sessionInvalidMsg:            "工作階段無效",
 		currentUserNotFoundMsg:       "目前的使用者不存在",

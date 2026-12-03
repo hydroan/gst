@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -40,7 +42,8 @@ var (
 
 func TestAccountSignup(t *testing.T) {
 	t.Run("signup", func(t *testing.T) {
-		user := accountSignupUserWithEmail(t, "acct_signup", "12345678", "Acct.Signup@Example.COM")
+		email := accountEmail("Acct.Signup")
+		user := accountSignupUserWithEmail(t, "acct_signup", "12345678", email)
 
 		require.NotEmpty(t, user.UserID)
 		require.NotEmpty(t, user.Username)
@@ -50,9 +53,82 @@ func TestAccountSignup(t *testing.T) {
 		require.False(t, credential.MustChangePassword)
 
 		identity := accountRequireEmailIdentity(t, user.UserID)
-		require.Equal(t, "Acct.Signup@Example.COM", identity.Email)
-		require.Equal(t, "acct.signup@example.com", identity.NormalizedEmail)
+		require.Equal(t, email, identity.Email)
+		require.Equal(t, strings.ToLower(email), identity.NormalizedEmail)
 		require.Nil(t, identity.VerifiedAt)
+	})
+
+	// A username is held to one rule wherever an account is made: the
+	// whitespace around it dropped, there is one, and it holds at most the 50
+	// characters its column keeps, counted in characters rather than bytes.
+	t.Run("holds_the_username_to_the_rule", func(t *testing.T) {
+		unique := strconv.FormatInt(time.Now().UnixNano(), 10)
+		longest := strings.Repeat("名", 50-len(unique)) + unique
+
+		rsp, err := accountNewClient(t).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, accountSignupReq(" "+longest+"\t", "12345678", ""))
+		require.NoError(t, err)
+		require.Equal(t, longest, rsp.Username)
+
+		for _, tt := range []struct {
+			username string
+			wantMsg  string
+		}{
+			{"名" + longest, "username must be at most 50 characters long"},
+			{" \t ", "username is required"},
+		} {
+			_, err = accountNewClient(t).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, accountSignupReq(tt.username, "12345678", ""))
+			testutil.RequireError(t, err, http.StatusBadRequest, tt.wantMsg)
+		}
+	})
+
+	// A password is held to its bounds wherever one is set: at least eight
+	// characters, and at most the 72 bytes bcrypt hashes.
+	t.Run("holds_the_password_to_its_bounds", func(t *testing.T) {
+		for password, wantMsg := range map[string]string{
+			"1234567":               "password must be at least 8 characters long",
+			strings.Repeat("密", 25): "password must be at most 72 bytes long",
+		} {
+			_, err := accountNewClient(t).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, accountSignupReq(accountNobody(), password, ""))
+			testutil.RequireError(t, err, http.StatusBadRequest, wantMsg)
+		}
+	})
+
+	// An email of nothing but whitespace is none, and another is held to the
+	// rule of an address of at most the 191 characters its columns keep. A
+	// refused one leaves no account behind.
+	t.Run("holds_the_email_to_the_rule", func(t *testing.T) {
+		user := accountSignupUserWithEmail(t, "acct_signup_blank_email", "12345678", " \t ")
+		accountRequireNoEmailIdentity(t, user.UserID)
+
+		// The 191 are characters, as the columns count them, however many
+		// bytes they take.
+		for _, longest := range []string{accountAddressOfLength(191, "a"), accountAddressOfLength(191, "名")} {
+			user = accountSignupUserWithEmail(t, "acct_signup_longest_email", "12345678", longest)
+			require.Equal(t, longest, accountRequireEmailIdentity(t, user.UserID).Email)
+		}
+
+		for email, wantMsg := range map[string]string{
+			"not-an-address":                 "email must be a valid email address",
+			"Sample <user@example.com>":      "email must be a valid email address",
+			accountAddressOfLength(192, "a"): "email must be at most 191 characters long",
+		} {
+			username := accountNobody()
+			_, err := accountNewClient(t).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, accountSignupReq(username, "12345678", email))
+			testutil.RequireError(t, err, http.StatusBadRequest, wantMsg)
+			accountRequireNoUser(t, username)
+		}
+	})
+
+	// An email another account has is refused with a sentence of its own,
+	// whatever case it is written in, and the account is not made.
+	t.Run("refuses_an_email_in_use", func(t *testing.T) {
+		email := accountEmail("acct.signup.taken")
+		accountSignupUserWithEmail(t, "acct_signup_email_owner", "12345678", email)
+
+		username := accountNobody()
+		_, err := accountNewClient(t).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, accountSignupReq(username, "12345678", strings.ToUpper(email)))
+		testutil.RequireError(t, err, http.StatusConflict, "email is already in use")
+		accountRequireNoUser(t, username)
 	})
 
 	// The route is public and writes a user at every success, so an address
@@ -96,7 +172,8 @@ func TestAccountLogin(t *testing.T) {
 	})
 
 	t.Run("returns_authenticated_session", func(t *testing.T) {
-		user := accountSignupUserWithEmail(t, "acct_login_response", "12345678", "Acct.Login@Example.COM")
+		email := accountEmail("Acct.Login")
+		user := accountSignupUserWithEmail(t, "acct_login_response", "12345678", email)
 
 		cli := accountNewClient(t)
 
@@ -114,7 +191,7 @@ func TestAccountLogin(t *testing.T) {
 		require.True(t, rsp.Session.ExpiresAt.After(rsp.ServerTime))
 		require.Equal(t, user.UserID, rsp.Principal.UserID)
 		require.Equal(t, user.Username, rsp.Principal.Username)
-		require.Equal(t, "Acct.Login@Example.COM", rsp.Principal.Email)
+		require.Equal(t, email, rsp.Principal.Email)
 		require.False(t, rsp.Principal.MustChangePassword)
 	})
 
@@ -369,6 +446,38 @@ func TestAccountLogin(t *testing.T) {
 		// An address of another /64 is another client.
 		require.NotEmpty(t, accountLoginUser(t, &user, user.Password))
 	})
+
+	// The whitespace around a username is dropped at login, as where the
+	// account was made.
+	t.Run("drops_the_whitespace_around_the_username", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_padded", "12345678")
+		_, sessionID := accountLoginClient(t, " "+user.Username+"\t", user.Password)
+		require.NotEmpty(t, sessionID)
+	})
+
+	// A disabled or locked account is told so only to whoever proves its
+	// password. Anyone else gets the reply every failed attempt gets, and the
+	// attempt counts as one, so a name and a guess tell nothing of the account.
+	t.Run("tells_the_status_only_to_whoever_proves_the_password", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_status", "12345678")
+		stored := userLoadByUsername(t, user.Username)
+
+		for status, wantMsg := range map[modeliamuser.UserStatus]string{
+			modeliamuser.UserStatusInactive: "account disabled",
+			modeliamuser.UserStatusLocked:   "account locked",
+		} {
+			stored.Status = status
+			require.NoError(t, database.Database[*modeliamuser.User](t.Context()).WithoutHook().WithSelect(colUsername, colUserStatus).Update(stored))
+
+			accountRequireLoginRejected(t, user.Username, "wrong-password")
+			_, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+				Username: user.Username,
+				Password: user.Password,
+			})
+			testutil.RequireError(t, err, http.StatusForbidden, wantMsg)
+		}
+		require.Equal(t, int64(2), serviceiamsession.Store.LoginFailures(t.Context(), "", user.Username))
+	})
 }
 
 // The limits IAM ships with, which the tests run under: a failed login is
@@ -433,28 +542,55 @@ func TestAccountSeededCredentialLogsIn(t *testing.T) {
 	accountRequireLoginRejected(t, username, "87654321")
 }
 
-// TestAccountCreateAccountLogsIn covers CreateAccount, the way a project
-// writes a baseline account, and iamtest.Login, the way a project's tests log
-// one in: the user row gets its id on insert, the account logs in with the
-// password written and no other, the must-change flag the credential was
-// created with reaches the principal, and a nil user is refused.
-func TestAccountCreateAccountLogsIn(t *testing.T) {
+// TestAccountCreateAccount covers CreateAccount, the way a project writes a
+// baseline account, and iamtest.Login, the way a project's tests log one in.
+func TestAccountCreateAccount(t *testing.T) {
 	ctx := context.Background()
-	username := fmt.Sprintf("acct_created_%d", time.Now().UnixNano())
-	user := &modeliamuser.User{Username: username, Status: modeliamuser.UserStatusActive}
-	require.NoError(t, serviceiamaccount.CreateAccount(ctx, user, "12345678", true))
-	require.NotEmpty(t, user.ID, "the insert has to hand the id back")
 
-	account := iamtest.Login(t, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
-	require.Equal(t, user.ID, account.UserID)
-	require.Equal(t, username, account.Username)
-	require.NotEmpty(t, account.SessionID)
-	rsp, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
-	require.NoError(t, err)
-	require.True(t, rsp.Principal.MustChangePassword, "the flag the credential was created with has to reach the principal")
+	// The user row gets its id on insert, the account logs in with the
+	// password written and no other, the must-change flag the credential was
+	// created with reaches the principal, and a nil user is refused.
+	t.Run("logs_in", func(t *testing.T) {
+		username := fmt.Sprintf("acct_created_%d", time.Now().UnixNano())
+		user := &modeliamuser.User{Username: username, Status: modeliamuser.UserStatusActive}
+		require.NoError(t, serviceiamaccount.CreateAccount(ctx, user, "12345678", true))
+		require.NotEmpty(t, user.ID, "the insert has to hand the id back")
 
-	accountRequireLoginRejected(t, username, "87654321")
-	require.Error(t, serviceiamaccount.CreateAccount(ctx, nil, "12345678", false))
+		account := iamtest.Login(t, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
+		require.Equal(t, user.ID, account.UserID)
+		require.Equal(t, username, account.Username)
+		require.NotEmpty(t, account.SessionID)
+		rsp, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{Username: username, Password: "12345678"})
+		require.NoError(t, err)
+		require.True(t, rsp.Principal.MustChangePassword, "the flag the credential was created with has to reach the principal")
+
+		accountRequireLoginRejected(t, username, "87654321")
+		require.Error(t, serviceiamaccount.CreateAccount(ctx, nil, "12345678", false))
+	})
+
+	// The username is held to the rule a signup's is: written without the
+	// whitespace around it, and refused when none is left or it holds more
+	// than the 50 characters its column keeps.
+	t.Run("holds_the_username_to_the_rule", func(t *testing.T) {
+		username := fmt.Sprintf("acct_created_padded_%d", time.Now().UnixNano())
+		user := &modeliamuser.User{Username: " " + username + "\t", Status: modeliamuser.UserStatusActive}
+		require.NoError(t, serviceiamaccount.CreateAccount(ctx, user, "12345678", false))
+		require.Equal(t, username, user.Username)
+		require.Equal(t, user.ID, userLoadByUsername(t, username).ID)
+
+		for _, tt := range []struct {
+			username string
+			wantMsg  string
+		}{
+			{" \t ", "username is required"},
+			{strings.Repeat("a", 51), "username must be at most 50 characters long"},
+		} {
+			var refusal *gst.Error
+			require.ErrorAs(t, serviceiamaccount.CreateAccount(ctx, &modeliamuser.User{Username: tt.username}, "12345678", false), &refusal)
+			require.Equal(t, http.StatusBadRequest, refusal.Status())
+			require.Equal(t, tt.wantMsg, refusal.Msg())
+		}
+	})
 }
 
 func TestAccountLogout(t *testing.T) {
@@ -703,9 +839,9 @@ func TestAccountChangePassword(t *testing.T) {
 
 		_, err := cli.Post[modeliamaccount.ChangePasswordRsp](t.Context(), changepasswordPath, modeliamaccount.ChangePasswordReq{
 			OldPassword: invalidUser.Password,
-			NewPassword: "12345",
+			NewPassword: "1234567",
 		})
-		testutil.RequireError(t, err, http.StatusBadRequest, "password must be at least 6 characters long")
+		testutil.RequireError(t, err, http.StatusBadRequest, "password must be at least 8 characters long")
 	})
 
 	t.Run("succeeds_when_current_session_snapshot_is_unreadable", func(t *testing.T) {
@@ -885,9 +1021,9 @@ func TestAccountResetPassword(t *testing.T) {
 
 		_, err := cli.Post[modeliamaccount.ResetPasswordRsp](t.Context(), resetpasswordPath, modeliamaccount.ResetPasswordReq{
 			UserID:      invalidVictim.UserID,
-			NewPassword: "12345",
+			NewPassword: "1234567",
 		})
-		testutil.RequireError(t, err, http.StatusBadRequest, "password must be at least 6 characters long")
+		testutil.RequireError(t, err, http.StatusBadRequest, "password must be at least 8 characters long")
 	})
 
 	t.Run("missing_target_returns_not_found", func(t *testing.T) {
@@ -1018,6 +1154,51 @@ func accountSignupUserWithEmail(t *testing.T, prefix, password, email string) ac
 	user.UserID = rsp.UserID
 
 	return user
+}
+
+// accountSignupReq returns the signup of username with password, typed the
+// same both times, and email.
+func accountSignupReq(username, password, email string) modeliamaccount.SignupReq {
+	return modeliamaccount.SignupReq{Username: username, Password: password, RePassword: password, Email: email}
+}
+
+// accountEmail returns an address no other call returns, local and a number
+// at a domain written in capitals: the address an identity keeps as it was
+// sent and the one it is looked up by tell apart.
+func accountEmail(local string) string {
+	return fmt.Sprintf("%s.%d@Example.COM", local, time.Now().UnixNano())
+}
+
+// accountAddressOfLength returns an address of length characters, for a
+// length from 134 to 196, that no other call returns: a local part of 64
+// characters, letter repeated up to a number, and a domain of labels of at
+// most the 63 characters a label holds.
+func accountAddressOfLength(length int, letter string) string {
+	unique := strconv.FormatInt(time.Now().UnixNano(), 10)
+	local := strings.Repeat(letter, 64-len(unique)) + unique
+	return local + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", length-133) + ".com"
+}
+
+// accountRequireNoUser asserts no account is stored under username.
+func accountRequireNoUser(t *testing.T, username string) {
+	t.Helper()
+
+	users := make([]*modeliamuser.User, 0)
+	require.NoError(t, database.Database[*modeliamuser.User](context.Background()).
+		WithQuery(&modeliamuser.User{Username: username}).
+		List(&users))
+	require.Empty(t, users)
+}
+
+// accountRequireNoEmailIdentity asserts the user has no email identity.
+func accountRequireNoEmailIdentity(t *testing.T, userID string) {
+	t.Helper()
+
+	identities := make([]*modeliamaccount.EmailIdentity, 0)
+	require.NoError(t, database.Database[*modeliamaccount.EmailIdentity](context.Background()).
+		WithQuery(&modeliamaccount.EmailIdentity{UserID: userID}).
+		List(&identities))
+	require.Empty(t, identities)
 }
 
 func accountRequirePasswordCredential(t *testing.T, userID string) *modeliamaccount.PasswordCredential {

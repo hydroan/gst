@@ -5,12 +5,24 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
+	"github.com/go-playground/validator/v10"
 	"github.com/hydroan/gst"
 	"github.com/hydroan/gst/database"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 )
+
+// maxEmailLength is the most characters an email address holds: the width of
+// the columns email_identities keeps one in (see
+// modeliamaccount.EmailIdentity), which MySQL and PostgreSQL count in
+// characters.
+const maxEmailLength = 191
+
+// addressRules judges an address by the rules of go-playground/validator,
+// the library a binding tag is read by.
+var addressRules = validator.New()
 
 // NewEmailIdentity creates the primary email identity for the given IAM user.
 func NewEmailIdentity(userID, email string) (*modeliamaccount.EmailIdentity, error) {
@@ -78,8 +90,10 @@ func ApplyEmailIdentityVerification(identity *modeliamaccount.EmailIdentity, ver
 	return nil
 }
 
-// ApplyEmailIdentityChange replaces the email address and marks the new address
-// as verified.
+// ApplyEmailIdentityChange replaces the email address of identity and, at a
+// changedAt that is not zero, marks the new address verified then. The address
+// is held to the rule a binding tag names email and to at most 191
+// characters; the error refusing one is the answer to give the client.
 func ApplyEmailIdentityChange(identity *modeliamaccount.EmailIdentity, newEmail string, changedAt time.Time) error {
 	if identity == nil {
 		return errors.New("email identity is required")
@@ -89,6 +103,12 @@ func ApplyEmailIdentityChange(identity *modeliamaccount.EmailIdentity, newEmail 
 	normalizedEmail := NormalizeEmailIdentity(newEmail)
 	if normalizedEmail == "" {
 		return errors.New("email is required")
+	}
+	if addressRules.Var(displayEmail, "email") != nil {
+		return gst.NewError(http.StatusBadRequest, emailMustBeValidEmailAddressMsg)
+	}
+	if utf8.RuneCountInString(displayEmail) > maxEmailLength {
+		return gst.NewError(http.StatusBadRequest, emailTooLongMsg)
 	}
 
 	identity.Email = displayEmail

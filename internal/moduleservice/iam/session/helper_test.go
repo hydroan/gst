@@ -37,3 +37,13 @@ func TestIAMSectionLoadsWithItsDefaults(t *testing.T) {
 	require.NoError(t, section.Validate())
 	require.Equal(t, 30*time.Second, serviceiamsession.GetSessionUserStateTTL())
 }
+
+// TestSetSessionExpirationRefusesALifetimeThatIsNotPositive pins that the
+// lifetime a project sets while it registers the module is one a session can
+// have: zero and less stop the start rather than leave the configured one in
+// force.
+func TestSetSessionExpirationRefusesALifetimeThatIsNotPositive(t *testing.T) {
+	for _, lifetime := range []time.Duration{0, -time.Second} {
+		require.Panics(t, func() { serviceiamsession.SetSessionExpiration(lifetime) }, lifetime.String())
+	}
+}

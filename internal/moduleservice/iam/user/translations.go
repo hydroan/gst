@@ -8,7 +8,6 @@ import "github.com/hydroan/gst/i18n"
 
 // Creating a user.
 const (
-	usernameRequiredMsg             = "username is required"
 	usernameOrEmailAlreadyExistsMsg = "username or email already exists"
 	failedToCreateUserMsg           = "failed to create user"
 )
@@ -16,7 +15,6 @@ const (
 // Reading and changing a user.
 const (
 	userIDRequiredMsg           = "user id is required"
-	usernameCannotBeEmptyMsg    = "username cannot be empty"
 	usernameAlreadyExistsMsg    = "username already exists"
 	noUpdatableFieldProvidedMsg = "no updatable field provided"
 	invalidStatusMsg            = "invalid status: must be active, inactive, or locked"
@@ -38,12 +36,10 @@ const (
 // init registers the translations of the sentences above.
 func init() {
 	i18n.Register(i18n.Chinese, map[string]string{
-		usernameRequiredMsg:             "用户名不能为空",
 		usernameOrEmailAlreadyExistsMsg: "用户名或邮箱已存在",
 		failedToCreateUserMsg:           "创建用户失败",
 
 		userIDRequiredMsg:           "用户 ID 不能为空",
-		usernameCannotBeEmptyMsg:    "用户名不能为空",
 		usernameAlreadyExistsMsg:    "用户名已存在",
 		noUpdatableFieldProvidedMsg: "没有提供可更新的字段",
 		invalidStatusMsg:            "状态无效：只能是 active、inactive 或 locked",
@@ -56,12 +52,10 @@ func init() {
 		failedToLoadPasswordCredentialsMsg: "加载密码凭证失败",
 	})
 	i18n.Register(i18n.TraditionalChinese, map[string]string{
-		usernameRequiredMsg:             "使用者名稱不可為空",
 		usernameOrEmailAlreadyExistsMsg: "使用者名稱或電子信箱已存在",
 		failedToCreateUserMsg:           "建立使用者失敗",
 
 		userIDRequiredMsg:           "使用者 ID 不可為空",
-		usernameCannotBeEmptyMsg:    "使用者名稱不可為空",
 		usernameAlreadyExistsMsg:    "使用者名稱已存在",
 		noUpdatableFieldProvidedMsg: "沒有提供可更新的欄位",
 		invalidStatusMsg:            "狀態無效：只能是 active、inactive 或 locked",

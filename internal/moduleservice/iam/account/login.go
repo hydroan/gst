@@ -25,12 +25,13 @@ type LoginService struct {
 
 // Create authenticates an IAM account and creates a new session.
 //
-// The local login path verifies username, password, and account status before
-// creating the session.
+// The local login path verifies the username and the password, then the
+// account status, before creating the session.
 func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.LoginReq) (rsp *modeliamaccount.LoginRsp, err error) {
 	log := l.WithContext(ctx, ctx.Phase())
 	// Validate input
-	if req.Username == "" {
+	requested := NormalizeUsername(req.Username)
+	if requested == "" {
 		return nil, gst.NewError(http.StatusBadRequest, usernameRequiredMsg)
 	}
 	if req.Password == "" {
@@ -47,7 +48,7 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 	defer func() {
 		event := authn.LoginEvent{
 			Kind:           authn.LoginEventFailed,
-			Username:       req.Username,
+			Username:       requested,
 			TenantID:       strings.TrimSpace(req.TenantID),
 			ClientIP:       ctx.ClientIP(),
 			UserAgent:      ctx.UserAgent(),
@@ -78,14 +79,14 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 
 	// Find user by username
 	users := make([]*modeliamuser.User, 0)
-	if err = database.Database[*modeliamuser.User](ctx).WithLimit(1).WithQuery(&modeliamuser.User{Username: req.Username}).List(&users); err != nil {
+	if err = database.Database[*modeliamuser.User](ctx).WithLimit(1).WithQuery(&modeliamuser.User{Username: requested}).List(&users); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
 	}
 	// Failed logins are counted under the name the account is stored with,
 	// so that a spelling a database collation takes for the same name gets
 	// no count of its own, and under the name asked for when there is no
 	// such account.
-	username := req.Username
+	username := requested
 	if len(users) > 0 {
 		targetUser = users[0]
 		username = targetUser.Username
@@ -104,14 +105,6 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 		return nil, gst.NewError(http.StatusUnauthorized, invalidUsernameOrPasswordMsg)
 	}
 
-	// Check if user is enabled
-	if targetUser.Status == modeliamuser.UserStatusInactive {
-		return nil, gst.NewError(http.StatusForbidden, accountDisabledMsg)
-	}
-	if targetUser.Status == modeliamuser.UserStatusLocked {
-		return nil, gst.NewError(http.StatusForbidden, accountLockedMsg)
-	}
-
 	credential, err := LoadPasswordCredential(ctx, targetUser.ID)
 	if err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
@@ -121,6 +114,15 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 	if err = VerifyPasswordCredential(ctx, credential, req.Password); err != nil {
 		recordLoginFailure(ctx, address, username, true)
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
+	}
+	// The status of the account is told only to whoever proved its password:
+	// told before, it would answer anyone naming the account that it exists,
+	// and that it is disabled or locked.
+	if targetUser.Status == modeliamuser.UserStatusInactive {
+		return nil, gst.NewError(http.StatusForbidden, accountDisabledMsg)
+	}
+	if targetUser.Status == modeliamuser.UserStatusLocked {
+		return nil, gst.NewError(http.StatusForbidden, accountLockedMsg)
 	}
 	// Resolved for every login, not only the ones that name a tenant: the
 	// principal in the response reports it, and it is what exempts a system
@@ -196,7 +198,7 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 
 	serviceiamsession.SetCookie(ctx, sessionID, expire)
 
-	log.Infoz("user logged in successfully", zap.String("username", req.Username), zap.String("user_id", targetUser.ID))
+	log.Infoz("user logged in successfully", zap.String("username", username), zap.String("user_id", targetUser.ID))
 
 	email := ""
 	emailIdentity, err := LoadEmailIdentity(ctx, targetUser.ID)

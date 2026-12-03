@@ -87,11 +87,12 @@ func GetSessionUserStateTTL() time.Duration {
 	return config.Get[iamconfig.IAM]().SessionUserStateTTL
 }
 
-// SetSessionExpiration sets the session expiration time for iam module.
-// This function should be called during module registration.
+// SetSessionExpiration sets the session lifetime GetSessionExpiration answers
+// with in place of the configured one. It is called while the module is
+// registered, at the start, and panics on a lifetime that is not positive.
 func SetSessionExpiration(expiration time.Duration) {
-	if expiration < 0 {
-		panic(errors.New("SessionExpiration must be greater than 0"))
+	if expiration <= 0 {
+		panic(errors.Newf("iam: the session expiration must be greater than 0, got %s", expiration))
 	}
 
 	sessionExpirationMu.Lock()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst"
@@ -14,7 +15,15 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-const minAccountPasswordLength = 6
+// The bounds of a password, each in the unit that binds it. The least is in
+// characters, the Unicode code points NIST SP 800-63B counts the length of a
+// password in. The most is in bytes: bcrypt hashes at most 72 bytes of a
+// password, and x/crypto/bcrypt refuses a longer one only when asked to hash
+// it, exporting no bound to hold one to beforehand.
+const (
+	minAccountPasswordLength = 8
+	maxAccountPasswordBytes  = 72
+)
 
 // Column references for the narrow credential writes in this package; module
 // sources carry no generated Cols vars, so the references are declared once
@@ -50,8 +59,11 @@ func validateNewAccountPassword(password string) error {
 	if password == "" {
 		return gst.NewError(http.StatusBadRequest, newPasswordRequiredMsg)
 	}
-	if len(password) < minAccountPasswordLength {
+	if utf8.RuneCountInString(password) < minAccountPasswordLength {
 		return gst.NewError(http.StatusBadRequest, passwordTooShortMsg)
+	}
+	if len(password) > maxAccountPasswordBytes {
+		return gst.NewError(http.StatusBadRequest, passwordTooLongMsg)
 	}
 	return nil
 }

@@ -36,9 +36,9 @@ type AdminUserCreateService struct {
 func (u *AdminUserCreateService) Create(ctx *gst.ServiceContext, req *modeliamuser.AdminUserCreateReq) (rsp *modeliamuser.AdminUserCreateRsp, err error) {
 	log := u.WithContext(ctx, ctx.Phase())
 
-	username := strings.TrimSpace(req.Username)
-	if username == "" {
-		return nil, gst.NewError(http.StatusBadRequest, usernameRequiredMsg)
+	username := serviceiamaccount.NormalizeUsername(req.Username)
+	if err = serviceiamaccount.ValidateUsername(username); err != nil {
+		return nil, err
 	}
 
 	actor, err := serviceiamaccount.LoadActor(ctx)

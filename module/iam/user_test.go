@@ -2,8 +2,12 @@ package iam_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
@@ -27,8 +31,12 @@ var (
 
 func TestAdminUserList(t *testing.T) {
 	rootSessionID := accountLoginRoot(t)
-	user := accountSignupUserWithEmail(t, "admin_user_list", "12345678", "admin.user.list@example.com")
-	fuzzyUser := accountSignupUserWithEmail(t, "admin_user_list_fuzzy_match", "12345678", "admin.user.list.fuzzy@example.com")
+	// The names the filters below look for share a part no earlier run of the
+	// test wrote, so that the users such a run left behind are not found.
+	run := "user_list_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	userEmail := accountEmail("admin.user.list")
+	user := accountSignupUserWithEmail(t, run, "12345678", userEmail)
+	fuzzyUser := accountSignupUserWithEmail(t, run+"_fuzzy", "12345678", accountEmail("admin.user.list.fuzzy"))
 	actor := accountSignupUser(t, "admin_user_list_actor", "12345678")
 	actor.SessionID = accountLoginUser(t, &actor, actor.Password)
 
@@ -42,7 +50,7 @@ func TestAdminUserList(t *testing.T) {
 		view := requireAdminUserView(t, list.Items, user.UserID)
 		require.Equal(t, user.UserID, view.ID)
 		require.Equal(t, user.Username, view.Username)
-		require.Equal(t, "admin.user.list@example.com", view.Email)
+		require.Equal(t, userEmail, view.Email)
 		require.Equal(t, modeliamuser.UserStatusActive, view.Status)
 		require.NotZero(t, view.CreatedAt)
 	})
@@ -61,7 +69,7 @@ func TestAdminUserList(t *testing.T) {
 
 		// The substring alone matches nothing, because it is not the username.
 		list, err = cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username", "fuzzy_match"))
+			client.WithQuery("username", run+"_fuzzy"))
 		require.NoError(t, err)
 		require.Zero(t, list.Total)
 	})
@@ -70,7 +78,7 @@ func TestAdminUserList(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
 		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", "fuzzy_match"))
+			client.WithQuery("username[like]", run+"_fuzzy"))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Len(t, list.Items, 1)
@@ -83,13 +91,13 @@ func TestAdminUserList(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
 		descending, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", "admin_user_list"),
+			client.WithQuery("username[like]", run),
 			client.WithQuery("_sort_by", "username desc"))
 		require.NoError(t, err)
 		require.GreaterOrEqual(t, len(descending.Items), 2)
 
 		ascending, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", "admin_user_list"),
+			client.WithQuery("username[like]", run),
 			client.WithQuery("_sort_by", "username asc"))
 		require.NoError(t, err)
 		require.Len(t, ascending.Items, len(descending.Items))
@@ -118,7 +126,8 @@ func TestAdminUserList(t *testing.T) {
 
 func TestAdminUserGet(t *testing.T) {
 	rootSessionID := accountLoginRoot(t)
-	user := accountSignupUserWithEmail(t, "admin_user_get", "12345678", "admin.user.get@example.com")
+	userEmail := accountEmail("admin.user.get")
+	user := accountSignupUserWithEmail(t, "admin_user_get", "12345678", userEmail)
 	actor := accountSignupUser(t, "admin_user_get_actor", "12345678")
 	actor.SessionID = accountLoginUser(t, &actor, actor.Password)
 
@@ -129,7 +138,7 @@ func TestAdminUserGet(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, user.UserID, got.User.ID)
 		require.Equal(t, user.Username, got.User.Username)
-		require.Equal(t, "admin.user.get@example.com", got.User.Email)
+		require.Equal(t, userEmail, got.User.Email)
 		require.Equal(t, modeliamuser.UserStatusActive, got.User.Status)
 		require.NotZero(t, got.User.CreatedAt)
 	})
@@ -345,16 +354,19 @@ func TestAdminUserCreate(t *testing.T) {
 	rootSessionID := accountLoginRoot(t)
 	actor := accountSignupUser(t, "admin_user_create_actor", "12345678")
 	actor.SessionID = accountLoginUser(t, &actor, actor.Password)
+	// The name the first subtest creates and a later one finds taken.
+	taken := fmt.Sprintf("admin_user_create_target_%d", time.Now().UnixNano())
 
 	t.Run("creates_a_user_that_can_sign_in", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
-		username := "admin_user_create_target"
+		username := taken
 		password := "created-pass9"
+		email := accountEmail("admin.user.create")
 
 		created, err := cli.Post[modeliamuser.AdminUserCreateRsp](t.Context(), adminUsersPath, modeliamuser.AdminUserCreateReq{
 			Username: username,
 			Password: password,
-			Email:    "admin.user.create@example.com",
+			Email:    email,
 			// Opted out so the account is usable straight away; the default is
 			// covered by the subtest below.
 			MustChangePassword: new(false),
@@ -362,7 +374,7 @@ func TestAdminUserCreate(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, created.User.ID)
 		require.Equal(t, username, created.User.Username)
-		require.Equal(t, "admin.user.create@example.com", created.User.Email)
+		require.Equal(t, email, created.User.Email)
 		require.Equal(t, modeliamuser.UserStatusActive, created.User.Status)
 		require.False(t, created.User.MustChangePassword)
 
@@ -376,7 +388,7 @@ func TestAdminUserCreate(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
 		created, err := cli.Post[modeliamuser.AdminUserCreateRsp](t.Context(), adminUsersPath, modeliamuser.AdminUserCreateReq{
-			Username: "admin_user_create_must_change",
+			Username: fmt.Sprintf("admin_user_create_must_change_%d", time.Now().UnixNano()),
 			Password: "created-pass9",
 		})
 		require.NoError(t, err)
@@ -388,7 +400,7 @@ func TestAdminUserCreate(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
 		_, err := cli.Post[modeliamuser.AdminUserCreateRsp](t.Context(), adminUsersPath, modeliamuser.AdminUserCreateReq{
-			Username: "admin_user_create_target",
+			Username: taken,
 			Password: "created-pass9",
 		})
 		testutil.RequireError(t, err, http.StatusConflict)
@@ -422,6 +434,34 @@ func TestAdminUserCreate(t *testing.T) {
 		require.Zero(t, list.Total)
 	})
 
+	// The username and the email are held to the rules a signup's are, and a
+	// request they refuse leaves nothing behind.
+	t.Run("holds_the_username_and_the_email_to_their_rules", func(t *testing.T) {
+		cli := accountSessionClient(t, rootSessionID)
+
+		for _, tt := range []struct {
+			req     modeliamuser.AdminUserCreateReq
+			wantMsg string
+		}{
+			{
+				req:     modeliamuser.AdminUserCreateReq{Username: strings.Repeat("a", 51), Password: "created-pass9"},
+				wantMsg: "username must be at most 50 characters long",
+			},
+			{
+				req: modeliamuser.AdminUserCreateReq{
+					Username: fmt.Sprintf("admin_user_create_unaddressed_%d", time.Now().UnixNano()),
+					Password: "created-pass9",
+					Email:    "not-an-address",
+				},
+				wantMsg: "email must be a valid email address",
+			},
+		} {
+			_, err := cli.Post[modeliamuser.AdminUserCreateRsp](t.Context(), adminUsersPath, tt.req)
+			testutil.RequireError(t, err, http.StatusBadRequest, tt.wantMsg)
+			accountRequireNoUser(t, tt.req.Username)
+		}
+	})
+
 	t.Run("forbidden_without_admin_permission", func(t *testing.T) {
 		cli := accountSessionClient(t, actor.SessionID)
 
@@ -441,7 +481,7 @@ func TestAdminUserPatchUsername(t *testing.T) {
 
 	t.Run("renames_a_user", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
-		renamed := "admin_user_renamed"
+		renamed := fmt.Sprintf("admin_user_renamed_%d", time.Now().UnixNano())
 
 		rsp, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(target.UserID), modeliamuser.AdminUserPatchReq{
 			Username: &renamed,
@@ -467,6 +507,30 @@ func TestAdminUserPatchUsername(t *testing.T) {
 		_, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(target.UserID), modeliamuser.AdminUserPatchReq{
 			Username: &empty,
 		})
-		testutil.RequireError(t, err, http.StatusBadRequest)
+		testutil.RequireError(t, err, http.StatusBadRequest, "username is required")
+	})
+
+	// The whitespace around the new name is dropped, as where an account is
+	// made.
+	t.Run("drops_the_whitespace_around_the_username", func(t *testing.T) {
+		cli := accountSessionClient(t, rootSessionID)
+		renamed := fmt.Sprintf("admin_user_padded_%d", time.Now().UnixNano())
+		padded := " " + renamed + "\t"
+
+		rsp, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(target.UserID), modeliamuser.AdminUserPatchReq{
+			Username: &padded,
+		})
+		require.NoError(t, err)
+		require.Equal(t, renamed, rsp.User.Username)
+	})
+
+	t.Run("rejects_a_username_longer_than_its_column_keeps", func(t *testing.T) {
+		cli := accountSessionClient(t, rootSessionID)
+		tooLong := strings.Repeat("a", 51)
+
+		_, err := cli.Patch[modeliamuser.AdminUserPatchRsp](t.Context(), adminUserPath(target.UserID), modeliamuser.AdminUserPatchReq{
+			Username: &tooLong,
+		})
+		testutil.RequireError(t, err, http.StatusBadRequest, "username must be at most 50 characters long")
 	})
 }

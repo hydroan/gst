@@ -3,6 +3,7 @@ package serviceiamaccount
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
@@ -39,8 +40,9 @@ func (s *SignupService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Sig
 	}
 
 	// Validate input
-	if req.Username == "" {
-		return nil, gst.NewError(http.StatusBadRequest, usernameRequiredMsg)
+	username := NormalizeUsername(req.Username)
+	if err = ValidateUsername(username); err != nil {
+		return nil, err
 	}
 	if req.Password == "" {
 		return nil, gst.NewError(http.StatusBadRequest, passwordRequiredMsg)
@@ -48,13 +50,16 @@ func (s *SignupService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Sig
 	if req.Password != req.RePassword {
 		return nil, gst.NewError(http.StatusBadRequest, passwordsDoNotMatchMsg)
 	}
-	if len(req.Password) < 6 {
-		return nil, gst.NewError(http.StatusBadRequest, passwordTooShortMsg)
+	if err = validateNewAccountPassword(req.Password); err != nil {
+		return nil, err
 	}
+	// An email of nothing but whitespace is none, as it is to an
+	// administrator creating the account.
+	email := strings.TrimSpace(req.Email)
 
 	// Check if username already exists
 	existingUsers := make([]*modeliamuser.User, 0)
-	if err = database.Database[*modeliamuser.User](ctx).WithLimit(1).WithQuery(&modeliamuser.User{Username: req.Username}).List(&existingUsers); err != nil {
+	if err = database.Database[*modeliamuser.User](ctx).WithLimit(1).WithQuery(&modeliamuser.User{Username: username}).List(&existingUsers); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, failedToCheckExistingUserMsg, err)
 	}
 	if len(existingUsers) > 0 {
@@ -63,10 +68,12 @@ func (s *SignupService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Sig
 
 	// Create new user
 	newUser := &modeliamuser.User{
-		Username: req.Username,
+		Username: username,
 	}
 
-	// Save the user and password credential atomically.
+	// Save the user and password credential atomically. The write a
+	// duplicate key stops tells which value is taken: the user's is its
+	// username, the email identity's its address.
 	if err = database.Transaction(ctx, func(ctx context.Context) error {
 		if createErr := database.Database[*modeliamuser.User](ctx).Create(newUser); createErr != nil {
 			return createErr
@@ -79,23 +86,38 @@ func (s *SignupService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Sig
 		if createErr = database.Database[*modeliamaccount.PasswordCredential](ctx).Create(passwordCredential); createErr != nil {
 			return createErr
 		}
-		if req.Email == "" {
+		if email == "" {
 			return nil
 		}
 
-		emailIdentity, createErr := NewEmailIdentity(newUser.ID, req.Email)
+		emailIdentity, createErr := NewEmailIdentity(newUser.ID, email)
 		if createErr != nil {
 			return createErr
 		}
-		return database.Database[*modeliamaccount.EmailIdentity](ctx).Create(emailIdentity)
+		if createErr = database.Database[*modeliamaccount.EmailIdentity](ctx).Create(emailIdentity); createErr != nil {
+			if errors.Is(createErr, database.ErrDuplicatedKey) {
+				return gst.NewErrorWithCause(http.StatusConflict, emailAlreadyInUseMsg, createErr)
+			}
+			return createErr
+		}
+		return nil
 	}); err != nil {
+		// A refusal made inside, of the email the identity was to keep or of
+		// the address it is already taken by, is the answer the client gets.
+		// Its status and message are rebuilt here rather than passed through,
+		// so this exit is one the service constructed and the cause keeps its
+		// stack.
+		var refusal *gst.Error
+		if errors.As(err, &refusal) {
+			return nil, gst.NewErrorWithCause(refusal.Status(), refusal.Msg(), err)
+		}
 		if errors.Is(err, database.ErrDuplicatedKey) {
 			return nil, gst.NewErrorWithCause(http.StatusConflict, usernameAlreadyExistsMsg, err)
 		}
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, failedToCreateUserMsg, err)
 	}
 
-	log.Infoz("user created successfully", zap.String("username", req.Username), zap.String("user_id", newUser.ID))
+	log.Infoz("user created successfully", zap.String("username", username), zap.String("user_id", newUser.ID))
 
 	return &modeliamaccount.SignupRsp{
 		UserID:   newUser.ID,

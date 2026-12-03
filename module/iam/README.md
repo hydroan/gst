@@ -40,7 +40,7 @@ gg module copy iam
 | `session_user_state_ttl` | `IAM_SESSION_USER_STATE_TTL` | `30s` | 用户状态缓存最多能陈旧多久 |
 | `login_failure_limit` | `IAM_LOGIN_FAILURE_LIMIT` | `5` | 一个地址对一个账号失败几次后被拒；一个账号在所有地址上的合计、一个地址对所有账号的合计，上限各是它的 4 倍 |
 | `login_failure_window` | `IAM_LOGIN_FAILURE_WINDOW` | `15m` | 失败的登录记多久，也就是被拒多久 |
-| `root_password` | `IAM_ROOT_PASSWORD` | 无 | 第一次启动时写入内置 root 账号的口令；没配就不写，已存在的不动 |
+| `root_password` | `IAM_ROOT_PASSWORD` | 无 | 第一次启动时写入内置 root 账号的口令；没配就不写，已存在的不动；每次启动都按下面的口令规则校验，不合规启动失败 |
 
 框架启动时和其余配置一起加载这个段：值读不出来或不合法（时长不大于 0、上限小于 1、窗口不是整毫秒），启动直接失败并点名，
 而不是让第一个用到它的请求失败。启动以后再改环境变量不生效。项目不用为此写任何代码，`gg module copy` 复制过去的也一样。
@@ -49,6 +49,15 @@ gg module copy iam
 不一样启动直接报错。要换值用环境变量或配置文件；升级 gst 后框架改了 `[iam]` 的键或默认值，要重新 `gg module copy iam`。
 
 注册接口没有配置项：一个地址每小时最多尝试 30 次。测试里要建更多账号时用 `CreateAccount` 直接写入，不走注册接口。
+
+## 账号的规则
+
+用户名、口令、邮箱无论从哪里写入（注册、管理员建号与改名、改密码与重置、`CreateAccount`，以及邮箱模块的找回密码与改邮箱），都按下面同一条规则，不合规答 400 并说明是哪一条：
+
+- 用户名去掉首尾空白后不能为空，最多 50 个字符（按字符数，不按字节）。登录时同样先去掉首尾空白。
+- 口令至少 8 个字符（按字符数），最多 72 字节：bcrypt 只用前 72 字节，超过的拒绝而不是截断。
+- 邮箱可以不填，只有空白也算没填。填了就要是邮箱地址（与 binding 的 `email` 规则同一条），最多 191 个字符。已被别的账号使用时答 409，各入口的提示不同：注册答 `email is already in use`，管理员建号答 `username or email already exists`，邮箱模块改邮箱答 `new email is already in use`。
+- 被禁用或锁定的账号，密码验对了才答 403 并说明原因；密码错的照常答 401、照常计一次失败，不透露账号的状态。
 
 ## 部署
 

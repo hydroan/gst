@@ -94,9 +94,9 @@ C -> L : POST /api/login
 L -> R : GET login:failure:address（到上限答 429）
 L -> DB : SELECT users
 L -> R : GET login:failure:pair 与 login:failure:account（到上限答 401）
-L -> L : status 检查
 L -> DB : SELECT password_credentials
 L -> L : bcrypt 比对
+L -> L : status 检查（禁用、锁定答 403）
 L -> L : RBAC 系统角色 + 租户成员校验
 L -> L : authn 二次因子闸门
 L -> R : SET data:sid = 快照, TTL = 会话寿命
@@ -128,6 +128,7 @@ L -> O : NotifyLogin succeeded
 - 计数读不到或写不进时不拦人：Redis 抖一下不该变成谁也登录不了。
 
 对账号的拒绝措辞与密码错误完全一致。说「已锁定」等于回答了一个调用方无权问的问题：这个账号是否存在。
+管理员禁用、锁定的账号也一样：status 检查排在 bcrypt 比对之后，密码验对了才答 403 并说明原因，密码错的照常答 401、照常计一次失败。
 对地址的拒绝直说原因，因为它只描述客户端自己。
 
 ## 注册

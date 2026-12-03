@@ -18,9 +18,11 @@ func NewPasswordCredential(ctx context.Context, userID, password string, mustCha
 // CreateAccount writes user and its password credential, the two rows an
 // account that logs in with a password is made of, in one transaction: its
 // own, or the one ctx already carries. user is written as given, so an id set
-// beforehand stays and an empty one is generated on insert; password is
-// hashed the way the module stores and verifies one, and with
-// mustChangePassword the first login asks for a replacement.
+// beforehand stays and an empty one is generated on insert, save for its
+// username, which is written without the whitespace around it and held to
+// the rule a signup's is; password is hashed the way the module stores and
+// verifies one, and with mustChangePassword the first login asks for a
+// replacement.
 //
 // It is how a project writes its baseline accounts: in a router.OnRoutesReady
 // hook, which runs once the database is reachable and before the server

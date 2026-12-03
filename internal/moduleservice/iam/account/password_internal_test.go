@@ -1,8 +1,11 @@
 package serviceiamaccount
 
 import (
+	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/hydroan/gst"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	"github.com/stretchr/testify/require"
 )
@@ -31,9 +34,9 @@ func TestValidateChangePasswordInput(t *testing.T) {
 			name: "rejects_short_new_password",
 			req: &modeliamaccount.ChangePasswordReq{
 				OldPassword: "12345678",
-				NewPassword: "12345",
+				NewPassword: "1234567",
 			},
-			wantErr: "password must be at least 6 characters long",
+			wantErr: "password must be at least 8 characters long",
 		},
 		{
 			name: "accepts_valid_passwords",
@@ -81,9 +84,9 @@ func TestValidateResetPasswordInput(t *testing.T) {
 			name: "rejects_short_new_password",
 			req: &modeliamaccount.ResetPasswordReq{
 				UserID:      "target-user-id",
-				NewPassword: "12345",
+				NewPassword: "1234567",
 			},
-			wantErr: "password must be at least 6 characters long",
+			wantErr: "password must be at least 8 characters long",
 		},
 		{
 			name: "accepts_valid_password",
@@ -103,6 +106,37 @@ func TestValidateResetPasswordInput(t *testing.T) {
 			}
 			require.Error(t, err)
 			require.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+// TestValidateNewAccountPassword pins the bounds of a password, each in the
+// unit that binds it: the least is counted in characters, so seven are short
+// however many bytes they take, and the most in the bytes bcrypt hashes, so
+// fewer characters are long once they take more than that.
+func TestValidateNewAccountPassword(t *testing.T) {
+	for name, tt := range map[string]struct {
+		password string
+		wantMsg  string
+	}{
+		"empty":                                 {"", "new password is required"},
+		"seven characters":                      {"1234567", "password must be at least 8 characters long"},
+		"seven characters of three bytes":       {strings.Repeat("密", 7), "password must be at least 8 characters long"},
+		"eight characters of three bytes":       {strings.Repeat("密", 8), ""},
+		"seventy-two bytes":                     {strings.Repeat("a", 72), ""},
+		"seventy-three bytes":                   {strings.Repeat("a", 73), "password must be at most 72 bytes long"},
+		"twenty-five characters of three bytes": {strings.Repeat("密", 25), "password must be at most 72 bytes long"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := validateNewAccountPassword(tt.password)
+			if tt.wantMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			var refusal *gst.Error
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, http.StatusBadRequest, refusal.Status())
+			require.Equal(t, tt.wantMsg, refusal.Msg())
 		})
 	}
 }
