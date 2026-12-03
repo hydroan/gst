@@ -74,6 +74,12 @@ data:
   GRPC_MAX_CONNECTION_AGE: 1m
   GRPC_MAX_CONNECTION_AGE_GRACE: 10s
   SERVER_SHUTDOWN_DELAY: 5s
+  # Nothing forwards for a client here: the Service hands a connection to a
+  # replica as it is, so its address is the client's. A deployment behind an
+  # ingress or a load balancer names that network in SERVER_TRUSTED_PROXIES;
+  # until it does every client shows at the address of the proxy, and what
+  # the iam module counts by client address, failed logins and signups, it
+  # counts for all of them together.
   # The iam module keeps the sessions in redis, shared by every replica, and
   # the notices reach the WebSocket connections of every replica through it.
   REDIS_ENABLED: "true"

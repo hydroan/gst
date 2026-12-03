@@ -1017,8 +1017,8 @@ rsp, err := cli.Post[model.SampleSealRsp](ctx, "/api/samples/seal", &model.Sampl
 注册的自定义段都一样。变量名是键名转大写、点换成下划线：`server.port` 对应 `SERVER_PORT`，
 `logger.http_body.enabled` 对应 `LOGGER_HTTP_BODY_ENABLED`，自定义段 `Sample` 的 `endpoint` 对应
 `SAMPLE_ENDPOINT`。设成空串、`false`、`0` 同样生效，只有时长和 map 类型的键没有空的写法，设成空串启动失败。时长一律带单位（`15s`、`500ms`、`2160h`），配置文件里写成裸数字（如 YAML 的 `read_timeout: 15`）启动失败，只有 `0` 例外。启动时这几种情况直接失败：变量的值转不成对应类型
-（报错写明变量名和原值，例如 `SERVER_PORT=tcp://…`）；自定义段和框架内置段重名（比如类型叫 `Mysql`）；
-两个类型注册成同一个段；自定义段的 `default` 标签写错（比如 bool 字段写成 `default:"yes"`）；配置文件在框架内置段或自定义段下写了这个段没有的键（比如 `[logger]` 下写成 `leve`），报错点名段和键；配置文件里出现既不是框架内置、也没有注册的段名（比如把 `[redis]` 写成 `[reids]`），服务启动和 `gg migrate` 报错点名这个段；自定义段只能在 `init()` 里注册（`gg new` 生成的 `configx` 就是这样），读完配置之后再调 `config.Register` 会 panic；自定义段的类型带 `Validate() error` 方法时，读完这个段就调用它（检查必填项、互相矛盾的键），返回错误则启动失败并带上段名；取值固定的键写了集合外的值（比如 `logger.output = syslog`、`database.type = oracle`），报错点名键、原值和可选的值，这类键不分大小写；带大小的键（`logger.http_body.max_body_size`、`grpc.max_recv_msg_size`）写带单位的值或裸字节数，其他写法启动失败；有范围的键（`cache.max_entries` 0 到 10,000,000，`ldap.scope` 0 到 2，`ldap.deref` 0 到 3）越界启动失败；端口、容量、大小这类不能为负的键写了负数启动失败。变量名写错、
+（报错写明变量名和原值，例如 `SERVER_PORT=tcp://…`）；自定义段和框架内置段重名（比如类型叫 `Mysql`），或和框架模块的段重名（比如类型叫 `IAM`，iam 模块的 `[iam]` 段每个项目都带着）；
+两个形状不同的类型注册成同一个段（键、类型、标签完全相同的两个类型算同一个声明，比如框架模块自带的段和项目复制过去的那份）；自定义段的 `default` 标签写错（比如 bool 字段写成 `default:"yes"`）；配置文件在框架内置段或自定义段下写了这个段没有的键（比如 `[logger]` 下写成 `leve`），报错点名段和键；配置文件里出现既不是框架内置、也没有注册的段名（比如把 `[redis]` 写成 `[reids]`），服务启动和 `gg migrate` 报错点名这个段；自定义段只能在 `init()` 里注册（`gg new` 生成的 `configx` 就是这样），读完配置之后再调 `config.Register` 会 panic；自定义段的类型带 `Validate() error` 方法时，读完这个段就调用它（检查必填项、互相矛盾的键），返回错误则启动失败并带上段名；取值固定的键写了集合外的值（比如 `logger.output = syslog`、`database.type = oracle`），报错点名键、原值和可选的值，这类键不分大小写；带大小的键（`logger.http_body.max_body_size`、`grpc.max_recv_msg_size`）写带单位的值或裸字节数，其他写法启动失败；有范围的键（`cache.max_entries` 0 到 10,000,000，`ldap.scope` 0 到 2，`ldap.deref` 0 到 3）越界启动失败；端口、容量、大小这类不能为负的键写了负数启动失败。变量名写错、
 或者只写到段名（比如 `SERVER`）都不会报错，也不生效，按上面的规则核对。
 
 服务启动默认不自动建表、不自动迁移（`database.auto_migrate = false`）：启动期只核对注册模型
@@ -1193,7 +1193,8 @@ func init() {
 项目自己要读当前用户的中间件也排在会话检查之后。内置的 root 账号由 iam 模块在第一次启动时写入，
 口令来自环境变量 `IAM_ROOT_PASSWORD`，没配就不写，已存在的不动（换口令走 iam 的接口）；其余基线账号属于业务数据，
 由项目在启动钩子（如 `router.OnRoutesReady`）里用 `iam.CreateAccount` 写入（用户行与口令凭据在一个事务里，写法见它的文档），
-或者像 `examples/demo` 的测试那样走公开的 `POST /api/signup` 注册。
+或者像 `examples/demo` 的测试那样走公开的 `POST /api/signup` 注册；注册接口每个客户端地址每小时最多 30 次，
+一个测试包里要建更多账号时用 `iam.CreateAccount`。
 
 ## 多租户
 
@@ -1316,6 +1317,9 @@ func (s *Approver) Create(ctx *gst.ServiceContext, req *model.SampleApproveReq) 
 - `terminationGracePeriodSeconds`：要大于框架停机的最长用时：`shutdown_delay`，加最多 30 秒等在途请求，
   再加最多 30 秒等在途任务，开了链路追踪或调试端点的各再加最多 5 秒。Kubernetes 默认只给 30 秒，
   不够时进程在收尾中途被强制结束，它持有的租约要等到期才被别的副本接手。
+- `server.trusted_proxies`（默认空，谁都不信）：服务前面有 Ingress 或负载均衡时，把它的网段写在这里，框架才从 `X-Forwarded-For` 读客户端地址。
+  不写时每个请求的客户端地址都是代理的地址：日志和审计里记的是它，按地址分桶的限流把所有人算成一个，
+  iam 模块按地址数的登录失败和注册也一样，全站 15 分钟内累计 20 次登录失败，全站登录就答 429。
 - `enableServiceLinks: false`：Kubernetes 默认把同一命名空间里每个 Service 的地址注入成环境变量，
   例如 `MYSQL_PORT=tcp://10.96.0.10:3306`，名字和框架的配置键 `mysql.port` 的环境变量相同，进程会把它当配置读，因为不是数字而启动失败。
 - 只在本进程内的能力不跨副本：`sse.Hub` 只推给连在本副本上的订阅者，要推给所有副本上的订阅者得自己经 Redis 这类共享通道转发，
