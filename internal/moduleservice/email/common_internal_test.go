@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -848,6 +849,53 @@ func TestChangeConfirmCreate(t *testing.T) {
 	require.ErrorIs(t, err, errEmailFlowNotFound)
 }
 
+// TestChangeConfirmCreateAnswersTheRefusalOfTheGateway covers an address the
+// account store refuses to keep: its refusal is the answer, as the gateway
+// built it, while a failure of any other kind is one of the server.
+func TestChangeConfirmCreateAnswersTheRefusalOfTheGateway(t *testing.T) {
+	flowCache := newTestCache[iamEmailFlowState]()
+	throttleCache := newTestCache[emailThrottleRecord]()
+	now := time.Date(2026, 3, 31, 14, 20, 0, 0, time.UTC)
+	restore := stubEmailGlobals(flowCache, throttleCache, now, bytes.NewReader(bytes.Repeat([]byte{24}, 64)))
+	t.Cleanup(restore)
+
+	svc := &ChangeConfirmService{}
+	svc.Logger = logger.Fallback("service")
+	ctx := gst.NewServiceContext(nil, nil, service.Create)
+
+	for _, tt := range []struct {
+		applied    error
+		wantStatus int
+		wantMsg    string
+	}{
+		{gst.NewError(http.StatusBadRequest, "address refused by the account store"), http.StatusBadRequest, "address refused by the account store"},
+		{errors.New("account store unreachable"), http.StatusInternalServerError, failedToUpdateEmailChangeStateMsg},
+	} {
+		token, err := newEmailFlowToken()
+		require.NoError(t, err)
+		require.NoError(t, flowCache.Set(t.Context(), emailFlowKey(iamEmailFlowKindChangeConfirm, token), iamEmailFlowState{
+			Kind:      iamEmailFlowKindChangeConfirm,
+			UserID:    "user-change-9",
+			OldEmail:  "old@example.com",
+			NewEmail:  "new@example.com",
+			Email:     "new@example.com",
+			IssuedAt:  now,
+			ExpiresAt: now.Add(30 * time.Minute),
+		}, 30*time.Minute))
+		SetAccountGateway(testAccountGateway{
+			getByID: func(_ *gst.ServiceContext, userID string) (*AccountSnapshot, error) {
+				return testEmailAccount(userID, "old@example.com", false), nil
+			},
+			applyEmailChange: func(*gst.ServiceContext, string, string, time.Time) error {
+				return tt.applied
+			},
+		})
+
+		_, err = svc.Create(ctx, &modelemail.ChangeConfirmReq{Token: token})
+		requireServiceError(t, err, tt.wantStatus, tt.wantMsg)
+	}
+}
+
 func TestChangeConfirmCreateCanceled(t *testing.T) {
 	flowCache := newTestCache[iamEmailFlowState]()
 	throttleCache := newTestCache[emailThrottleRecord]()
@@ -1030,6 +1078,7 @@ func TestFlowsRefuseWhatIsNoEmailAddress(t *testing.T) {
 		{"not-an-address", "email must be a valid email address", "new email must be a valid email address"},
 		{"Sample <user@example.com>", "email must be a valid email address", "new email must be a valid email address"},
 		{"   ", "email must be a valid email address", "new email is required"},
+		{testAddressOfLength(255, "a"), "email must be a valid email address", "new email must be a valid email address"},
 	} {
 		_, err := verificationRequest.Create(publicCtx, &modelemail.VerificationRequestReq{Email: tt.address})
 		requireServiceError(t, err, http.StatusBadRequest, tt.wantPublic)
@@ -1046,6 +1095,24 @@ func TestFlowsRefuseWhatIsNoEmailAddress(t *testing.T) {
 	require.Equal(t, 0, flowCache.Len(), "no flow is issued")
 	require.Equal(t, 0, throttleCache.Len(), "no throttle slot is reserved")
 	require.Empty(t, sender.deliveries, "no mail is sent")
+}
+
+// TestIsEmailAddressTakesTheLongestAddressSMTPCarries pins the length an
+// address is held to: the 254 octets of the longest one SMTP carries, and not
+// one more, counted in octets rather than in the characters they spell.
+func TestIsEmailAddressTakesTheLongestAddressSMTPCarries(t *testing.T) {
+	require.True(t, isEmailAddress(testAddressOfLength(254, "a")))
+	require.False(t, isEmailAddress(testAddressOfLength(255, "a")))
+	// 200 characters and 328 octets: each of the 64 of the local part takes
+	// three.
+	require.False(t, isEmailAddress(testAddressOfLength(200, "名")))
+}
+
+// testAddressOfLength returns an address of length characters, for a length
+// from 198 to 260: a local part of 64 characters, all of them letter, and a
+// domain of labels of at most the 63 characters a label holds.
+func testAddressOfLength(length int, letter string) string {
+	return strings.Repeat(letter, 64) + "@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", length-197) + ".com"
 }
 
 func TestPasswordResetRequestCreate(t *testing.T) {
@@ -1164,6 +1231,110 @@ func TestPasswordResetConfirmCreate(t *testing.T) {
 	require.Same(t, ctx, invalidatedCtx)
 	_, err = loadEmailFlow(context.Background(), iamEmailFlowKindPasswordReset, token)
 	require.ErrorIs(t, err, errEmailFlowNotFound)
+}
+
+// TestPasswordResetConfirmCreateAnswersTheRefusalOfTheGateway covers a
+// password the account store refuses: its refusal is the answer, as the
+// gateway built it, no session is revoked, and the link stays usable until a
+// password the store takes is sent with it.
+func TestPasswordResetConfirmCreateAnswersTheRefusalOfTheGateway(t *testing.T) {
+	flowCache := newTestCache[iamEmailFlowState]()
+	throttleCache := newTestCache[emailThrottleRecord]()
+	now := time.Date(2026, 3, 31, 16, 30, 0, 0, time.UTC)
+	restore := stubEmailGlobals(flowCache, throttleCache, now, bytes.NewReader(bytes.Repeat([]byte{11}, 64)))
+	t.Cleanup(restore)
+
+	token, err := newEmailFlowToken()
+	require.NoError(t, err)
+	require.NoError(t, flowCache.Set(t.Context(), emailFlowKey(iamEmailFlowKindPasswordReset, token), iamEmailFlowState{
+		Kind:      iamEmailFlowKindPasswordReset,
+		UserID:    "user-3",
+		Email:     "user@example.com",
+		IssuedAt:  now,
+		ExpiresAt: now.Add(30 * time.Minute),
+	}, 30*time.Minute))
+
+	var invalidated []string
+	SetAccountGateway(testAccountGateway{
+		getByID: func(_ *gst.ServiceContext, userID string) (*AccountSnapshot, error) {
+			return testEmailAccount(userID, "user@example.com", false), nil
+		},
+		updatePassword: func(_ *gst.ServiceContext, _, newPassword string) error {
+			if newPassword == "short" {
+				return gst.NewError(http.StatusBadRequest, "password refused by the account store")
+			}
+			return nil
+		},
+		invalidateSessions: func(_ *gst.ServiceContext, userID string) {
+			invalidated = append(invalidated, userID)
+		},
+	})
+
+	svc := &PasswordResetConfirmService{}
+	svc.Logger = logger.Fallback("service")
+	ctx := gst.NewServiceContext(nil, nil, service.Create)
+
+	_, err = svc.Create(ctx, &modelemail.PasswordResetConfirmReq{Token: token, NewPassword: "short"})
+	requireServiceError(t, err, http.StatusBadRequest, "password refused by the account store")
+	require.Empty(t, invalidated, "no session is revoked for a password that was not set")
+	_, err = loadEmailFlow(context.Background(), iamEmailFlowKindPasswordReset, token)
+	require.NoError(t, err, "the link stays usable")
+
+	rsp, err := svc.Create(ctx, &modelemail.PasswordResetConfirmReq{Token: token, NewPassword: "new-password-123"})
+	require.NoError(t, err)
+	require.True(t, rsp.Reset)
+	require.Equal(t, []string{"user-3"}, invalidated)
+	_, err = loadEmailFlow(context.Background(), iamEmailFlowKindPasswordReset, token)
+	require.ErrorIs(t, err, errEmailFlowNotFound)
+}
+
+// TestPasswordResetConfirmCreateAnswersALinkItCouldNotSpend covers a link
+// the flow store fails to delete once the password is set: the reset is
+// answered as a failure of the server, and the sessions of the account are
+// revoked all the same.
+func TestPasswordResetConfirmCreateAnswersALinkItCouldNotSpend(t *testing.T) {
+	flowCache := &undeletableCache[iamEmailFlowState]{testCache: newTestCache[iamEmailFlowState]()}
+	throttleCache := newTestCache[emailThrottleRecord]()
+	now := time.Date(2026, 3, 31, 16, 45, 0, 0, time.UTC)
+	restore := stubEmailGlobals(flowCache, throttleCache, now, bytes.NewReader(bytes.Repeat([]byte{12}, 64)))
+	t.Cleanup(restore)
+
+	token, err := newEmailFlowToken()
+	require.NoError(t, err)
+	require.NoError(t, flowCache.Set(t.Context(), emailFlowKey(iamEmailFlowKindPasswordReset, token), iamEmailFlowState{
+		Kind:      iamEmailFlowKindPasswordReset,
+		UserID:    "user-4",
+		Email:     "user@example.com",
+		IssuedAt:  now,
+		ExpiresAt: now.Add(30 * time.Minute),
+	}, 30*time.Minute))
+
+	var invalidated []string
+	SetAccountGateway(testAccountGateway{
+		getByID: func(_ *gst.ServiceContext, userID string) (*AccountSnapshot, error) {
+			return testEmailAccount(userID, "user@example.com", false), nil
+		},
+		invalidateSessions: func(_ *gst.ServiceContext, userID string) {
+			invalidated = append(invalidated, userID)
+		},
+	})
+
+	svc := &PasswordResetConfirmService{}
+	svc.Logger = logger.Fallback("service")
+	ctx := gst.NewServiceContext(nil, nil, service.Create)
+
+	_, err = svc.Create(ctx, &modelemail.PasswordResetConfirmReq{Token: token, NewPassword: "new-password-123"})
+	requireServiceError(t, err, http.StatusInternalServerError, failedToConsumePasswordResetFlowMsg)
+	require.Equal(t, []string{"user-4"}, invalidated)
+}
+
+// undeletableCache is a testCache that fails every delete.
+type undeletableCache[T any] struct {
+	*testCache[T]
+}
+
+func (c *undeletableCache[T]) Delete(context.Context, string) error {
+	return errors.New("flow store unavailable")
 }
 
 func TestPasswordResetConfirmCreateInvalidToken(t *testing.T) {

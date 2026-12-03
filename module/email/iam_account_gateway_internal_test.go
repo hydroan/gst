@@ -1,9 +1,11 @@
 package email
 
 import (
+	"net/http"
 	"testing"
 	"time"
 
+	"github.com/hydroan/gst/internal/gst"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
 	"github.com/stretchr/testify/require"
@@ -67,4 +69,18 @@ func TestApplyIAMEmailChangeNormalizesAndMarksVerified(t *testing.T) {
 	require.Equal(t, changedAt.UTC(), *identity.VerifiedAt)
 	require.NotNil(t, identity.LastChangedAt)
 	require.Equal(t, changedAt.UTC(), *identity.LastChangedAt)
+}
+
+// TestApplyIAMUpdatesAnswerTheRefusalsOfIAM pins what the email flows answer
+// a client with when IAM refuses what they hand it: the refusal IAM built, a
+// service error the flows pass on as it is.
+func TestApplyIAMUpdatesAnswerTheRefusalsOfIAM(t *testing.T) {
+	var refusal *gst.Error
+	require.ErrorAs(t, applyIAMPasswordUpdate(t.Context(), new(modeliamaccount.PasswordCredential), "1234567"), &refusal)
+	require.Equal(t, http.StatusBadRequest, refusal.Status())
+	require.Equal(t, "password must be at least 8 characters long", refusal.Msg())
+
+	require.ErrorAs(t, applyIAMEmailChange(new(modeliamaccount.EmailIdentity), "not-an-address", time.Now()), &refusal)
+	require.Equal(t, http.StatusBadRequest, refusal.Status())
+	require.Equal(t, "email must be a valid email address", refusal.Msg())
 }

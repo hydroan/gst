@@ -52,13 +52,19 @@ type AccountGateway interface {
 	// VerifyPassword validates the current password for the account.
 	VerifyPassword(ctx *gst.ServiceContext, userID, password string) error
 
-	// UpdatePassword persists a new password according to the host password policy.
+	// UpdatePassword persists a new password according to the host password
+	// policy. A *gst.Error it returns, such as the refusal of a password the
+	// policy rejects, is the answer the client gets; any other error is
+	// answered as a failure of the server.
 	UpdatePassword(ctx *gst.ServiceContext, userID, newPassword string) error
 
 	// MarkEmailVerified persists the email verification state for the account.
 	MarkEmailVerified(ctx *gst.ServiceContext, userID string, verifiedAt time.Time) error
 
-	// ApplyEmailChange persists a confirmed email change for the account.
+	// ApplyEmailChange persists a confirmed email change for the account. A
+	// *gst.Error it returns, such as the refusal of an address the account
+	// store cannot keep, is the answer the client gets; any other error is
+	// answered as a failure of the server.
 	ApplyEmailChange(ctx *gst.ServiceContext, userID, newEmail string, changedAt time.Time) error
 
 	// InvalidateSessions revokes cached sessions for an account after password reset.
@@ -121,6 +127,19 @@ func newAccountGatewayNotConfiguredServiceError(err error) *gst.Error {
 
 func newAccountGatewayInvalidAccountServiceError(err error) *gst.Error {
 	return gst.NewErrorWithCause(http.StatusInternalServerError, emailAccountGatewayReturnedInvalidAccountMsg, err)
+}
+
+// gatewayWriteError answers err, what the account gateway failed a write to
+// the account store with: a *gst.Error the gateway built, such as the refusal
+// of a password or an address the store's rules reject, is the answer as it
+// was built, and any other error is a failure of the server, answered with
+// failureMsg.
+func gatewayWriteError(err error, failureMsg string) *gst.Error {
+	var refusal *gst.Error
+	if errors.As(err, &refusal) {
+		return gst.NewErrorWithCause(refusal.Status(), refusal.Msg(), err)
+	}
+	return gst.NewErrorWithCause(http.StatusInternalServerError, failureMsg, err)
 }
 
 // missingAccountGateway is the safe default used until the host application

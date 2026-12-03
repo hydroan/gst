@@ -97,7 +97,7 @@ func (s *ChangeConfirmService) Create(ctx *gst.ServiceContext, req *modelemail.C
 			log.Errorz("email account gateway is not configured", zap.Error(err))
 			return nil, newAccountGatewayNotConfiguredServiceError(err)
 		}
-		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, failedToUpdateEmailChangeStateMsg, err)
+		return nil, gatewayWriteError(err, failedToUpdateEmailChangeStateMsg)
 	}
 	if err = clearEmailChangeCancellation(ctx, flow.UserID, flow.OldEmail, flow.NewEmail); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, failedToClearEmailChangeCancellationMarkerMsg, err)

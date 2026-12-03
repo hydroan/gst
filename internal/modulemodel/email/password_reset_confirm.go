@@ -7,10 +7,11 @@ import (
 
 // PasswordResetConfirmReq is the payload for POST
 // /api/iam/email/password-reset-confirm. It carries the reset token and the new
-// password from the password reset flow.
+// password from the password reset flow; the rule the password is held to is
+// the account store's, which the account gateway applies.
 type PasswordResetConfirmReq struct {
 	Token       string `json:"token" binding:"required"`
-	NewPassword string `json:"new_password" binding:"required,min=6"`
+	NewPassword string `json:"new_password" binding:"required"`
 }
 
 // PasswordResetConfirmRsp is the response for POST

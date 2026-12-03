@@ -161,10 +161,19 @@ func consumeEmailFlow(ctx context.Context, kind iamEmailFlowKind, token string) 
 	if err != nil {
 		return iamEmailFlowState{}, err
 	}
-	if err = emailFlowCache().Delete(ctx, emailFlowKey(kind, strings.TrimSpace(token))); err != nil {
-		return iamEmailFlowState{}, errors.Wrap(err, "consume email flow")
+	if err = discardEmailFlow(ctx, kind, token); err != nil {
+		return iamEmailFlowState{}, err
 	}
 	return flow, nil
+}
+
+// discardEmailFlow deletes the flow of kind that token names, spending the
+// token.
+func discardEmailFlow(ctx context.Context, kind iamEmailFlowKind, token string) error {
+	if err := emailFlowCache().Delete(ctx, emailFlowKey(kind, strings.TrimSpace(token))); err != nil {
+		return errors.Wrap(err, "consume email flow")
+	}
+	return nil
 }
 
 func reserveEmailThrottle(ctx context.Context, kind iamEmailFlowKind, action emailThrottleAction, scope string, cooldown time.Duration) (time.Duration, error) {
@@ -250,14 +259,20 @@ func normalizeAccountEmail(email string) string {
 // the library a binding tag is read by.
 var addressRules = validator.New()
 
+// maxEmailAddressLength is the length of the longest address SMTP carries, in
+// the octets RFC 5321 counts it in: a path, the address and the two angle
+// brackets around it, is at most 256 octets. The rules of the library count a
+// length in characters, which an address beyond ASCII has fewer of.
+const maxEmailAddressLength = 254
+
 // isEmailAddress reports whether email, an address normalized by
 // normalizeEmailScope, is an email address, by the rule a binding tag names
-// email. The flows judge the address here and the request types declare it
-// required and no more: a rule of theirs would judge the address as it was
-// sent, the whitespace around it included, where a flow takes the address it
-// holds.
+// email, short enough for SMTP to carry: at most 254 octets. The flows judge
+// the address here and the request types declare it required and no more: a
+// rule of theirs would judge the address as it was sent, the whitespace
+// around it included, where a flow takes the address it holds.
 func isEmailAddress(email string) bool {
-	return addressRules.Var(email, "required,email") == nil
+	return len(email) <= maxEmailAddressLength && addressRules.Var(email, "required,email") == nil
 }
 
 func validEmailFlowKind(kind iamEmailFlowKind) bool {
