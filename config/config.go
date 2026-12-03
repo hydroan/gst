@@ -39,8 +39,9 @@
 //     leve under logger. The error names the section and the key.
 //   - A registered section named like a section of the framework's own
 //     configuration, such as a type named Mysql.
-//   - Two types registering the same section. Registering the same type again
-//     is no conflict.
+//   - Two types of different shapes registering the same section.
+//     Registering the same type again is no conflict, and neither is a type
+//     of the same shape as the one registered, see Register.
 //   - A malformed "default" struct tag in a registered section.
 //   - A registered section the Validate method of its type refuses, see
 //     Register.
@@ -211,7 +212,9 @@ func Init() (err error) {
 	// Every section loads, in the order of the sections' names, so that one
 	// Init names the mistakes of all of them.
 	for _, name := range slices.Sorted(maps.Keys(registeredTypes)) {
-		err = errors.Join(err, loadSection(name, registeredTypes[name]))
+		for _, typ := range registeredTypes[name] {
+			err = errors.Join(err, loadSection(name, typ))
+		}
 	}
 	if err != nil {
 		return err
@@ -305,10 +308,13 @@ func Save(out io.Writer) error {
 var (
 	// mu guards configFile and the registration state below.
 	mu sync.RWMutex
-	// registeredTypes maps each registered section to its type.
-	registeredTypes = make(map[string]reflect.Type)
-	// registeredConfigs maps each loaded section to a pointer to its value.
-	registeredConfigs = make(map[string]any)
+	// registeredTypes maps each registered section to the types registered
+	// for it: more than one where a declaration and copies of it, all of one
+	// shape, registered it (see Register).
+	registeredTypes = make(map[string][]reflect.Type)
+	// registeredConfigs maps each registered type to a pointer to the value
+	// its section loaded as.
+	registeredConfigs = make(map[reflect.Type]any)
 	// errRegister collects the registrations made before Init that Init must
 	// refuse; Init reports them.
 	errRegister error
@@ -346,6 +352,16 @@ var builtinSections = sync.OnceValue(func() map[string]bool {
 // A key the file carries under the section that no field of the type reads
 // cannot be honored, the way one under a section of the framework's own
 // cannot.
+//
+// A section belongs to one declaration. Two types of different shapes
+// registering it cannot be honored; two of the same shape — the same name,
+// and field for field the same names, types and tags, a type declared for a
+// field counting as the same by its name — are one declaration and a copy of
+// it, such as the section of a framework module registered by
+// the framework's package and again by the copy of that package in a project.
+// Each then loads the section as a value of its own, and the values are
+// equal: they read the same keys, from the same sources, with the same
+// defaults.
 //
 // A type checks the values it loaded by declaring, on the struct or on a
 // pointer to it,
@@ -398,7 +414,7 @@ func Register[T any]() {
 		typ = typ.Elem()
 	}
 	if initialized {
-		if typ.Kind() == reflect.Struct && registeredTypes[sectionName(typ)] == typ {
+		if typ.Kind() == reflect.Struct && slices.Contains(registeredTypes[sectionName(typ)], typ) {
 			return
 		}
 		panic(errors.Newf("config: Register[%s] after Init: register a section from an init function, before the configuration is loaded", typ))
@@ -413,7 +429,9 @@ func Register[T any]() {
 		errRegister = errors.Join(errRegister, err)
 		return
 	}
-	registeredTypes[section] = typ
+	if !slices.Contains(registeredTypes[section], typ) {
+		registeredTypes[section] = append(registeredTypes[section], typ)
+	}
 }
 
 // Get returns the registered custom configuration.
@@ -446,29 +464,15 @@ func Get[T any]() (t T) {
 	if typ.Kind() != reflect.Struct {
 		return t
 	}
-	section := sectionName(typ)
-
-	stored, exists := registeredConfigs[section]
+	stored, exists := registeredConfigs[typ]
 	if !exists {
-		zap.S().Warnw("config not found", "name", section)
+		zap.S().Warnw("config not found", "name", sectionName(typ))
 		return t
 	}
-
-	storedVal := reflect.ValueOf(stored)
-	storedTyp := storedVal.Elem().Type()
-	destTyp := reflect.TypeFor[T]()
-
-	if storedTyp == destTyp {
-		return storedVal.Elem().Interface().(T) //nolint:errcheck
+	if reflect.TypeFor[T]().Kind() == reflect.Pointer {
+		return stored.(T) //nolint:errcheck
 	}
-	if destTyp.Kind() == reflect.Pointer {
-		if storedTyp == destTyp.Elem() {
-			return storedVal.Interface().(T) //nolint:errcheck
-		}
-	}
-
-	zap.S().Warnw("config type mismatch", "name", section, "stored", storedTyp.Name(), "dest", destTyp.Name())
-	return t
+	return reflect.ValueOf(stored).Elem().Interface().(T) //nolint:errcheck
 }
 
 // sectionName returns the section a registered type reads: its name in snake
@@ -478,16 +482,65 @@ func sectionName(typ reflect.Type) string {
 }
 
 // checkSection refuses a section no registered type may take: a section of
-// the framework's own configuration, or the section of another registered
-// type. Registering the same type again is no conflict.
+// the framework's own configuration, or the section of a registered type of
+// another shape. Registering the same type again is no conflict, and neither
+// is a type of the same shape as the ones registered, a copy of their
+// declaration.
 func checkSection(name string, typ reflect.Type) error {
 	if builtinSections()[name] {
 		return errors.Newf("config: %s registers section %q, which the framework's own configuration uses", typ, name)
 	}
-	if registered, ok := registeredTypes[name]; ok && registered != typ {
-		return errors.Newf("config: %s and %s both register section %q", registered, typ, name)
+	for _, registered := range registeredTypes[name] {
+		if !sameShape(registered, typ) {
+			// The types are named by their packages: a declaration and an
+			// outdated copy of it print alike without.
+			return errors.Newf("config: %s.%s and %s.%s both register section %q, declared differently",
+				registered.PkgPath(), registered.Name(), typ.PkgPath(), typ.Name(), name)
+		}
 	}
 	return checkEnvNames(name, typ)
+}
+
+// sameShape reports whether a and b declare the same section: they are one
+// type, or two structs of one name whose fields have, one by one, the same
+// names and tags and types of the same shape, through the pointers, slices,
+// arrays and maps the fields are made of. A type a package declares over a
+// basic one for a key, such as a string type for a mode, is of the shape of
+// the type of that name and kind in another package: its copy. Two types of
+// one shape read the same keys with the same defaults, whichever package
+// declares each.
+func sameShape(a, b reflect.Type) bool {
+	if a == b {
+		return true
+	}
+	if a.Kind() != b.Kind() {
+		return false
+	}
+	switch a.Kind() {
+	case reflect.Pointer, reflect.Slice:
+		return sameShape(a.Elem(), b.Elem())
+	case reflect.Array:
+		return a.Len() == b.Len() && sameShape(a.Elem(), b.Elem())
+	case reflect.Map:
+		return sameShape(a.Key(), b.Key()) && sameShape(a.Elem(), b.Elem())
+	case reflect.Struct:
+		if a.Name() != b.Name() || a.NumField() != b.NumField() {
+			return false
+		}
+		for i := range a.NumField() {
+			fieldA, fieldB := a.Field(i), b.Field(i)
+			if fieldA.Name != fieldB.Name || fieldA.Tag != fieldB.Tag || fieldA.Anonymous != fieldB.Anonymous || !sameShape(fieldA.Type, fieldB.Type) {
+				return false
+			}
+		}
+		return true
+	case reflect.Interface, reflect.Func, reflect.Chan, reflect.UnsafePointer:
+		return false
+	default:
+		// The basic kinds: two types of one are one type, which the first
+		// comparison took, unless a package declares them, each its own.
+		return a.Name() == b.Name()
+	}
 }
 
 // checkEnvNames refuses a section whose keys would read an environment
@@ -506,11 +559,13 @@ func checkEnvNames(name string, typ reflect.Type) error {
 		})
 	}
 	collect("", reflect.ValueOf(App).Elem())
-	for registered, registeredTyp := range registeredTypes {
+	// The types of one section are of one shape, so the first stands for
+	// the keys of all of them.
+	for registered, registeredTyps := range registeredTypes {
 		if registered == name {
 			continue
 		}
-		collect(registered, reflect.New(registeredTyp).Elem())
+		collect(registered, reflect.New(registeredTyps[0]).Elem())
 	}
 
 	var errs error
@@ -575,7 +630,7 @@ func loadSection(name string, typ reflect.Type) error {
 			return errors.Wrapf(err, "config: section %q of %s", name, typ)
 		}
 	}
-	registeredConfigs[name] = loaded
+	registeredConfigs[typ] = loaded
 	return nil
 }
 

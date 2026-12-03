@@ -464,10 +464,194 @@ func TestRegisterRefusesATakenSection(t *testing.T) {
 		registerFirst()
 		registerFirst()
 		registerSecond()
-		require.ErrorContains(t, Init(), `both register section "duplicate"`)
+		require.ErrorContains(t, Init(), `github.com/hydroan/gst/config.Duplicate and github.com/hydroan/gst/config.Duplicate both register section "duplicate", declared differently`)
 		require.NoError(t, Init(), "a refused registration is reported once")
 		require.Panics(t, registerSecond)
 	})
+}
+
+// TestRegisterTakesTheCopyOfADeclaration pins what two types of one shape
+// registering one section come to, a declaration and a copy of it as the
+// section of a framework module is once a project copied the module: no
+// conflict, each type loading the section as a value of its own, equal to the
+// other's, from the environment, the file and the defaults alike.
+func TestRegisterTakesTheCopyOfADeclaration(t *testing.T) {
+	withFreshRegistry(t, "[copied]\nlabel = from the file\n")
+	t.Setenv("COPIED_COUNT", "7")
+
+	type section = struct {
+		Label string
+		Count int
+		Wait  time.Duration
+	}
+	declared := func() (register func(), get func() section) {
+		type Copied struct {
+			Label string        `mapstructure:"label" default:"unset"`
+			Count int           `mapstructure:"count" default:"1"`
+			Wait  time.Duration `mapstructure:"wait" default:"5s"`
+		}
+		return func() { Register[Copied]() }, func() section { return section(Get[Copied]()) }
+	}
+	copied := func() (register func(), get func() section, set func(string)) {
+		type Copied struct {
+			Label string        `mapstructure:"label" default:"unset"`
+			Count int           `mapstructure:"count" default:"1"`
+			Wait  time.Duration `mapstructure:"wait" default:"5s"`
+		}
+		return func() { Register[Copied]() }, func() section { return section(Get[Copied]()) }, func(label string) { Get[*Copied]().Label = label }
+	}
+
+	registerDeclared, getDeclared := declared()
+	registerCopied, getCopied, setCopied := copied()
+	registerDeclared()
+	registerCopied()
+	require.NoError(t, Init())
+
+	want := section{Label: "from the file", Count: 7, Wait: 5 * time.Second}
+	require.Equal(t, want, getDeclared())
+	require.Equal(t, want, getCopied())
+
+	// Each type holds a value of its own.
+	setCopied("changed")
+	require.Equal(t, "changed", getCopied().Label)
+	require.Equal(t, "from the file", getDeclared().Label)
+
+	// Registered before Init, both stay registered after it.
+	require.NotPanics(t, registerDeclared)
+	require.NotPanics(t, registerCopied)
+}
+
+// TestSameShape pins what makes two types one declaration of a section and a
+// copy of it: one name and, field for field, the same names, tags and types,
+// nested ones included; a tag, a name or a type apart, they are two
+// declarations.
+func TestSameShape(t *testing.T) {
+	shape := func(build func() reflect.Type) reflect.Type { return build() }
+	base := shape(func() reflect.Type {
+		type Nested struct {
+			Path string `mapstructure:"path"`
+		}
+		type Sample struct {
+			Label  string            `mapstructure:"label" default:"unset"`
+			Nested Nested            `mapstructure:"nested"`
+			Peers  []*Nested         `mapstructure:"peers"`
+			Notes  map[string]Nested `mapstructure:"notes"`
+		}
+		return reflect.TypeFor[Sample]()
+	})
+	require.True(t, sameShape(base, base))
+
+	// A type a package declares for a key is copied with the section: the
+	// type of that name and kind in the copy is of its shape, and one of
+	// another name or kind is not.
+	moded := func(build func() reflect.Type) reflect.Type { return build() }
+	withMode := moded(func() reflect.Type {
+		type Mode string
+		type Sample struct {
+			Mode Mode `mapstructure:"mode" default:"plain"`
+		}
+		return reflect.TypeFor[Sample]()
+	})
+	require.True(t, sameShape(withMode, moded(func() reflect.Type {
+		type Mode string
+		type Sample struct {
+			Mode Mode `mapstructure:"mode" default:"plain"`
+		}
+		return reflect.TypeFor[Sample]()
+	})))
+	require.False(t, sameShape(withMode, moded(func() reflect.Type {
+		type Level string
+		type Sample struct {
+			Mode Level `mapstructure:"mode" default:"plain"`
+		}
+		return reflect.TypeFor[Sample]()
+	})))
+	require.False(t, sameShape(withMode, moded(func() reflect.Type {
+		type Mode int
+		type Sample struct {
+			Mode Mode `mapstructure:"mode" default:"plain"`
+		}
+		return reflect.TypeFor[Sample]()
+	})))
+	require.True(t, sameShape(base, shape(func() reflect.Type {
+		type Nested struct {
+			Path string `mapstructure:"path"`
+		}
+		type Sample struct {
+			Label  string            `mapstructure:"label" default:"unset"`
+			Nested Nested            `mapstructure:"nested"`
+			Peers  []*Nested         `mapstructure:"peers"`
+			Notes  map[string]Nested `mapstructure:"notes"`
+		}
+		return reflect.TypeFor[Sample]()
+	})))
+
+	for name, other := range map[string]reflect.Type{
+		"another default": shape(func() reflect.Type {
+			type Nested struct {
+				Path string `mapstructure:"path"`
+			}
+			type Sample struct {
+				Label  string            `mapstructure:"label" default:"none"`
+				Nested Nested            `mapstructure:"nested"`
+				Peers  []*Nested         `mapstructure:"peers"`
+				Notes  map[string]Nested `mapstructure:"notes"`
+			}
+			return reflect.TypeFor[Sample]()
+		}),
+		"another key in a nested struct": shape(func() reflect.Type {
+			type Nested struct {
+				Path string `mapstructure:"dir"`
+			}
+			type Sample struct {
+				Label  string            `mapstructure:"label" default:"unset"`
+				Nested Nested            `mapstructure:"nested"`
+				Peers  []*Nested         `mapstructure:"peers"`
+				Notes  map[string]Nested `mapstructure:"notes"`
+			}
+			return reflect.TypeFor[Sample]()
+		}),
+		"another field type": shape(func() reflect.Type {
+			type Nested struct {
+				Path string `mapstructure:"path"`
+			}
+			type Sample struct {
+				Label  int               `mapstructure:"label" default:"unset"`
+				Nested Nested            `mapstructure:"nested"`
+				Peers  []*Nested         `mapstructure:"peers"`
+				Notes  map[string]Nested `mapstructure:"notes"`
+			}
+			return reflect.TypeFor[Sample]()
+		}),
+		"a field less": shape(func() reflect.Type {
+			type Nested struct {
+				Path string `mapstructure:"path"`
+			}
+			type Sample struct {
+				Label  string    `mapstructure:"label" default:"unset"`
+				Nested Nested    `mapstructure:"nested"`
+				Peers  []*Nested `mapstructure:"peers"`
+			}
+			return reflect.TypeFor[Sample]()
+		}),
+		"another name": shape(func() reflect.Type {
+			type Nested struct {
+				Path string `mapstructure:"path"`
+			}
+			type Other struct {
+				Label  string            `mapstructure:"label" default:"unset"`
+				Nested Nested            `mapstructure:"nested"`
+				Peers  []*Nested         `mapstructure:"peers"`
+				Notes  map[string]Nested `mapstructure:"notes"`
+			}
+			return reflect.TypeFor[Other]()
+		}),
+		"no struct": reflect.TypeFor[string](),
+	} {
+		// Whichever of the two registered first.
+		require.False(t, sameShape(base, other), name)
+		require.False(t, sameShape(other, base), name)
+	}
 }
 
 // TestRegisterPanicsAfterInit pins that sections are registered before Init:
@@ -533,8 +717,8 @@ func withFreshRegistry(t *testing.T, content string) {
 	mu.Lock()
 	savedTypes, savedConfigs, savedErr, savedInitialized := registeredTypes, registeredConfigs, errRegister, initialized
 	savedApp, savedViper, savedFile := App, cv, configFile
-	registeredTypes = make(map[string]reflect.Type)
-	registeredConfigs = make(map[string]any)
+	registeredTypes = make(map[string][]reflect.Type)
+	registeredConfigs = make(map[reflect.Type]any)
 	errRegister = nil
 	initialized = false
 	configFile = file
