@@ -55,8 +55,8 @@ type Server struct {
 	// It is empty by default, and an empty list trusts no peer: the client
 	// address is then read off the connection, which the caller cannot
 	// rewrite. A deployment behind a load balancer or ingress names that
-	// network here — until it does, every client address it records, logs and
-	// rate-limits on is the one the request asked for.
+	// network here — until it does, the client address it records, logs and
+	// limits by is that of the proxy, the same for every client.
 	TrustedProxies []string `json:"trusted_proxies" mapstructure:"trusted_proxies" ini:"trusted_proxies" yaml:"trusted_proxies"`
 
 	// WebSocketOrigins lists the origins, beside the host a request is sent
