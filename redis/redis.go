@@ -126,11 +126,19 @@ func Init() (err error) {
 // connection of its own — one pointed at another database, say — can too.
 // Every command the client runs is recorded under
 // db_client_operation_duration_seconds (see durationHook).
+//
+// A command waits for its connection no longer than the deadline of the
+// context it is given, the way a call of database/sql or net/http does:
+// go-redis leaves that off unless asked, bounding a read or a write by the
+// client's own timeouts alone, which would let a server that stopped
+// answering hold a request past the deadline its caller set. The client's
+// timeouts still apply, whichever ends first.
 func New(cfg config.Redis) (*redis.Client, error) {
 	opts := &redis.Options{
-		Addr:     cfg.Addr,
-		Password: cfg.Password,
-		DB:       cfg.DB,
+		Addr:                  cfg.Addr,
+		Password:              cfg.Password,
+		DB:                    cfg.DB,
+		ContextTimeoutEnabled: true,
 	}
 	if cfg.PoolSize > 0 {
 		opts.PoolSize = cfg.PoolSize
@@ -175,8 +183,9 @@ func New(cfg config.Redis) (*redis.Client, error) {
 // cluster client being configured for several.
 func NewCluster(cfg config.Redis) (*redis.ClusterClient, error) {
 	opts := &redis.ClusterOptions{
-		Addrs:    cfg.Addrs,
-		Password: cfg.Password,
+		Addrs:                 cfg.Addrs,
+		Password:              cfg.Password,
+		ContextTimeoutEnabled: true,
 	}
 	if cfg.PoolSize > 0 {
 		opts.PoolSize = cfg.PoolSize

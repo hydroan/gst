@@ -2,10 +2,13 @@ package redis_test
 
 import (
 	"context"
+	"net"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
 	gstredis "github.com/hydroan/gst/redis"
@@ -34,6 +37,47 @@ func TestNewRefusesHalfOfAKeyPair(t *testing.T) {
 
 	_, err = gstredis.NewCluster(cfg)
 	require.EqualError(t, err, want)
+}
+
+// TestACommandWaitsNoLongerThanTheDeadlineOfItsContext pins that a client,
+// standalone or cluster, holds a command to the deadline of the context it
+// runs under: against a server that takes the connection and never answers,
+// and with a minute of its own to read an answer, the command returns as the
+// context ends, with the error of a deadline: the context's own from the
+// standalone client, that of the connection from the cluster client, which
+// meets the deadline while it reads the layout of the cluster.
+func TestACommandWaitsNoLongerThanTheDeadlineOfItsContext(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, closed := listener.Accept()
+			if closed != nil {
+				return
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+	}()
+	silent := listener.Addr().String()
+	cfg := config.Redis{Addr: silent, Addrs: []string{silent}, ReadTimeout: time.Minute}
+	standalone, err := gstredis.New(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = standalone.Close() })
+	cluster, err := gstredis.NewCluster(cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cluster.Close() })
+
+	for name, client := range map[string]redis.Cmdable{"standalone": standalone, "cluster": cluster} {
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		asked := time.Now()
+		err := client.Get(ctx, "sample").Err()
+		waited := time.Since(asked)
+		cancel()
+
+		require.True(t, errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded), "%s: %v", name, err)
+		require.Less(t, waited, 10*time.Second, name)
+	}
 }
 
 // TestInitInstrumentsTracingWithoutCallerAttributes pins how Init instruments
