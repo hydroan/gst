@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/moduleservice/iam/iamconfig"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	"github.com/stretchr/testify/require"
 )
@@ -20,16 +22,18 @@ func TestNewSessionIDGeneratesOpaqueRandomToken(t *testing.T) {
 	require.NotEqual(t, first, second)
 }
 
-func TestGetSessionUserStateTTL(t *testing.T) {
-	t.Run("default", func(t *testing.T) {
-		t.Setenv("IAM_SESSION_USER_STATE_TTL", "")
-
-		require.Equal(t, 30*time.Second, serviceiamsession.GetSessionUserStateTTL())
-	})
-
-	t.Run("environment_override", func(t *testing.T) {
-		t.Setenv("IAM_SESSION_USER_STATE_TTL", "45s")
-
-		require.Equal(t, 45*time.Second, serviceiamsession.GetSessionUserStateTTL())
-	})
+// TestIAMSectionLoadsWithItsDefaults pins what the module runs on when
+// nothing sets a key: the section the framework loaded at the start of this
+// test binary holds the defaults, they pass Validate, and the lifetimes the
+// package answers with are the ones of the section.
+func TestIAMSectionLoadsWithItsDefaults(t *testing.T) {
+	section := config.Get[iamconfig.IAM]()
+	require.Equal(t, iamconfig.IAM{
+		SessionExpiration:   8 * time.Hour,
+		SessionUserStateTTL: 30 * time.Second,
+		LoginFailureLimit:   5,
+		LoginFailureWindow:  15 * time.Minute,
+	}, section)
+	require.NoError(t, section.Validate())
+	require.Equal(t, 30*time.Second, serviceiamsession.GetSessionUserStateTTL())
 }

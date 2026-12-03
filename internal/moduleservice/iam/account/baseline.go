@@ -3,19 +3,16 @@ package serviceiamaccount
 import (
 	"context"
 	"net/http"
-	"os"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst"
 	"github.com/hydroan/gst/authz/rbac"
+	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
+	"github.com/hydroan/gst/internal/moduleservice/iam/iamconfig"
 )
-
-// rootPasswordEnv is the environment variable SeedRoot reads the root
-// account's password from.
-const rootPasswordEnv = "IAM_ROOT_PASSWORD"
 
 // CreateAccount writes newUser and its password credential, the two rows an
 // account that logs in with a password is made of, in one transaction: its
@@ -41,20 +38,21 @@ func CreateAccount(ctx context.Context, newUser *modeliamuser.User, password str
 
 // SeedRoot is the startup hook that writes the built-in root account, the
 // user whose id is rbac.UserRoot, which RBAC grants the system root role to,
-// from the environment: IAM_ROOT_PASSWORD is the password, held to the rule a
-// signup's password is held to, and an unset or empty variable writes
-// nothing. The hook runs at every start and leaves the account alone once it
-// exists, the password included: a changed variable rotates nothing, a
-// password is changed through the module's routes. Register installs the
-// hook; a project that copied the module installs it in assembly code of its
-// own, router.OnRoutesReady(SeedRoot).
+// from the configuration: root_password of the section [iam], which
+// IAM_ROOT_PASSWORD sets, is the password, held to the rule a signup's
+// password is held to, and a key left empty writes nothing. The hook runs at
+// every start and leaves the account alone once it exists, the password
+// included: a changed key rotates nothing, a password is changed through the
+// module's routes. Register installs the hook; a project that copied the
+// module installs it in assembly code of its own,
+// router.OnRoutesReady(SeedRoot).
 func SeedRoot(ctx context.Context, _ map[string][]string) error {
-	password := os.Getenv(rootPasswordEnv)
+	password := config.Get[iamconfig.IAM]().RootPassword
 	if password == "" {
 		return nil
 	}
 	if err := validateNewAccountPassword(password); err != nil {
-		return errors.Wrap(err, rootPasswordEnv)
+		return errors.Wrap(err, iamconfig.IAM_ROOT_PASSWORD)
 	}
 	err := database.Database[*modeliamuser.User](ctx).Get(new(modeliamuser.User), rbac.UserRoot)
 	if err == nil {

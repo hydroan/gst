@@ -3,14 +3,26 @@ package serviceiamaccount
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst"
 	"github.com/hydroan/gst/database"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
+	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	"github.com/hydroan/gst/service"
 	"go.uber.org/zap"
+)
+
+// An address may attempt this many signups within the window its first
+// attempt opened, whatever came of them. The route is public and writes a
+// user at every success, so it is what a script filling the table with
+// accounts calls; thirty an hour is past what the people behind one address
+// sign up by hand, and little to such a script.
+const (
+	signupAttemptLimit  = 30
+	signupAttemptWindow = time.Hour
 )
 
 type SignupService struct {
@@ -19,6 +31,12 @@ type SignupService struct {
 
 func (s *SignupService) Create(ctx *gst.ServiceContext, req *modeliamaccount.SignupReq) (rsp *modeliamaccount.SignupRsp, err error) {
 	log := s.WithContext(ctx, ctx.Phase())
+
+	// The attempt is counted before it is looked at: one that is refused
+	// further down has cost the address an attempt like one that signs up.
+	if serviceiamsession.Store.RecordSignupAttempt(ctx, addressKey(ctx.ClientIP()), signupAttemptWindow) > signupAttemptLimit {
+		return nil, gst.NewError(http.StatusTooManyRequests, tooManySignupAttemptsMsg)
+	}
 
 	// Validate input
 	if req.Username == "" {

@@ -4,14 +4,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/config"
 	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
+	"github.com/hydroan/gst/internal/moduleservice/iam/iamconfig"
 )
 
 // ensureSessionUserActive verifies that the authenticated user can keep using
@@ -65,33 +65,26 @@ func NewSessionID() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-// GetSessionExpiration returns the configured session expiration time. If not
-// configured, it reads IAM_SESSION_EXPIRATION before falling back to 8 hours.
+// GetSessionExpiration returns the session lifetime: the one
+// SetSessionExpiration set, else session_expiration of the section [iam],
+// which is 8 hours unless IAM_SESSION_EXPIRATION or the configuration file
+// sets another.
 func GetSessionExpiration() time.Duration {
 	sessionExpirationMu.RLock()
 	expiration := sessionExpiration
 	sessionExpirationMu.RUnlock()
 
-	return resolveSessionExpiration(expiration)
+	if expiration > 0 {
+		return expiration
+	}
+	return config.Get[iamconfig.IAM]().SessionExpiration
 }
 
-// GetSessionUserStateTTL returns the configured mutable user-state cache TTL.
-// If not configured, it reads IAM_SESSION_USER_STATE_TTL before falling back to
-// 30 seconds.
+// GetSessionUserStateTTL returns how long a cached user state answers for the
+// user: session_user_state_ttl of the section [iam], which is 30 seconds
+// unless IAM_SESSION_USER_STATE_TTL or the configuration file sets another.
 func GetSessionUserStateTTL() time.Duration {
-	raw := strings.TrimSpace(os.Getenv(sessionUserStateTTLEnv))
-	if raw == "" {
-		return defaultSessionUserStateTTL
-	}
-
-	duration, err := time.ParseDuration(raw)
-	if err != nil {
-		panic(errors.Wrapf(err, "invalid %s", sessionUserStateTTLEnv))
-	}
-	if duration <= 0 {
-		panic(errors.Errorf("%s must be greater than 0", sessionUserStateTTLEnv))
-	}
-	return duration
+	return config.Get[iamconfig.IAM]().SessionUserStateTTL
 }
 
 // SetSessionExpiration sets the session expiration time for iam module.
@@ -104,24 +97,4 @@ func SetSessionExpiration(expiration time.Duration) {
 	sessionExpirationMu.Lock()
 	defer sessionExpirationMu.Unlock()
 	sessionExpiration = expiration
-}
-
-func resolveSessionExpiration(expiration time.Duration) time.Duration {
-	if expiration > 0 {
-		return expiration
-	}
-
-	raw := strings.TrimSpace(os.Getenv(sessionExpirationEnv))
-	if raw == "" {
-		return defaultSessionExpiration
-	}
-
-	duration, err := time.ParseDuration(raw)
-	if err != nil {
-		panic(errors.Wrapf(err, "invalid %s", sessionExpirationEnv))
-	}
-	if duration <= 0 {
-		panic(errors.Errorf("%s must be greater than 0", sessionExpirationEnv))
-	}
-	return duration
 }

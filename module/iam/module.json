@@ -34,7 +34,8 @@
       "If project-owned initialization calls SetSessionExpiration(...), that explicit value overrides IAM_SESSION_EXPIRATION.",
       "Set IAM_ROOT_PASSWORD to have SeedRoot write the root account at the first start; other baseline accounts go through the copied CreateAccount in a router.OnRoutesReady hook of the project's.",
       "If copied login accepts tenant_id, non-root users need authz RBAC role binding in that tenant; otherwise tenant selection is rejected.",
-      "Non-root tenant admin IAM APIs require module/authz RBAC tenant role assignments; without authz they remain root-only through the built-in RBAC fallback."
+      "Non-root tenant admin IAM APIs require module/authz RBAC tenant role assignments; without authz they remain root-only through the built-in RBAC fallback.",
+      "IAM counts failed logins and signup attempts by client address: behind a proxy or load balancer, name its network in server.trusted_proxies, or every client shows at the address of the proxy and they are counted as one."
     ]
   }
 }

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,7 +61,33 @@ type totpTestAccount struct {
 	SessionID string
 }
 
+// clientAddressSeq numbers the client addresses newClientAddress hands out.
+// TestMain starts it where the clock stands, so that two runs sharing one
+// Redis within the window of a count do not hand out the same ones.
+var clientAddressSeq atomic.Int64
+
+// newClientAddress returns an address of a /64 no other call returned. IAM
+// counts the failed logins and the signups of an IPv6 client by that prefix,
+// so a client at it has those of no other test held against it.
+func newClientAddress() string {
+	n := clientAddressSeq.Add(1)
+	return fmt.Sprintf("2001:db8:%x:%x::1", (n>>16)&0xffff, n&0xffff)
+}
+
+// from has the server take the client to be at address: the server of the
+// tests trusts its loopback peers to name the client they forward for (see
+// TestMain).
+func from(address string) client.Option {
+	return client.WithHeader(http.Header{"X-Forwarded-For": {address}})
+}
+
 func TestMain(m *testing.M) {
+	// The loopback peers every test connects from are trusted to forward for
+	// a client, so that a test logs in and signs up from an address of its
+	// own (see from) rather than share the one the counts of IAM would hold
+	// against all of them.
+	os.Setenv(config.SERVER_TRUSTED_PROXIES, "127.0.0.1,::1")
+	clientAddressSeq.Store(time.Now().UnixNano())
 	testutil.Run(m, testutil.Server{
 		Database: config.DBMySQL,
 		Redis:    true,
@@ -240,7 +268,7 @@ func TestTOTPLogin(t *testing.T) {
 	deviceID, secret, backupCodes := bindTOTPDeviceForTest(t, account.SessionID, "test-device-login")
 
 	t.Run("requires_second_factor", func(t *testing.T) {
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -253,7 +281,7 @@ func TestTOTPLogin(t *testing.T) {
 	t.Run("wrong_password_stays_generic", func(t *testing.T) {
 		// The second-factor gate runs only after the first factor passed, so a
 		// wrong password never reveals whether the account is MFA-enrolled.
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -281,7 +309,7 @@ func TestTOTPLogin(t *testing.T) {
 			"login must refresh last_used_at, got %v before %v", device.LastUsedAt, loginStart)
 
 		// The consumed code cannot log in a second time.
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -293,7 +321,7 @@ func TestTOTPLogin(t *testing.T) {
 
 	t.Run("rejects_conflicting_second_factors", func(t *testing.T) {
 		require.NotEmpty(t, backupCodes)
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
@@ -315,7 +343,7 @@ func TestTOTPLogin(t *testing.T) {
 		assertBackupCodeHashCount(t, deviceID, 9)
 
 		// One-time: the consumed recovery code cannot log in again.
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
@@ -332,13 +360,13 @@ func TestTOTPLogin(t *testing.T) {
 	})
 
 	t.Run("failed_proofs_spend_the_login_budget", func(t *testing.T) {
-		// IAM counts these failures against the account too and, at its
-		// default limit, refuses the password before this budget runs out;
-		// lifting that limit leaves the second-factor budget as the only gate.
-		t.Setenv("IAM_LOGIN_FAILURE_LIMIT", "100")
+		// IAM counts these failures too, and refuses the address that
+		// fails as often against the account as this budget allows; every
+		// attempt here comes from an address of its own, which leaves the
+		// second-factor budget as the only gate.
 		budgeted := newTOTPTestAccount(t, "totp_login_budget")
 		budgetedDeviceID, _, budgetedBackupCodes := bindTOTPDeviceForTest(t, budgeted.SessionID, "test-device-login-budget")
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 
 		// A verified proof resets the budget: without the reset, the first
@@ -376,7 +404,7 @@ func TestTOTPLogin(t *testing.T) {
 	t.Run("unreachable_attempt_counter_refuses_without_spending_a_backup_code", func(t *testing.T) {
 		outage := newTOTPTestAccount(t, "totp_login_outage")
 		outageDeviceID, _, outageBackupCodes := bindTOTPDeviceForTest(t, outage.SessionID, "test-device-login-outage")
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		login := modeliamaccount.LoginReq{
 			Username:   outage.Username,
@@ -644,10 +672,10 @@ func TestTOTPAdmin(t *testing.T) {
 	})
 
 	t.Run("reset_forgets_spent_attempt_budgets", func(t *testing.T) {
-		// IAM counts the failed logins below against the account too and, at
-		// its default limit, would refuse the password before the budget is
-		// spent; lifting that limit leaves the second-factor budget as the gate.
-		t.Setenv("IAM_LOGIN_FAILURE_LIMIT", "100")
+		// IAM counts the failed logins below too, and refuses the address
+		// that fails as often against the account as the budget allows;
+		// every attempt here comes from an address of its own, which leaves
+		// the second-factor budget as the gate.
 		locked := newTOTPTestAccount(t, "totp_admin_locked_target")
 		lockedDeviceID, _, lockedBackupCodes := bindTOTPDeviceForTest(t, locked.SessionID, "test-device-admin-locked")
 		lockedCli := mfaSessionClient(t, locked.SessionID)
@@ -656,7 +684,7 @@ func TestTOTPAdmin(t *testing.T) {
 			failTOTPUnbindForTest(t, lockedCli, lockedDeviceID)
 		}
 
-		cli, err := client.New(baseURL)
+		cli, err := client.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   locked.Username,
@@ -806,7 +834,7 @@ func newTOTPTestAccount(t *testing.T, prefix string) totpTestAccount {
 		Password: "12345678",
 	}
 
-	cli, err := client.New(baseURL)
+	cli, err := client.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   account.Username,
@@ -873,7 +901,7 @@ func unbindTOTPDeviceWithBackupCode(t *testing.T, sessionID, deviceID, backupCod
 func loginSessionIDFromCookie(t *testing.T, reqPayload modeliamaccount.LoginReq) string {
 	t.Helper()
 
-	cli, err := client.New(baseURL)
+	cli, err := client.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, reqPayload)
@@ -978,7 +1006,7 @@ func nextPeriodTOTPCode(t *testing.T, secret string) string {
 func failTOTPLoginForTest(t *testing.T, account totpTestAccount) {
 	t.Helper()
 
-	cli, err := client.New(baseURL)
+	cli, err := client.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 	_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username:   account.Username,

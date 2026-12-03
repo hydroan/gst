@@ -223,3 +223,79 @@ func TestIndexSessionPrunesStaleSeenIndex(t *testing.T) {
 	require.Contains(t, seenIndexSessionIDs, retainedSessionID)
 	require.Contains(t, seenIndexSessionIDs, currentSessionID)
 }
+
+// TestLoginFailuresAreCountedByScopeWithinTheWindowTheFirstOpened pins the
+// three counts of a failed login: one address against one account, the
+// account from every address and the address against every account are
+// counted apart, and each runs out a fixed time after its first failure,
+// which later failures do not move.
+func TestLoginFailuresAreCountedByScopeWithinTheWindowTheFirstOpened(t *testing.T) {
+	require.NoError(t, serviceiamsession.Store.Purge(t.Context()))
+
+	const window = time.Second
+	const address, username = "198.51.100.7", "sample-user"
+	scopes := [][2]string{{address, username}, {"", username}, {address, ""}}
+
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordLoginFailure(t.Context(), address, username, window))
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordLoginFailure(t.Context(), "", username, window))
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordLoginFailure(t.Context(), address, "", window))
+	require.EqualValues(t, 2, serviceiamsession.Store.RecordLoginFailure(t.Context(), address, "", window))
+	require.EqualValues(t, 1, serviceiamsession.Store.LoginFailures(t.Context(), address, username))
+	require.EqualValues(t, 1, serviceiamsession.Store.LoginFailures(t.Context(), "", username))
+	require.EqualValues(t, 2, serviceiamsession.Store.LoginFailures(t.Context(), address, ""))
+	require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), address, "another-user"))
+	require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), "", ""), "no scope is named")
+	// The keys are the ones the document of the module lists.
+	for _, key := range []string{
+		"iam:login:failure:pair:" + address + ":" + username,
+		"iam:login:failure:account:" + username,
+		"iam:login:failure:address:" + address,
+	} {
+		ttl, err := gstredis.TTL(t.Context(), key)
+		require.NoError(t, err)
+		require.NotEqual(t, gstredis.TTLKeyNotExists, ttl, "the key %q", key)
+	}
+
+	// A failure halfway through the window does not carry the counts past
+	// the end of it.
+	time.Sleep(window / 2)
+	for _, scope := range scopes {
+		serviceiamsession.Store.RecordLoginFailure(t.Context(), scope[0], scope[1], window)
+	}
+	time.Sleep(window/2 + 100*time.Millisecond)
+	for _, scope := range scopes {
+		require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), scope[0], scope[1]), "the scope %q", scope)
+	}
+
+	// Clearing a scope forgets it and no other.
+	for _, scope := range scopes {
+		serviceiamsession.Store.RecordLoginFailure(t.Context(), scope[0], scope[1], time.Minute)
+	}
+	serviceiamsession.Store.ClearLoginFailures(t.Context(), address, username)
+	require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), address, username))
+	require.EqualValues(t, 1, serviceiamsession.Store.LoginFailures(t.Context(), "", username))
+	require.EqualValues(t, 1, serviceiamsession.Store.LoginFailures(t.Context(), address, ""))
+}
+
+// TestSignupAttemptsAreCountedByAddressWithinTheWindowTheFirstOpened pins
+// the count of the attempts at signing up: every address has its own, and it
+// runs out a fixed time after its first attempt, which later attempts do not
+// move.
+func TestSignupAttemptsAreCountedByAddressWithinTheWindowTheFirstOpened(t *testing.T) {
+	require.NoError(t, serviceiamsession.Store.Purge(t.Context()))
+
+	const window = time.Second
+	const address = "198.51.100.7"
+
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordSignupAttempt(t.Context(), address, window))
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordSignupAttempt(t.Context(), "2001:db8:1:2::/64", window))
+	// The key is the one the document of the module lists.
+	ttl, err := gstredis.TTL(t.Context(), "iam:signup:attempt:"+address)
+	require.NoError(t, err)
+	require.NotEqual(t, gstredis.TTLKeyNotExists, ttl)
+
+	time.Sleep(window / 2)
+	require.EqualValues(t, 2, serviceiamsession.Store.RecordSignupAttempt(t.Context(), address, window))
+	time.Sleep(window/2 + 100*time.Millisecond)
+	require.EqualValues(t, 1, serviceiamsession.Store.RecordSignupAttempt(t.Context(), address, window))
+}

@@ -68,15 +68,41 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 		authn.NotifyLogin(ctx, event)
 	}()
 
+	// The address that failed too many logins is refused before anything is
+	// looked up for it (see lockout.go for the three counts of a failed
+	// login and what each refuses).
+	address := addressKey(ctx.ClientIP())
+	if tooManyLoginFailures(ctx, address, "") {
+		return nil, gst.NewError(http.StatusTooManyRequests, tooManyFailedLoginAttemptsMsg)
+	}
+
 	// Find user by username
 	users := make([]*modeliamuser.User, 0)
 	if err = database.Database[*modeliamuser.User](ctx).WithLimit(1).WithQuery(&modeliamuser.User{Username: req.Username}).List(&users); err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
 	}
-	if len(users) == 0 {
+	// Failed logins are counted under the name the account is stored with,
+	// so that a spelling a database collation takes for the same name gets
+	// no count of its own, and under the name asked for when there is no
+	// such account.
+	username := req.Username
+	if len(users) > 0 {
+		targetUser = users[0]
+		username = targetUser.Username
+	}
+	// Past its limit against this account the address is refused, and so is
+	// every address once the account failed too often from all of them
+	// together. An attempt refused here is not counted. Counted, the
+	// attempts of one address would add up to the total that refuses the
+	// account from everywhere, and those its owner makes while it is refused
+	// would keep the owner out after it is let in again.
+	if tooManyLoginFailures(ctx, address, username) || tooManyLoginFailures(ctx, "", username) {
 		return nil, gst.NewError(http.StatusUnauthorized, invalidUsernameOrPasswordMsg)
 	}
-	targetUser = users[0]
+	if targetUser == nil {
+		recordLoginFailure(ctx, address, username, false)
+		return nil, gst.NewError(http.StatusUnauthorized, invalidUsernameOrPasswordMsg)
+	}
 
 	// Check if user is enabled
 	if targetUser.Status == modeliamuser.UserStatusInactive {
@@ -90,15 +116,10 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 	if err != nil {
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
 	}
-	// Checked after the account is known to exist, so the counter is only ever
-	// keyed by a real username.
-	if err = ensureLoginNotLockedOut(ctx, targetUser.Username); err != nil {
-		return nil, err
-	}
 
 	// Verify password
 	if err = VerifyPasswordCredential(ctx, credential, req.Password); err != nil {
-		recordLoginFailure(ctx, targetUser.Username)
+		recordLoginFailure(ctx, address, username, true)
 		return nil, gst.NewErrorWithCause(http.StatusUnauthorized, invalidUsernameOrPasswordMsg, err)
 	}
 	// Resolved for every login, not only the ones that name a tenant: the
@@ -124,7 +145,7 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 		BackupCode: req.BackupCode,
 	}); svcErr != nil {
 		// A guessable proof, counted like the password it follows.
-		recordLoginFailure(ctx, targetUser.Username)
+		recordLoginFailure(ctx, address, username, true)
 		return nil, svcErr
 	}
 
@@ -164,10 +185,14 @@ func (l *LoginService) Create(ctx *gst.ServiceContext, req *modeliamaccount.Logi
 		return nil, gst.NewErrorWithCause(http.StatusInternalServerError, failedToTrackUserSessionMsg, err)
 	}
 
-	// The account's failed attempts are forgotten once it proves the
-	// password, so a user who eventually gets it right starts from zero
-	// rather than one attempt short of a lockout.
-	serviceiamsession.Store.ClearLoginFailures(ctx, targetUser.Username)
+	// The failed logins into the account are forgotten once it proves the
+	// password, those of this address and the account's total, so a user who
+	// eventually gets it right starts from zero rather than one attempt
+	// short of a refusal. The total of the address stays: it counts what the
+	// address failed against every account, and whoever holds one account
+	// could clear it at will by logging into that one.
+	serviceiamsession.Store.ClearLoginFailures(ctx, address, username)
+	serviceiamsession.Store.ClearLoginFailures(ctx, "", username)
 
 	serviceiamsession.SetCookie(ctx, sessionID, expire)
 

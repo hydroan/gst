@@ -9,6 +9,7 @@ import "github.com/hydroan/gst/i18n"
 // Signing in and out.
 const (
 	invalidUsernameOrPasswordMsg  = "invalid username or password"
+	tooManyFailedLoginAttemptsMsg = "too many failed login attempts"
 	accountDisabledMsg            = "account disabled"
 	accountLockedMsg              = "account locked"
 	userNotMemberOfTenantMsg      = "user is not a member of tenant"
@@ -29,6 +30,7 @@ const (
 
 // Signing up.
 const (
+	tooManySignupAttemptsMsg     = "too many signup attempts"
 	usernameAlreadyExistsMsg     = "username already exists"
 	failedToCheckExistingUserMsg = "failed to check existing user"
 	failedToCreateUserMsg        = "failed to create user"
@@ -66,6 +68,7 @@ const (
 func init() {
 	i18n.Register(i18n.Chinese, map[string]string{
 		invalidUsernameOrPasswordMsg:  "用户名或密码错误",
+		tooManyFailedLoginAttemptsMsg: "登录失败次数过多",
 		accountDisabledMsg:            "账号已停用",
 		accountLockedMsg:              "账号已锁定",
 		userNotMemberOfTenantMsg:      "用户不属于该租户",
@@ -80,6 +83,7 @@ func init() {
 		passwordTooShortMsg:    "密码长度不能少于 6 个字符",
 		passwordsDoNotMatchMsg: "两次输入的密码不一致",
 
+		tooManySignupAttemptsMsg:     "注册尝试次数过多",
 		usernameAlreadyExistsMsg:     "用户名已存在",
 		failedToCheckExistingUserMsg: "检查用户是否已存在失败",
 		failedToCreateUserMsg:        "创建用户失败",
@@ -108,6 +112,7 @@ func init() {
 	})
 	i18n.Register(i18n.TraditionalChinese, map[string]string{
 		invalidUsernameOrPasswordMsg:  "使用者名稱或密碼錯誤",
+		tooManyFailedLoginAttemptsMsg: "登入失敗次數過多",
 		accountDisabledMsg:            "帳號已停用",
 		accountLockedMsg:              "帳號已鎖定",
 		userNotMemberOfTenantMsg:      "使用者不屬於這個租戶",
@@ -122,6 +127,7 @@ func init() {
 		passwordTooShortMsg:    "密碼長度不能少於 6 個字元",
 		passwordsDoNotMatchMsg: "兩次輸入的密碼不一致",
 
+		tooManySignupAttemptsMsg:     "註冊嘗試次數過多",
 		usernameAlreadyExistsMsg:     "使用者名稱已存在",
 		failedToCheckExistingUserMsg: "檢查使用者是否已存在失敗",
 		failedToCreateUserMsg:        "建立使用者失敗",

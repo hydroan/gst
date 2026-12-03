@@ -69,10 +69,11 @@ import (
 // (see router.Run and grpcserver.Run) and refuse nothing, since a project
 // may authenticate in a middleware registered for every route.
 //
-// Configuration:
+// Configuration: the module reads the section [iam] of the configuration
+// (see iamconfig.IAM), which the framework loads at the start, a key from its
+// environment variable first; a value that does not read ends the start
+// rather than fail the first request that needs it.
 //   - IAM_SESSION_EXPIRATION sets the session lifetime; it defaults to 8 hours.
-//     It is read at registration so an unparseable value fails startup rather
-//     than the first login.
 //   - IAM_ROOT_PASSWORD is the password the built-in root account, the user
 //     rbac.UserRoot, is created with the first time the deployment starts;
 //     unset, no account is created. The account is left alone once it exists,
@@ -91,17 +92,6 @@ func Register() {
 	// module.json requires.
 	router.OnRoutesReady(serviceiamaccount.SeedRoot)
 
-	// Resolve once during registration so invalid environment configuration
-	// fails during startup rather than at the first login.
-	_ = serviceiamsession.GetSessionExpiration()
-
-	// TODO: throttle POST /api/login by client IP. The route is public, so the
-	// limiter registers with Register (global scope), not RegisterAuth. For
-	// projects that copy this module to get it as well, build it in a
-	// zero-argument constructor in a file of the public middleware package — a
-	// ratelimiter.RateLimiter narrowed to this one path through
-	// ratelimiter.WithSkipFunc, whose default key is already the client IP —
-	// and declare that file in module.json with scope "global".
 	module.Use(module.NewWrapper("/login", true, &serviceiamaccount.LoginService{}), module.Resource(apiaction.Create))
 	module.Use(module.NewWrapper("/logout", false, &serviceiamaccount.LogoutService{}), module.Resource(apiaction.Create))
 	module.Use(module.NewWrapper("/signup", true, &serviceiamaccount.SignupService{}), module.Resource(apiaction.Create))

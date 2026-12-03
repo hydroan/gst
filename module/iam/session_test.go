@@ -1298,7 +1298,7 @@ func newSessionTestAccount(t *testing.T) sessionTestAccount {
 	username := fmt.Sprintf("session_%d", time.Now().UnixNano())
 	password := "12345678"
 
-	cli, err := client.New(baseURL)
+	cli, err := client.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{

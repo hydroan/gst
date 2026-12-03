@@ -39,19 +39,51 @@ var (
 )
 
 func TestAccountSignup(t *testing.T) {
-	user := accountSignupUserWithEmail(t, "acct_signup", "12345678", "Acct.Signup@Example.COM")
+	t.Run("signup", func(t *testing.T) {
+		user := accountSignupUserWithEmail(t, "acct_signup", "12345678", "Acct.Signup@Example.COM")
 
-	require.NotEmpty(t, user.UserID)
-	require.NotEmpty(t, user.Username)
+		require.NotEmpty(t, user.UserID)
+		require.NotEmpty(t, user.Username)
 
-	credential := accountRequirePasswordCredential(t, user.UserID)
-	require.NoError(t, bcrypt.CompareHashAndPassword([]byte(credential.PasswordHash), []byte(user.Password)))
-	require.False(t, credential.MustChangePassword)
+		credential := accountRequirePasswordCredential(t, user.UserID)
+		require.NoError(t, bcrypt.CompareHashAndPassword([]byte(credential.PasswordHash), []byte(user.Password)))
+		require.False(t, credential.MustChangePassword)
 
-	identity := accountRequireEmailIdentity(t, user.UserID)
-	require.Equal(t, "Acct.Signup@Example.COM", identity.Email)
-	require.Equal(t, "acct.signup@example.com", identity.NormalizedEmail)
-	require.Nil(t, identity.VerifiedAt)
+		identity := accountRequireEmailIdentity(t, user.UserID)
+		require.Equal(t, "Acct.Signup@Example.COM", identity.Email)
+		require.Equal(t, "acct.signup@example.com", identity.NormalizedEmail)
+		require.Nil(t, identity.VerifiedAt)
+	})
+
+	// The route is public and writes a user at every success, so an address
+	// attempts it only so often: thirty times in the hour its first attempt
+	// opened, whatever came of them, the addresses of one IPv6 /64 counting
+	// as one.
+	t.Run("refuses_the_address_past_its_attempts", func(t *testing.T) {
+		const attempts = 30
+
+		network := newClientNetwork()
+		signup := func(host string, req modeliamaccount.SignupReq) error {
+			_, err := accountClientAt(t, network+host).Post[modeliamaccount.SignupRsp](t.Context(), signupPath, req)
+			return err
+		}
+		valid := func() modeliamaccount.SignupReq {
+			return modeliamaccount.SignupReq{Username: accountNobody(), Password: "12345678", RePassword: "12345678"}
+		}
+
+		// The attempts refused for what they ask count like the one that
+		// signs up.
+		require.NoError(t, signup("::1", valid()))
+		for i := range attempts - 1 {
+			err := signup(fmt.Sprintf(":ffff::%x", i+1), modeliamaccount.SignupReq{Username: accountNobody(), Password: "12345678", RePassword: "87654321"})
+			testutil.RequireError(t, err, http.StatusBadRequest, "passwords do not match")
+		}
+
+		testutil.RequireError(t, signup("::2", valid()), http.StatusTooManyRequests, "too many signup attempts")
+
+		// Nobody at another address is refused.
+		accountSignupUser(t, "acct_signup_elsewhere", "12345678")
+	})
 }
 
 func TestAccountLogin(t *testing.T) {
@@ -102,20 +134,38 @@ func TestAccountLogin(t *testing.T) {
 	t.Run("counts_failed_attempts_and_clears_them_on_success", func(t *testing.T) {
 		user := accountSignupUser(t, "acct_login_stats", "12345678")
 		t.Cleanup(func() {
-			serviceiamsession.Store.ClearLoginFailures(context.Background(), user.Username)
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
 		})
 
+		// Every attempt comes from an address of its own, and the account
+		// counts them all.
 		for i := 1; i <= 3; i++ {
 			accountRequireLoginRejected(t, user.Username, "wrong-password")
-			require.EqualValues(t, i, serviceiamsession.Store.LoginFailures(t.Context(), user.Username))
+			require.EqualValues(t, i, serviceiamsession.Store.LoginFailures(t.Context(), "", user.Username))
 		}
 
 		sessionID := accountLoginUser(t, &user, user.Password)
 		accountRequireUserSessionContains(t, user.UserID, sessionID)
 
 		// Proving the password forgets the attempts that missed it, so a user
-		// who eventually gets it right does not stay one attempt from a lockout.
-		require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), user.Username))
+		// who eventually gets it right does not stay one attempt from a
+		// refusal.
+		require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), "", user.Username))
+
+		// The same holds for what one address failed against the account:
+		// one attempt short of its limit twice over, with a login between,
+		// the address is still let in.
+		cli := accountNewClient(t)
+		for range 2 {
+			for range accountLoginFailureLimit - 1 {
+				accountRequireLoginRejectedFrom(t, cli, user.Username, "wrong-password")
+			}
+			_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+				Username: user.Username,
+				Password: user.Password,
+			})
+			require.NoError(t, err)
+		}
 	})
 
 	// The sentence a failed attempt is refused with is the module's own, and
@@ -124,7 +174,7 @@ func TestAccountLogin(t *testing.T) {
 	t.Run("refuses_in_the_language_of_the_process", func(t *testing.T) {
 		user := accountSignupUser(t, "acct_login_language", "12345678")
 		t.Cleanup(func() {
-			serviceiamsession.Store.ClearLoginFailures(context.Background(), user.Username)
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
 		})
 		require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 		t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
@@ -136,47 +186,228 @@ func TestAccountLogin(t *testing.T) {
 		testutil.RequireError(t, err, http.StatusUnauthorized, "用户名或密码错误")
 	})
 
-	// The lockout is what makes a password worth guessing at expensive. Without
-	// it the only cost of an attempt is the bcrypt comparison, which an attacker
-	// is happy to pay a few million times.
-	t.Run("locks_out_after_the_configured_number_of_failures", func(t *testing.T) {
-		t.Setenv("IAM_LOGIN_FAILURE_LIMIT", "3")
-		t.Setenv("IAM_LOGIN_FAILURE_WINDOW", "1m")
-
+	// The count of one address against one account is what makes a password
+	// expensive to guess at: without it the only cost of an attempt is the
+	// bcrypt comparison, which an attacker is happy to pay a few million
+	// times. It refuses the address that failed, and nobody else: an address
+	// cannot keep the owner of an account out of it.
+	t.Run("refuses_the_address_that_failed_too_often_against_the_account", func(t *testing.T) {
 		user := accountSignupUser(t, "acct_login_lockout", "12345678")
 		t.Cleanup(func() {
-			serviceiamsession.Store.ClearLoginFailures(context.Background(), user.Username)
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
 		})
 
-		for range 3 {
+		guesser := accountNewClient(t)
+		for range accountLoginFailureLimit {
+			accountRequireLoginRejectedFrom(t, guesser, user.Username, "wrong-password")
+		}
+		// The correct password is refused too: the refusal is about what the
+		// address did, not about the credential offered this time.
+		accountRequireLoginRejectedFrom(t, guesser, user.Username, user.Password)
+
+		// The attempts past the limit are refused uncounted. Counted, these
+		// would reach the total that refuses the account from everywhere, and
+		// one address would have locked the owner out.
+		for range accountLoginFailureTotal {
+			accountRequireLoginRejectedFrom(t, guesser, user.Username, "wrong-password")
+		}
+		require.EqualValues(t, accountLoginFailureLimit, serviceiamsession.Store.LoginFailures(t.Context(), "", user.Username))
+
+		// The owner logs in from an address of their own, and that login
+		// forgives the address that failed nothing.
+		require.NotEmpty(t, accountLoginUser(t, &user, user.Password))
+		accountRequireLoginRejectedFrom(t, guesser, user.Username, user.Password)
+	})
+
+	// The total of an account bounds the guesses spread over many addresses,
+	// none of which fails often enough to be refused on its own.
+	t.Run("refuses_the_account_everywhere_past_its_failures_from_every_address", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_account_total", "12345678")
+		t.Cleanup(func() {
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
+		})
+
+		for range accountLoginFailureTotal {
+			accountRequireLoginRejected(t, user.Username, "wrong-password")
+		}
+		// An address that never failed is refused the correct password, in
+		// the words of a wrong one.
+		accountRequireLoginRejected(t, user.Username, user.Password)
+
+		// Clearing the count is what its window running out would do, and
+		// the account works again immediately after.
+		serviceiamsession.Store.ClearLoginFailures(t.Context(), "", user.Username)
+		require.NotEmpty(t, accountLoginUser(t, &user, user.Password))
+	})
+
+	// The total of an address bounds the one password tried against many
+	// accounts, none of which collects enough failures to be refused itself.
+	t.Run("refuses_the_address_past_its_failures_against_every_account", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_address_total", "12345678")
+		other := accountSignupUser(t, "acct_login_address_total_other", "12345678")
+		t.Cleanup(func() {
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", other.Username)
+		})
+
+		// The names tried count alike, whether an account stands behind them
+		// or not.
+		sprayer := accountNewClient(t)
+		accountRequireLoginRejectedFrom(t, sprayer, other.Username, "wrong-password")
+		nobody := accountNobody()
+		accountRequireLoginRejectedFrom(t, sprayer, nobody, "wrong-password")
+		for range accountLoginFailureTotal - 2 {
+			accountRequireLoginRejectedFrom(t, sprayer, accountNobody(), "wrong-password")
+		}
+		// A name without an account gets no total of its own: only the
+		// counts of the address keep it.
+		require.Zero(t, serviceiamsession.Store.LoginFailures(t.Context(), "", nobody))
+
+		// The address is refused whatever it asks for now, the correct
+		// password of an account it never tried included, and told so.
+		_, err := sprayer.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+			Username: user.Username,
+			Password: user.Password,
+		})
+		testutil.RequireError(t, err, http.StatusTooManyRequests, "too many failed login attempts")
+
+		// Nobody at another address is.
+		require.NotEmpty(t, accountLoginUser(t, &user, user.Password))
+	})
+
+	// A login forgets what its address failed against the account it proved,
+	// and nothing of what the address failed elsewhere: whoever holds one
+	// account could otherwise clear the total of their address at will.
+	t.Run("keeps_the_failures_of_an_address_against_other_accounts_when_it_logs_in", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_keeps_total", "12345678")
+
+		cli := accountNewClient(t)
+		for range accountLoginFailureTotal - 1 {
+			accountRequireLoginRejectedFrom(t, cli, accountNobody(), "wrong-password")
+		}
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+			Username: user.Username,
+			Password: user.Password,
+		})
+		require.NoError(t, err)
+
+		// One more failure is the one that refuses the address.
+		accountRequireLoginRejectedFrom(t, cli, accountNobody(), "wrong-password")
+		_, err = cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+			Username: user.Username,
+			Password: user.Password,
+		})
+		testutil.RequireError(t, err, http.StatusTooManyRequests)
+	})
+
+	// An address refused for one name stops being counted for it, so that
+	// hammering at one name, with or without an account behind it, costs the
+	// address what its limit against that name is and no more.
+	t.Run("counts_an_address_no_further_against_one_name_than_its_limit", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_per_name", "12345678")
+		other := accountSignupUser(t, "acct_login_per_name_other", "12345678")
+		t.Cleanup(func() {
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", other.Username)
+		})
+
+		cli := accountNewClient(t)
+		nobody := accountNobody()
+		for range accountLoginFailureTotal {
+			accountRequireLoginRejectedFrom(t, cli, nobody, "wrong-password")
+			accountRequireLoginRejectedFrom(t, cli, other.Username, "wrong-password")
+		}
+
+		// Twice the limit of one name was counted, short of the total that
+		// refuses the address.
+		_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+			Username: user.Username,
+			Password: user.Password,
+		})
+		require.NoError(t, err)
+	})
+
+	// The attempts made at an account while it is refused from everywhere
+	// are not counted, so its owner, who kept trying the correct password
+	// meanwhile, is let in from the same address the moment the account is.
+	t.Run("holds_no_attempt_at_a_refused_account_against_its_address", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_refused", "12345678")
+		t.Cleanup(func() {
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
+		})
+		for range accountLoginFailureTotal {
 			accountRequireLoginRejected(t, user.Username, "wrong-password")
 		}
 
-		// The correct password is refused too: the lockout is about the account,
-		// not about the credential offered this time.
-		accountRequireLoginRejected(t, user.Username, user.Password)
+		owner := accountNewClient(t)
+		for range accountLoginFailureLimit + 1 {
+			accountRequireLoginRejectedFrom(t, owner, user.Username, user.Password)
+		}
+		require.EqualValues(t, accountLoginFailureTotal, serviceiamsession.Store.LoginFailures(t.Context(), "", user.Username))
 
-		// Clearing the counter is what a window expiring would do, and the
-		// account works again immediately after.
-		serviceiamsession.Store.ClearLoginFailures(t.Context(), user.Username)
+		// Clearing the total is what its window running out would do.
+		serviceiamsession.Store.ClearLoginFailures(t.Context(), "", user.Username)
+		_, err := owner.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+			Username: user.Username,
+			Password: user.Password,
+		})
+		require.NoError(t, err)
+	})
+
+	// An IPv6 client is typically handed a /64 whole and may send from any
+	// address of it, so the addresses of one count as one.
+	t.Run("counts_an_ipv6_client_by_its_64", func(t *testing.T) {
+		user := accountSignupUser(t, "acct_login_ipv6", "12345678")
+		t.Cleanup(func() {
+			serviceiamsession.Store.ClearLoginFailures(context.Background(), "", user.Username)
+		})
+
+		network := newClientNetwork()
+		for i := range accountLoginFailureLimit {
+			accountRequireLoginRejectedFrom(t, accountClientAt(t, fmt.Sprintf("%s:ffff::%x", network, i+1)), user.Username, "wrong-password")
+		}
+		accountRequireLoginRejectedFrom(t, accountClientAt(t, network+"::1"), user.Username, user.Password)
+
+		// An address of another /64 is another client.
 		require.NotEmpty(t, accountLoginUser(t, &user, user.Password))
 	})
 }
 
-// accountRequireLoginRejected asserts a login attempt is refused, and refused
-// with the one reply every failed attempt gets.
-//
-// The reply is asserted rather than assumed: a lockout that announced itself
-// would let anyone tell an account that exists from one that does not by
-// failing five times against a guess.
+// The limits IAM ships with, which the tests run under: a failed login is
+// counted from one address against one account up to the first, and against
+// an account from every address, and from an address against every account,
+// up to the second.
+const (
+	accountLoginFailureLimit = 5
+	accountLoginFailureTotal = 20
+)
+
+// accountNobody returns a username no account has.
+func accountNobody() string {
+	return fmt.Sprintf("acct_nobody_%d", time.Now().UnixNano())
+}
+
+// accountRequireLoginRejected asserts a login attempt from an address of its
+// own is refused (see accountRequireLoginRejectedFrom).
 func accountRequireLoginRejected(t *testing.T, username, password string) {
 	t.Helper()
 
-	_, err := accountNewClient(t).Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
+	accountRequireLoginRejectedFrom(t, accountNewClient(t), username, password)
+}
+
+// accountRequireLoginRejectedFrom asserts a login attempt through cli, from
+// the address cli is at, is refused, and refused with the one reply every
+// failed attempt gets.
+//
+// The reply is asserted rather than assumed: a refusal that announced what it
+// is for would let anyone tell an account that exists from one that does not
+// by failing against a guess.
+func accountRequireLoginRejectedFrom(t *testing.T, cli *client.Client, username, password string) {
+	t.Helper()
+
+	_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
 		Username: username,
 		Password: password,
 	})
-	testutil.RequireError(t, err, http.StatusUnauthorized)
+	testutil.RequireError(t, err, http.StatusUnauthorized, "invalid username or password")
 }
 
 // TestAccountSeededCredentialLogsIn covers NewPasswordCredential, the way a
@@ -828,11 +1059,21 @@ func accountLoginRoot(t *testing.T) string {
 	return sessionID
 }
 
-// accountNewClient returns a service-level client with the test user agent.
+// accountNewClient returns a service-level client with the test user agent,
+// at a client address of its own: what it fails to log in as, and what it
+// signs up, is held against no other client of the tests.
 func accountNewClient(t *testing.T) *client.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL, client.WithUserAgent(accountTestUserAgent))
+	return accountClientAt(t, newClientAddress())
+}
+
+// accountClientAt returns a service-level client with the test user agent
+// that the server takes to be at address.
+func accountClientAt(t *testing.T, address string) *client.Client {
+	t.Helper()
+
+	cli, err := client.New(baseURL, client.WithUserAgent(accountTestUserAgent), from(address))
 	require.NoError(t, err)
 	return cli
 }

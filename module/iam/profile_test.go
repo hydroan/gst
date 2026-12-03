@@ -134,7 +134,7 @@ func newProfileTestAccount(t *testing.T) profileTestAccount {
 		Password: "12345678",
 	}
 
-	cli, err := client.New(baseURL)
+	cli, err := client.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{

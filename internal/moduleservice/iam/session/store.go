@@ -35,16 +35,17 @@ var Store = store{}
 
 type store struct{}
 
-// The Redis key layout, in three namespaces.
+// The Redis key layout, in four namespaces.
 //
 // Every key names the role it plays before it names what it is keyed by, so a
 // prefix scan can address one role at a time and no key is a prefix of another.
 //
 // The split between them follows what a key is scoped to rather than which code
 // writes it. Everything a session owns is reclaimed by dropping
-// sessionNamespace; the user-state cache and the login failure counters sit
-// outside it because they describe a user and a username, and both outlive any
-// session either of them affects.
+// sessionNamespace; the user-state cache, the login failure counters and the
+// signup attempt counters sit outside it because they describe a user, the
+// attempts at logging in and those at signing up, and outlive any session
+// they affect.
 const (
 	sessionNamespace          = "iam:session"
 	sessionDataNamespace      = sessionNamespace + ":data"
@@ -56,8 +57,14 @@ const (
 	userNamespace      = "iam:user"
 	userStateNamespace = userNamespace + ":state"
 
-	loginNamespace        = "iam:login"
-	loginFailureNamespace = loginNamespace + ":failure"
+	loginNamespace               = "iam:login"
+	loginFailureNamespace        = loginNamespace + ":failure"
+	loginFailurePairNamespace    = loginFailureNamespace + ":pair"
+	loginFailureAccountNamespace = loginFailureNamespace + ":account"
+	loginFailureAddressNamespace = loginFailureNamespace + ":address"
+
+	signupNamespace        = "iam:signup"
+	signupAttemptNamespace = signupNamespace + ":attempt"
 )
 
 // sessionTouchInterval is how often a live session refreshes its activity
@@ -77,8 +84,22 @@ func sessionIndexUserKey(userID string) string {
 func sessionIndexAllKey() string        { return sessionIndexAllNamespace }
 func sessionIndexSeenKey() string       { return sessionIndexSeenNamespace }
 func userStateKey(userID string) string { return namespacedKey(userStateNamespace, userID) }
-func loginFailureKey(username string) string {
-	return namespacedKey(loginFailureNamespace, username)
+
+// loginFailureKey returns the key of the failed logins of one scope: those
+// from address against username; with an empty address, those against
+// username from every address; with an empty username, those from address
+// against every account. The address leads the key of a pair: it is an
+// address or a network as netip prints one, which no username can make read
+// as another.
+func loginFailureKey(address, username string) string {
+	switch {
+	case address == "":
+		return namespacedKey(loginFailureAccountNamespace, username)
+	case username == "":
+		return namespacedKey(loginFailureAddressNamespace, address)
+	default:
+		return namespacedKey(loginFailurePairNamespace, address+":"+username)
+	}
 }
 
 // UserState is the mutable user state an authenticated request has to confirm
@@ -543,55 +564,81 @@ func (store) DropUserState(ctx context.Context, userID string) {
 
 // ---------- login failures ----------
 
-// LoginFailures returns how many consecutive failed attempts an account has on
-// record.
+// LoginFailures returns how many failed logins one scope has on record: those
+// from address against username; with an empty address, those against
+// username from every address; with an empty username, those from address
+// against every account. With neither there is no scope, and it returns zero.
 //
 // A counter that cannot be read answers zero. The alternative is refusing every
 // login while Redis is unwell, which turns a degraded cache into an outage, and
 // the account is still protected by the password itself.
-func (store) LoginFailures(ctx context.Context, username string) int64 {
-	count, err := gstredis.GetInt(ctx, loginFailureKey(username))
+func (store) LoginFailures(ctx context.Context, address, username string) int64 {
+	if address == "" && username == "" {
+		return 0
+	}
+	key := loginFailureKey(address, username)
+	count, err := gstredis.GetInt(ctx, key)
 	if err != nil {
 		if !errors.Is(err, gstredis.ErrKeyNotExists) {
-			logStoreWarning("failed to read iam login failure count", username, err)
+			logStoreWarning("failed to read iam login failure count", key, err)
 		}
 		return 0
 	}
 	return count
 }
 
-// RecordLoginFailure counts one failed attempt and returns the new total.
+// RecordLoginFailure counts one failed login in the scope address and
+// username name, the one LoginFailures reads with them, and returns its new
+// total.
 //
 // The window starts at the first failure and is not extended by later ones, so
-// a lockout always ends a fixed time after it began. Extending it on every
-// attempt would let an attacker hold an account locked indefinitely by
-// continuing to fail against it.
-func (store) RecordLoginFailure(ctx context.Context, username string, window time.Duration) int64 {
-	key := loginFailureKey(username)
-	count, err := gstredis.Incr(ctx, key)
-	if err != nil {
-		logStoreWarning("failed to count iam login failure", username, err)
+// a scope refused for its failures is always let in again a fixed time after
+// they began. Extending it on every attempt would let an attacker hold an
+// account locked indefinitely by continuing to fail against it.
+//
+// A failure that cannot be counted is logged and answers zero: it refuses
+// nothing, as a count that cannot be read does.
+func (store) RecordLoginFailure(ctx context.Context, address, username string, window time.Duration) int64 {
+	if address == "" && username == "" {
 		return 0
 	}
-	if count == 1 {
-		if err = gstredis.Expire(ctx, key, window); err != nil {
-			// Without the ttl this counter would never reset, locking the
-			// account out for good; dropping it restarts the window instead.
-			_ = gstredis.Del(ctx, key)
-			logStoreWarning("failed to bound iam login failure window", username, err)
-			return 0
-		}
+	key := loginFailureKey(address, username)
+	count, err := gstredis.IncrFixedWindow(ctx, key, window)
+	if err != nil {
+		logStoreWarning("failed to count iam login failure", key, err)
+		return 0
 	}
 	return count
 }
 
-// ClearLoginFailures forgets an account's failed attempts, which is what a
-// successful login does to them.
-func (store) ClearLoginFailures(ctx context.Context, username string) {
-	if username == "" {
+// ClearLoginFailures forgets the failed logins of the scope address and
+// username name, the one LoginFailures reads with them.
+func (store) ClearLoginFailures(ctx context.Context, address, username string) {
+	if address == "" && username == "" {
 		return
 	}
-	_ = gstredis.Del(ctx, loginFailureKey(username))
+	_ = gstredis.Del(ctx, loginFailureKey(address, username))
+}
+
+// ---------- signup attempts ----------
+
+// RecordSignupAttempt counts one attempt at signing up from address and
+// returns how many its window holds, this one included.
+//
+// The window opens with the first attempt and is not extended by later ones,
+// so an address refused for its attempts is always let sign up again a fixed
+// time after they began.
+//
+// An attempt that cannot be counted is logged and answers zero: signing up
+// does not stop while Redis is unwell.
+func (store) RecordSignupAttempt(ctx context.Context, address string, window time.Duration) int64 {
+	key := namespacedKey(signupAttemptNamespace, address)
+	count, err := gstredis.IncrFixedWindow(ctx, key, window)
+	if err != nil {
+		logStoreWarning("failed to count iam signup attempt", key, err)
+		return 0
+	}
+	return count
 }
 
 // logStoreWarning reports a storage failure the caller is not expected to act

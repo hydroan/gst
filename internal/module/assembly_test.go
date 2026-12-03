@@ -30,9 +30,13 @@ const (
 	interceptorImportPath         = "github.com/hydroan/gst/interceptor"
 )
 
-// translationsImportPath is the public package a module source registers
-// the translations of its sentences through, from an init function.
-const translationsImportPath = "github.com/hydroan/gst/i18n"
+// The public packages a module source declares something through from an init
+// function: the translations of its sentences, and its section of the
+// configuration.
+const (
+	translationsImportPath  = "github.com/hydroan/gst/i18n"
+	configurationImportPath = "github.com/hydroan/gst/config"
+)
 
 // moduleTreeImportPrefixes are the framework import prefixes whose next path
 // segment names the owning module.
@@ -109,11 +113,12 @@ func parseModulePackages(t *testing.T, pattern string) map[string]*ast.File {
 // installed from init therefore survives or disappears according to unrelated
 // route configuration, silently and without any build error.
 //
-// The one init a service package declares is the one that registers the
-// translations of the sentences the package answers with and does nothing
-// else (see registersTranslationsAlone): the translations of a package that
-// is not linked translate sentences nothing answers with, so nothing is lost
-// with them.
+// The inits a service package declares are the ones that register what the
+// package declares and do nothing else (see registersDeclarationsAlone): the
+// translations of the sentences it answers with, and the section of the
+// configuration it reads. Neither is lost with a package that is not linked:
+// its translations translate sentences nothing answers with, and its section
+// configures code that does not run.
 func TestCopyableModuleServicesInstallNoHookFromInit(t *testing.T) {
 	for name := range copyableModuleManifests(t) {
 		t.Run(name, func(t *testing.T) {
@@ -128,18 +133,20 @@ func TestCopyableModuleServicesInstallNoHookFromInit(t *testing.T) {
 					if !ok || fn.Recv != nil || fn.Name == nil || fn.Name.Name != "init" {
 						continue
 					}
-					require.Truef(t, registersTranslationsAlone(fn, imports),
-						"%s declares an init() doing more than registering translations: export the hook implementation and install it from Register instead", path)
+					require.Truef(t, registersDeclarationsAlone(fn, imports),
+						"%s declares an init() doing more than registering translations or a configuration section: export the hook implementation and install it from Register instead", path)
 				}
 			}
 		})
 	}
 }
 
-// registersTranslationsAlone reports whether every statement of fn is a call
-// of the Register of the translations package, by the import paths of its
-// file, and fn has one at least.
-func registersTranslationsAlone(fn *ast.FuncDecl, imports map[string]string) bool {
+// registersDeclarationsAlone reports whether every statement of fn is a call
+// of the Register of the translations package or of the configuration
+// package, by the import paths of its file, and fn has one at least. The
+// Register of the configuration package is called with the type of the
+// section, config.Register[Sample]().
+func registersDeclarationsAlone(fn *ast.FuncDecl, imports map[string]string) bool {
 	if fn.Body == nil || len(fn.Body.List) == 0 {
 		return false
 	}
@@ -152,25 +159,33 @@ func registersTranslationsAlone(fn *ast.FuncDecl, imports map[string]string) boo
 		if !ok {
 			return false
 		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
+		callee := call.Fun
+		if instantiated, generic := callee.(*ast.IndexExpr); generic {
+			callee = instantiated.X
+		}
+		selector, ok := callee.(*ast.SelectorExpr)
 		if !ok || selector.Sel.Name != "Register" {
 			return false
 		}
 		qualifier, ok := selector.X.(*ast.Ident)
-		if !ok || imports[qualifier.Name] != translationsImportPath {
+		if !ok {
+			return false
+		}
+		if path := imports[qualifier.Name]; path != translationsImportPath && path != configurationImportPath {
 			return false
 		}
 	}
 	return true
 }
 
-// TestRegistersTranslationsAloneTellsTheOneInitFromAHook pins what the
+// TestRegistersDeclarationsAloneTellsAnAdmittedInitFromAHook pins what the
 // assembly rule above admits, an init whose every statement registers
-// translations through the public i18n package, under whatever name its file
-// imports the package by, and what it goes on refusing: an init doing
-// anything else, beside the registration or in its place, a Register of
-// another package, and an init doing nothing.
-func TestRegistersTranslationsAloneTellsTheOneInitFromAHook(t *testing.T) {
+// translations through the public i18n package or a section through the
+// public config package, under whatever name its file imports the package
+// by, and what it goes on refusing: an init doing anything else, beside the
+// registration or in its place, a Register of another package, and an init
+// doing nothing.
+func TestRegistersDeclarationsAloneTellsAnAdmittedInitFromAHook(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		src  string
@@ -200,6 +215,43 @@ func init() {
 }
 `,
 			want: true,
+		},
+		{
+			name: "registering a configuration section",
+			src: `package sample
+
+import "github.com/hydroan/gst/config"
+
+func init() {
+	config.Register[Sample]()
+}
+`,
+			want: true,
+		},
+		{
+			name: "registering translations and a configuration section",
+			src: `package sample
+
+import (
+	settings "github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/i18n"
+)
+
+func init() {
+	i18n.Register(i18n.Chinese, nil)
+	settings.Register[Sample]()
+}
+`,
+			want: true,
+		},
+		{
+			name: "calling another function of the configuration package",
+			src: `package sample
+
+import "github.com/hydroan/gst/config"
+
+func init() { _ = config.Get[Sample]() }
+`,
 		},
 		{
 			name: "installing a hook beside the registration",
@@ -256,7 +308,7 @@ func init() {}
 				}
 			}
 			require.Len(t, inits, 1)
-			require.Equal(t, tc.want, registersTranslationsAlone(inits[0], importPathsByLocalName(file)))
+			require.Equal(t, tc.want, registersDeclarationsAlone(inits[0], importPathsByLocalName(file)))
 		})
 	}
 }
