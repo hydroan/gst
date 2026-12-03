@@ -20,9 +20,12 @@ func TestReconcilePoliciesDetectsDrift(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("in sync when nothing was touched behind the framework", func(t *testing.T) {
+		binding := seedReconcilableBinding(t)
+
 		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
-		require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
+		require.Empty(t, reconcileDriftsOf(report, binding.RoleID, binding.SubjectID),
+			"a role and a binding made through the framework should be in sync")
 	})
 
 	t.Run("reports a permission no record derives", func(t *testing.T) {
@@ -75,15 +78,12 @@ func TestReconcilePoliciesSkipsRulesNoRecordDerives(t *testing.T) {
 
 	report, err := serviceauthz.ReconcilePolicies(ctx)
 	require.NoError(t, err)
-	require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
 
 	// The authenticated policy above and the root system role seeded at startup
 	// are both counted rather than judged.
 	require.GreaterOrEqual(t, report.Skipped, 2)
-
-	for _, drift := range report.Drifts {
-		require.NotEqual(t, rbac.RoleAuthenticated, drift.Role)
-	}
+	require.Empty(t, reconcileDriftsOf(report, rbac.RoleAuthenticated, ""))
+	require.Empty(t, reconcileDriftsOf(report, rbac.RoleSystemRoot, ""))
 }
 
 // TestReconcilePoliciesJudgesTheBuiltInAdminAssignmentByItsBinding covers the
@@ -101,7 +101,8 @@ func TestReconcilePoliciesJudgesTheBuiltInAdminAssignmentByItsBinding(t *testing
 
 		report, err := serviceauthz.ReconcilePolicies(ctx)
 		require.NoError(t, err)
-		require.True(t, report.InSync(), "unexpected drift: %+v", report.Drifts)
+		require.Empty(t, reconcileDriftsOf(report, "", binding.SubjectID),
+			"an assignment made through a binding should be in sync")
 	})
 
 	t.Run("made around the framework", func(t *testing.T) {
@@ -140,4 +141,18 @@ func seedReconcilableBinding(t *testing.T) *modelauthz.RoleBinding {
 		_ = database.Database[*modelauthz.RoleBinding](ctx).Delete(binding)
 	})
 	return binding
+}
+
+// reconcileDriftsOf returns the drifts of report that name role or subject,
+// an empty one naming nothing. A test judges the records it made and no
+// others: the policy store is shared by every test of the package and by the
+// earlier runs of each, whose records it may still hold.
+func reconcileDriftsOf(report serviceauthz.PolicyReport, role, subject string) []serviceauthz.PolicyDrift {
+	drifts := make([]serviceauthz.PolicyDrift, 0)
+	for _, drift := range report.Drifts {
+		if (role != "" && drift.Role == role) || (subject != "" && drift.Subject == subject) {
+			drifts = append(drifts, drift)
+		}
+	}
+	return drifts
 }
