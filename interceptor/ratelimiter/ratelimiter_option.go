@@ -9,10 +9,14 @@ type Option func(*config)
 type config struct {
 	keyFunc  func(context.Context) string
 	skipFunc func(context.Context) bool
+	// redisName is the name given to WithRedis; nil when the option is not
+	// among those of the call.
+	redisName *string
 }
 
 // newConfig applies opts over the default limiter: keyed by client IP,
-// skipping nothing. A nil option is ignored.
+// skipping nothing, its buckets kept in the process. A nil option is
+// ignored.
 func newConfig(opts []Option) *config {
 	conf := new(config)
 	for _, opt := range opts {
@@ -59,5 +63,32 @@ func WithSkipFunc(skipFunc func(ctx context.Context) bool) Option {
 			return
 		}
 		conf.skipFunc = skipFunc
+	}
+}
+
+// WithRedis keeps the buckets of the limiter in Redis, under name, for the
+// replicas of a deployment to spend together: a key is held to one bucket
+// across all of them, where it otherwise has one in each. The limiter goes
+// through the Redis client of the process and keeps a bucket at
+// "<namespace>:ratelimit:<name>:<key>". The replicas find one another's
+// buckets by the name, so it is written out, the same in every replica.
+//
+// RateLimiter panics when name is empty, holds a colon, or is already the
+// name of another limiter of the process, one of the HTTP middleware
+// included; and a process whose configuration leaves Redis disabled refuses
+// to start.
+//
+// Every call then costs one round trip to Redis, which has to be version 7
+// or newer. When Redis does not decide a call within 250 milliseconds,
+// answering late or with an error, the limiter decides from buckets of its
+// own process, every replica limiting on its own, and goes back to Redis
+// once Redis can decide calls again; the calls decided in between are
+// counted in gst_ratelimit_fallback_total.
+func WithRedis(name string) Option {
+	return func(conf *config) {
+		if conf == nil {
+			return
+		}
+		conf.redisName = &name
 	}
 }

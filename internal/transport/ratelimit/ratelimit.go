@@ -4,10 +4,11 @@
 // take their decisions from, so that a key is held to the same bucket, by the
 // same arithmetic, on either.
 //
-// A limiter gives every key a token bucket (see Bucket) and keeps the buckets
-// in the process: every replica of a deployment limits on its own, and the
-// replicas behind one balancer together let through as many times the limit
-// as there are replicas.
+// A limiter gives every key a token bucket (see Bucket). It keeps the buckets
+// in the process, where every replica of a deployment limits on its own and
+// the replicas behind one balancer together let through as many times the
+// limit as there are replicas; or, given a name to keep them under, in
+// Redis, where the replicas spend one bucket per key between them.
 package ratelimit
 
 import (
@@ -65,7 +66,8 @@ type Bucket struct {
 	RefillEvery time.Duration
 }
 
-// buckets holds one bucket per limiter and key.
+// buckets holds one bucket per limiter and key, for the limiters keeping
+// theirs in the process and for the others while Redis does not spend theirs.
 //
 // It names a backend instead of going through the cache facade on purpose. A
 // bucket is security state, and the facade's forwarded backend is a
@@ -105,6 +107,9 @@ type Limiter struct {
 	addressKeys bool
 	// rejected counts the requests Take refused.
 	rejected prometheus.Counter
+	// redis keeps the buckets in Redis; nil for a limiter keeping them in
+	// the process.
+	redis *redisBuckets
 	// locks make finding the bucket of a key, or building it, one step:
 	// without one the requests arriving at once on a key with no bucket yet
 	// would each build a full one and all be let through. A key always takes
@@ -118,14 +123,18 @@ type Limiter struct {
 // requests that arrive over transport, the label its refusals are counted
 // under. addressKeys says the keys Take is given are client addresses, which
 // are then held by the network a client sends from rather than by the one
-// address it used (see Take).
+// address it used (see Take). redisName, when given, is the name the limiter
+// keeps its buckets in Redis under, for the replicas of a deployment to
+// spend together (see newRedisBuckets); a limiter given none keeps them in
+// the process.
 //
-// It panics when the capacity or the refill interval is not positive, or when
-// an empty bucket would take more than a century to refill, so a limit that
-// cannot be honored fails where it is written instead of quietly limiting
-// nothing. A package init function calls it, through the constructor of the
-// middleware or the interceptor.
-func New(transport string, bucket Bucket, addressKeys bool) *Limiter {
+// It panics when the capacity or the refill interval is not positive, when
+// an empty bucket would take more than a century to refill, or when the name
+// is one no limiter can keep its buckets under, so a limit that cannot be
+// honored fails where it is written instead of quietly limiting nothing. A
+// package init function calls it, through the constructor of the middleware
+// or the interceptor.
+func New(transport string, bucket Bucket, addressKeys bool, redisName *string) *Limiter {
 	if bucket.Capacity <= 0 {
 		panic(errors.Newf("ratelimiter: bucket capacity must be positive, got %d", bucket.Capacity))
 	}
@@ -135,7 +144,7 @@ func New(transport string, bucket Bucket, addressKeys bool) *Limiter {
 	if bucket.RefillEvery > maxRefillTime/time.Duration(bucket.Capacity) {
 		panic(errors.Newf("ratelimiter: a bucket of %d tokens refilled every %s takes more than a century to refill", bucket.Capacity, bucket.RefillEvery))
 	}
-	return &Limiter{
+	limiter := &Limiter{
 		bucket: bucket,
 		refill: rate.Every(bucket.RefillEvery),
 		// A bucket left unused for Capacity × RefillEvery has refilled
@@ -151,6 +160,10 @@ func New(transport string, bucket Bucket, addressKeys bool) *Limiter {
 		addressKeys: addressKeys,
 		rejected:    rejected.WithLabelValues(transport),
 	}
+	if redisName != nil {
+		limiter.redis = newRedisBuckets(transport, bucket, *redisName)
+	}
+	return limiter
 }
 
 // Take spends one token of the bucket of key and reports what the bucket
@@ -165,14 +178,41 @@ func New(transport string, bucket Bucket, addressKeys bool) *Limiter {
 // it changed address. An IPv4 address is its own key, one written as an IPv6
 // address included, and so is a key that is no address at all.
 //
-// An error means the bucket could not be read: a service error answering 500
-// with UnavailableMsg, the cause attached. A bucket is security state, and a
-// store that cannot answer refuses the request rather than switching the
-// limit off.
+// A limiter keeping its buckets in Redis spends the bucket there. When Redis
+// does not spend it, answering late or with an error, the limiter spends the
+// one the process keeps for the key instead, counting the request as decided
+// that way, and so for every request until Redis spends a bucket again (see
+// fallBack).
+//
+// An error means the bucket of the process could not be read: a service
+// error answering 500 with UnavailableMsg, the cause attached. A bucket is
+// security state, and a store that cannot answer refuses the request rather
+// than switching the limit off.
 func (l *Limiter) Take(ctx context.Context, key string) (remaining int, retryAfter time.Duration, err error) {
 	if l.addressKeys {
 		key = addressKey(key)
 	}
+
+	inRedis := false
+	if l.redis != nil {
+		remaining, retryAfter, inRedis = l.redis.take(ctx, key)
+	}
+	if !inRedis {
+		if remaining, retryAfter, err = l.takeInProcess(ctx, key); err != nil {
+			return 0, 0, err
+		}
+		if l.redis != nil {
+			l.redis.fellBack.Inc()
+		}
+	}
+	if retryAfter > 0 {
+		l.rejected.Inc()
+	}
+	return remaining, retryAfter, nil
+}
+
+// takeInProcess is Take for the bucket the process keeps for key.
+func (l *Limiter) takeInProcess(ctx context.Context, key string) (remaining int, retryAfter time.Duration, err error) {
 	key = l.keyPrefix + key
 
 	lock := &l.locks[maphash.String(keyLockSeed, key)%keyLocks]
@@ -193,15 +233,13 @@ func (l *Limiter) Take(ctx context.Context, key string) (remaining int, retryAft
 	}
 
 	now := time.Now()
-	allowed := bucket.AllowN(now, 1)
 	// A request refused took nothing, so the bucket holds part of a token:
 	// what is missing of it, at the pace tokens come back, is the wait.
-	tokens := bucket.TokensAt(now)
-	if !allowed {
-		l.rejected.Inc()
-		retryAfter = max(time.Duration(math.Ceil((1-tokens)*float64(l.bucket.RefillEvery))), time.Nanosecond)
+	if !bucket.AllowN(now, 1) {
+		tokens := bucket.TokensAt(now)
+		return 0, max(time.Duration(math.Ceil((1-tokens)*float64(l.bucket.RefillEvery))), time.Nanosecond), nil
 	}
-	return max(int(tokens), 0), retryAfter, nil
+	return max(int(bucket.TokensAt(now)), 0), 0, nil
 }
 
 // addressKey returns the key a client address is limited under: the /64

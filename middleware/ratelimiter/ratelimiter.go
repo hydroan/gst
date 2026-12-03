@@ -1,6 +1,7 @@
 // Package ratelimiter is a gin middleware limiting the rate of requests per
-// key, with buckets kept in the process: a request over the limit is refused
-// with 429 and told when to come back.
+// key: a request over the limit is refused with 429 and told when to come
+// back. The buckets are kept in the process or, with WithRedis, in Redis for
+// the replicas of a deployment to share.
 package ratelimiter
 
 import (
@@ -48,14 +49,16 @@ type Bucket = ratelimit.Bucket
 //
 // Every call builds a limiter with buckets of its own, so two limiters never
 // share a bucket even when their key functions return the same key. The
-// buckets live in the process: every replica of a deployment limits on its
-// own, and the replicas behind one balancer together let through as many
-// times the limit as there are replicas.
+// buckets live in the process, where every replica of a deployment limits on
+// its own and the replicas behind one balancer together let through as many
+// times the limit as there are replicas, unless WithRedis keeps them in
+// Redis for the replicas to share.
 //
 // It panics when the capacity or the refill interval of bucket is not
-// positive, or when an empty bucket would take more than a century to refill,
-// so a limit that cannot be honored fails where it is written instead of
-// quietly limiting nothing.
+// positive, when an empty bucket would take more than a century to refill,
+// or when the name given to WithRedis is one it refuses, so a limit that
+// cannot be honored fails where it is written instead of quietly limiting
+// nothing.
 //
 // Example, from an init function (see middleware.Register): a limiter that lets
 // each client IP burst 20 requests and then keep up ten a second, leaving GET
@@ -73,7 +76,7 @@ func RateLimiter(bucket Bucket, opts ...Option) gin.HandlerFunc {
 	if keyFunc == nil {
 		keyFunc = requestctx.GinClientIP
 	}
-	limiter := ratelimit.New(inflight.TransportHTTP, bucket, conf.keyFunc == nil)
+	limiter := ratelimit.New(inflight.TransportHTTP, bucket, conf.keyFunc == nil, conf.redisName)
 	limit := strconv.Itoa(bucket.Capacity)
 
 	return func(c *gin.Context) {

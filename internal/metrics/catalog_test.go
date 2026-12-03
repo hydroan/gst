@@ -83,6 +83,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"gst_panics_recovered_total":                 {"kind"},
 		"gst_requests_rejected_total":                {"transport"},
 		"gst_ratelimit_rejected_total":               {"transport"},
+		"gst_ratelimit_fallback_total":               {"transport"},
 		"gst_sse_events_published_total":             {},
 		"gst_sse_events_dropped_total":               {},
 		"gst_cache_gets_total":                       {"cache", "result"},

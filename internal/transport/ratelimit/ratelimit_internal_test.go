@@ -20,7 +20,7 @@ import (
 // client's and keeps the cause.
 func TestTakeRefusesWhenTheStoreFails(t *testing.T) {
 	useBuckets(t, failingStore{})
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false)
+	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, nil)
 
 	_, _, err := limiter.Take(t.Context(), t.Name())
 
@@ -40,7 +40,7 @@ func TestTakeRefusesWhenTheStoreFails(t *testing.T) {
 func TestTakeRestartsTheBucketLifetimeOnEveryRequest(t *testing.T) {
 	store := &recordingStore{buckets: make(map[string]*rate.Limiter)}
 	useBuckets(t, store)
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 2, RefillEvery: time.Minute}, false)
+	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 2, RefillEvery: time.Minute}, false, nil)
 
 	for _, wantRefused := range []bool{false, false, true} {
 		_, retryAfter, err := limiter.Take(t.Context(), t.Name())
@@ -74,7 +74,7 @@ func TestAddressKey(t *testing.T) {
 // transport the limiter was built for, and no request it let through.
 func TestRejectedCountsTheRefusalsOfEachTransport(t *testing.T) {
 	bucket := Bucket{Capacity: 1, RefillEvery: time.Hour}
-	overHTTP, overGRPC := New(inflight.TransportHTTP, bucket, false), New(inflight.TransportGRPC, bucket, false)
+	overHTTP, overGRPC := New(inflight.TransportHTTP, bucket, false, nil), New(inflight.TransportGRPC, bucket, false, nil)
 	refused := func(transport string) float64 { return testutil.ToFloat64(rejected.WithLabelValues(transport)) }
 	httpBefore, grpcBefore := refused(inflight.TransportHTTP), refused(inflight.TransportGRPC)
 

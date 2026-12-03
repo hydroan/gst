@@ -1,7 +1,8 @@
 // Package ratelimiter is a gRPC interceptor limiting the rate of calls per
-// key, with buckets kept in the process: the counterpart of the middleware
-// package of the same name. A call over the limit is refused with
-// ResourceExhausted and told when to come back.
+// key: the counterpart of the middleware package of the same name. A call
+// over the limit is refused with ResourceExhausted and told when to come
+// back. The buckets are kept in the process or, with WithRedis, in Redis for
+// the replicas of a deployment to share.
 package ratelimiter
 
 import (
@@ -42,14 +43,16 @@ type Bucket = ratelimit.Bucket
 // Every call of RateLimiter builds a limiter with buckets of its own, so two
 // limiters never share a bucket even when their key functions return the
 // same key, and neither does this one share with a limiter of the HTTP
-// middleware. The buckets live in the process: every replica of a deployment
-// limits on its own, and the replicas behind one balancer together let
-// through as many times the limit as there are replicas.
+// middleware. The buckets live in the process, where every replica of a
+// deployment limits on its own and the replicas behind one balancer together
+// let through as many times the limit as there are replicas, unless
+// WithRedis keeps them in Redis for the replicas to share.
 //
 // It panics when the capacity or the refill interval of bucket is not
-// positive, or when an empty bucket would take more than a century to refill,
-// so a limit that cannot be honored fails where it is written instead of
-// quietly limiting nothing.
+// positive, when an empty bucket would take more than a century to refill,
+// or when the name given to WithRedis is one it refuses, so a limit that
+// cannot be honored fails where it is written instead of quietly limiting
+// nothing.
 //
 // Example, from an init function (see interceptor.Register): a limiter that
 // lets each client IP burst 20 calls and then keep up ten a second:
@@ -63,7 +66,7 @@ func RateLimiter(bucket Bucket, opts ...Option) gstgrpc.Interceptor {
 	if keyFunc == nil {
 		keyFunc = func(ctx context.Context) string { return requestctx.FromContext(ctx).ClientIP() }
 	}
-	limiter := ratelimit.New(inflight.TransportGRPC, bucket, conf.keyFunc == nil)
+	limiter := ratelimit.New(inflight.TransportGRPC, bucket, conf.keyFunc == nil, conf.redisName)
 
 	return func(ctx context.Context) (context.Context, error) {
 		if conf.skipFunc != nil && conf.skipFunc(ctx) {

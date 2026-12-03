@@ -120,6 +120,7 @@ func TestOptionsTolerateNilConfig(t *testing.T) {
 	require.NotPanics(t, func() {
 		ratelimiter.WithKeyFunc(func(context.Context) string { return "sample" })(nil)
 		ratelimiter.WithSkipFunc(func(context.Context) bool { return true })(nil)
+		ratelimiter.WithRedis("sample")(nil)
 	})
 }
 
@@ -132,6 +133,26 @@ func TestRateLimiterPanicsOnABucketThatCannotBeHonored(t *testing.T) {
 	})
 	require.PanicsWithError(t, "ratelimiter: bucket refill interval must be positive, got 0s", func() {
 		ratelimiter.RateLimiter(ratelimiter.Bucket{Capacity: 1})
+	})
+}
+
+// TestRateLimiterPanicsOnARedisNameItCannotKeepItsBucketsUnder pins that the
+// name given to WithRedis reaches the limiter and is checked where the
+// limiter is written: an empty one and one another limiter already has are
+// refused, since the replicas of a deployment find one another's buckets by
+// the name and two limiters under one would spend one bucket.
+func TestRateLimiterPanicsOnARedisNameItCannotKeepItsBucketsUnder(t *testing.T) {
+	bucket := ratelimiter.Bucket{Capacity: 1, RefillEvery: slowRefill}
+	require.PanicsWithError(t, "ratelimiter: the name a limiter keeps its buckets in redis under must not be empty", func() {
+		ratelimiter.RateLimiter(bucket, ratelimiter.WithRedis(""))
+	})
+
+	// The names are taken for the life of the process, which may run the test
+	// more than once.
+	name := t.Name() + "/" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	ratelimiter.RateLimiter(bucket, ratelimiter.WithRedis(name))
+	require.PanicsWithError(t, `ratelimiter: another limiter keeps its buckets in redis under the name "`+name+`"`, func() {
+		ratelimiter.RateLimiter(bucket, ratelimiter.WithRedis(name))
 	})
 }
 
