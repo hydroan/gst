@@ -17,11 +17,10 @@ const (
 	TransportGRPC             = "grpc"
 )
 
-// The labels of the stream metrics, and the values of the status one: how a
-// stream ended, in the conventions' words for a SignalR connection.
+// The status label of the stream metrics, and its values: how a stream
+// ended, in the conventions' words for a SignalR connection.
 const (
-	labelTransport = "transport"
-	labelStatus    = "status"
+	labelStatus = "status"
 
 	statusNormalClosure = "normal_closure"
 	statusAppShutdown   = "app_shutdown"
@@ -41,13 +40,13 @@ var (
 	streamActiveConnections = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "gst_stream_active_connections",
 		Help: "Number of streams that are currently open on the server.",
-	}, []string{labelTransport})
+	}, []string{LabelTransport})
 
 	streamConnectionDuration = NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "gst_stream_connection_duration_seconds",
 		Help:    "The duration of streams on the server.",
 		Buckets: []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300},
-	}, []string{labelTransport, labelStatus})
+	}, []string{LabelTransport, labelStatus})
 )
 
 // init gives every transport its count of open streams from the start, at

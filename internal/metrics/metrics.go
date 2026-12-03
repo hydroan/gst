@@ -46,6 +46,13 @@ const (
 	LabelServerPort = "server_port"
 )
 
+// LabelTransport labels a series with the transport the operations it counts
+// went over: http or grpc for the requests a listener served or a client
+// sent, the kind of connection for the long-lived ones (see
+// TransportServerSentEvents). The conventions know no such attribute; the
+// framework's own metrics carry it.
+const LabelTransport = "transport"
+
 // valueOther is the value the conventions give an attribute whose value is
 // none of those they know: a method that is no method of theirs, a failure of
 // no class they name.

@@ -1,12 +1,10 @@
 package inflight
 
 import (
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
-
-// labelTransport is the label of rejected.
-const labelTransport = "transport"
 
 // rejected counts the requests TryAcquire refused, by the transport each
 // arrived over. A request refused is answered like any other its listener
@@ -16,7 +14,7 @@ const labelTransport = "transport"
 var rejected = promauto.NewCounterVec(prometheus.CounterOpts{
 	Name: "gst_requests_rejected_total",
 	Help: "Total requests refused because the server was answering as many as server.max_in_flight_requests allows, by the transport they arrived over.",
-}, []string{labelTransport})
+}, []string{metrics.LabelTransport})
 
 // init gives each transport its count from the start, at zero.
 func init() {

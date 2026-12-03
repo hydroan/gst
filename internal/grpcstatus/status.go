@@ -3,7 +3,8 @@
 // internal/response writes a failure in over HTTP: one mapping, which the
 // interceptors, the call functions of the controller and the conversions of
 // the generated code answer through alike. The public grpc package forwards
-// it to the interceptors of a project.
+// it to the interceptors of a project. It also tells the statuses that say the
+// server failed a call from the rest (see IsServerError).
 package grpcstatus
 
 import (
@@ -102,4 +103,20 @@ func codeOf(httpStatus int, err error) codes.Code {
 		return codes.Internal
 	}
 	return codes.InvalidArgument
+}
+
+// IsServerError reports whether a call that ended with code was failed by its
+// server: Unknown, DeadlineExceeded, Unimplemented, Internal, Unavailable and
+// DataLoss, the statuses the OpenTelemetry semantic conventions count as the
+// errors of a gRPC server. Every other code says the call was answered as
+// asked, refused or canceled. The server's call duration labels such a call
+// with its status as the error type, and the breaker of the gRPC client
+// counts it as one its server failed.
+func IsServerError(code codes.Code) bool {
+	switch code {
+	case codes.Unknown, codes.DeadlineExceeded, codes.Unimplemented, codes.Internal, codes.Unavailable, codes.DataLoss:
+		return true
+	default:
+		return false
+	}
 }

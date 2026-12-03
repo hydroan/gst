@@ -45,8 +45,8 @@ func TestCallsAreTimedInTheCallDuration(t *testing.T) {
 	conn := dial(t, start(t), nil)
 	sample := func(method, statusCode, errorType string) *io_prometheus_client.Metric {
 		return metricSample(t, "rpc_server_call_duration_seconds", map[string]string{
-			labelSystemName: "grpc", labelMethod: "gst.test.Echo/" + method,
-			labelStatusCode: statusCode, metrics.LabelErrorType: errorType,
+			metrics.LabelRPCSystemName: metrics.RPCSystemNameGRPC, metrics.LabelRPCMethod: "gst.test.Echo/" + method,
+			metrics.LabelRPCStatusCode: statusCode, metrics.LabelErrorType: errorType,
 		})
 	}
 	require.NotNil(t, sample("Timed", "OK", ""), "a method the server serves has its series before its first call")
@@ -150,7 +150,7 @@ func TestCallsAreTracedWithTracingOn(t *testing.T) {
 		// The call is sampled, and its duration names its trace: the
 		// exemplar of rpc_server_call_duration_seconds.
 		var exemplars []string
-		timed := metricSample(t, "rpc_server_call_duration_seconds", map[string]string{labelMethod: "gst.test.Echo/Look", labelStatusCode: "OK"})
+		timed := metricSample(t, "rpc_server_call_duration_seconds", map[string]string{metrics.LabelRPCMethod: "gst.test.Echo/Look", metrics.LabelRPCStatusCode: "OK"})
 		for _, bucket := range timed.GetHistogram().GetBucket() {
 			for _, label := range bucket.GetExemplar().GetLabel() {
 				exemplars = append(exemplars, label.GetName()+"="+label.GetValue())

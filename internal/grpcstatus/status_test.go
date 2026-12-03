@@ -148,3 +148,21 @@ func TestErrorAnswersInTheLanguageOfTheProcess(t *testing.T) {
 	require.True(t, ok, "%T", refused.Details()[0])
 	require.Equal(t, "name为必填字段", bad.GetFieldViolations()[0].GetDescription())
 }
+
+// TestIsServerErrorNamesTheStatusesOfTheServersOwnFailure pins the statuses
+// that say the server failed the call, the six the OpenTelemetry semantic
+// conventions count as the errors of a gRPC server, against every other code
+// of the protocol: a refusal, a cancellation and an answer are none.
+func TestIsServerErrorNamesTheStatusesOfTheServersOwnFailure(t *testing.T) {
+	failures := map[codes.Code]bool{
+		codes.Unknown:          true,
+		codes.DeadlineExceeded: true,
+		codes.Unimplemented:    true,
+		codes.Internal:         true,
+		codes.Unavailable:      true,
+		codes.DataLoss:         true,
+	}
+	for code := codes.OK; code <= codes.Unauthenticated; code++ {
+		require.Equal(t, failures[code], grpcstatus.IsServerError(code), code.String())
+	}
+}
