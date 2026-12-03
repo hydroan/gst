@@ -990,6 +990,12 @@ rsp, err := cli.Post[model.SampleSealRsp](ctx, "/api/samples/seal", &model.Sampl
 怎么处理；连接失败、超时这类传输错误是普通 error。需要信封本身（`trace_id`、响应 cookie）时用
 `Do`。登录接口返回的 cookie 由客户端自动带到后续请求上。
 
+服务端出故障时，可以让客户端自己少发请求：`client.New(addr, client.WithCircuitBreaker())`。
+过去 10 秒里服务端失败的请求（答 500 及以上，或者没有答复）超过三分之一时，客户端按失败的多少
+当场丢掉一部分请求、不发出去，这些调用返回的错误用 `errors.Is(err, client.ErrCircuitBreakerOpen)`
+认出来；窗口里不到 5 个请求时不丢，调用方自己取消的请求不计。服务端恢复后，失败随时间移出窗口，
+丢弃也就停了。不加这个选项时每个请求都照发。
+
 两条注意事项：
 
 - 每个入口的第一个参数都是本次调用的上下文，它的截止时间和取消会结束这次请求。service 里传
@@ -1715,6 +1721,7 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
 | `http_client_request_duration_seconds` | 框架 `client` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
+| `gst_client_circuit_breaker_rejected_total` | 用 `client.WithCircuitBreaker()` 建的客户端在服务端频繁失败时自己丢掉、没有发出去的请求数 | `server_address`、`server_port`（同上一行） |
 | `gst_cache_gets_total` | 内存缓存（`cache.Cache`）的读取次数 | `cache`（缓存的值类型，Go 打印出来的写法，如 `*rate.Limiter`）、`result`（`hit` 命中，`miss` 没有或已过期） |
 | `gst_cache_evictions_total`、`gst_cache_entries` | 内存缓存因为放满而淘汰的条目数、现有的条目数 | `cache` |
 | `gst_dcache_events_dropped_total`、`gst_dcache_events_failed_total` | 多副本缓存（`dcache`）没能同步给其他副本的写入与删除：发布池已满而丢掉的、Kafka 没收下的 | `cache`（缓存的值类型） |
