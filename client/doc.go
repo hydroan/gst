@@ -30,8 +30,15 @@
 // (ServerStream/ClientStream/BidiStream); entries that need no type parameter
 // (Do, Download, Upload, SSE) are plain methods.
 //
+// Circuit breaker: a client built with WithCircuitBreaker drops requests on
+// its own side while its server fails them, and a call whose request it
+// dropped fails with an error ErrCircuitBreakerOpen is found in; a client
+// built without it sends every request.
+//
 // Metrics: every request a client sends is timed on the default Prometheus
 // registry under http_client_request_duration_seconds, by method, by the
 // server it was sent to and by what answered it, from its sending to the
-// headers of its answer.
+// headers of its answer; the requests a breaker dropped are counted under
+// gst_client_circuit_breaker_rejected_total, by the server they were meant
+// for.
 package client

@@ -2,11 +2,13 @@ package client
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // What the port label of a request is read from when the address of its
@@ -50,18 +52,18 @@ var requestDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 	metrics.LabelHTTPResponseStatusCode, metrics.LabelErrorType, metrics.LabelNetworkProtocolVersion,
 })
 
+// circuitBreakerRejected counts the requests the breaker of a client dropped
+// before sending them (see WithCircuitBreaker), by the address and the port of
+// the server they were meant for: while it grows, that server fails the
+// requests of a client, and the client spares it some of them.
+var circuitBreakerRejected = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "gst_client_circuit_breaker_rejected_total",
+	Help: "Total requests the circuit breaker of an HTTP client dropped before sending them, by the server they were meant for.",
+}, []string{metrics.LabelServerAddress, metrics.LabelServerPort})
+
 // observeRequest records in requestDuration the request req, which took
-// elapsed to be answered with rsp or, rsp being nil, to fail with err. The
-// port is the one the address of the server names, or else the one its scheme
-// stands for.
+// elapsed to be answered with rsp or, rsp being nil, to fail with err.
 func observeRequest(req *http.Request, rsp *http.Response, err error, elapsed time.Duration) {
-	port := req.URL.Port()
-	if port == "" {
-		port = defaultPortHTTP
-		if req.URL.Scheme == schemeHTTPS {
-			port = defaultPortHTTPS
-		}
-	}
 	var code, errorType, version string
 	if rsp != nil {
 		code = strconv.Itoa(rsp.StatusCode)
@@ -73,6 +75,18 @@ func observeRequest(req *http.Request, rsp *http.Response, err error, elapsed ti
 		errorType = metrics.ErrorType(err)
 	}
 	requestDuration.
-		WithLabelValues(metrics.HTTPRequestMethod(req.Method), req.URL.Hostname(), port, code, errorType, version).
+		WithLabelValues(metrics.HTTPRequestMethod(req.Method), req.URL.Hostname(), serverPort(req.URL), code, errorType, version).
 		Observe(elapsed.Seconds())
+}
+
+// serverPort returns the port label of the server at u: the port u names, or
+// else the one its scheme stands for.
+func serverPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if u.Scheme == schemeHTTPS {
+		return defaultPortHTTPS
+	}
+	return defaultPortHTTP
 }

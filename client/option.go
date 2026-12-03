@@ -69,6 +69,22 @@ func WithTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithCircuitBreaker has the client drop requests on its own side while its
+// server fails them, sparing a server that is down or overloaded the load and
+// the caller the wait. Over the last ten seconds, once the client asked for
+// five requests or more and the server failed more than one in three —
+// answered with 500 or more, or not answered at all — the client drops each
+// request before sending it with a probability that grows with the failures,
+// and the call fails with an error ErrCircuitBreakerOpen is found in. A
+// request its caller canceled counts for nothing. The breaker is the client's
+// own, and so judges the one server the client calls; every way the client
+// sends a request goes through it, the handshake of a stream included.
+func WithCircuitBreaker() Option {
+	return func(c *Client) {
+		c.breaker = new(breaker)
+	}
+}
+
 // WithUserAgent sets the User-Agent header of every request.
 func WithUserAgent(userAgent string) Option {
 	return func(c *Client) {

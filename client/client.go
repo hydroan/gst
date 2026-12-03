@@ -29,6 +29,8 @@ type Client struct {
 	debug  bool
 
 	logger gst.Logger
+
+	breaker *breaker // set by WithCircuitBreaker
 }
 
 // New creates a new client instance with given service base address and

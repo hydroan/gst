@@ -97,12 +97,28 @@ func (c *Client) newRequest(ctx context.Context, method, path string, payload an
 
 // sendRequest hands req to the client's http.Client and returns what it
 // answers, the request recorded in requestDuration as one that took from here
-// to the headers of its answer.
+// to the headers of its answer and counted by the breaker of the client; a
+// request the breaker drops is not sent.
 func (c *Client) sendRequest(req *http.Request) (*http.Response, error) {
+	if err := c.admit(req); err != nil {
+		return nil, err
+	}
 	begin := time.Now()
 	rsp, err := c.httpClient.Do(req)
 	observeRequest(req, rsp, err, time.Since(begin))
+	c.breaker.record(rsp, err)
 	return rsp, err
+}
+
+// admit asks the breaker of the client whether req may be sent, and answers
+// ErrCircuitBreakerOpen, the drop counted in circuitBreakerRejected, when it
+// may not.
+func (c *Client) admit(req *http.Request) error {
+	if c.breaker.allow() {
+		return nil
+	}
+	circuitBreakerRejected.WithLabelValues(req.URL.Hostname(), serverPort(req.URL)).Inc()
+	return ErrCircuitBreakerOpen
 }
 
 // roundTrip sends the request and parses the envelope.
