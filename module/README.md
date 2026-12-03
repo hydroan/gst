@@ -37,7 +37,7 @@
 
 `Design()` 只覆盖模型、路由和 service。`Register()` 里其余的装配语句——安装框架钩子、挂中间件——copy 不会自动复现，必须按下面的规则声明，否则 add 路径正常而 copy 路径静默缺失。
 
-- 模块的 `internal/moduleservice/<name>` 禁止用 `init()` 安装框架钩子。包只在被 import 时才链接，而 copy 路径的 import 来自生成的路由注册，项目屏蔽路由就会连带抹掉它，装配随之静默失效。唯一可以写的 `init()` 是只登记译文的那一个（见「提示的译文」）：包没被链接时，它的提示也发不出来，译文不在不影响什么。
+- 模块的 `internal/moduleservice/<name>` 禁止用 `init()` 安装框架钩子。包只在被 import 时才链接，而 copy 路径的 import 来自生成的路由注册，项目屏蔽路由就会连带抹掉它，装配随之静默失效。可以写的 `init()` 只有两种，都只做登记、不做别的：登记译文的（见「提示的译文」），和用 `config.Register` 登记本模块配置段的（见「模块的配置」）。包没被链接时，它的提示发不出来、读配置的代码也不会运行，译文和配置段不在不影响什么。
 - 需要安装的钩子实现必须导出，由 `Register()` 显式调用；copy 路径由项目自有装配代码调用同一个函数。实现在模块自己的 `internal/moduleservice/<name>` 里时，`requiredAssembly` 写它的框架路径，项目经复制后的包（`<项目>/service/<name>/…`）调用，`gg check` 按复制后的路径核对。
 - 该实现文件如果不服务任何路由，必须写进 `module.json` 的 `includeSourceFiles`，否则 copy 不会带上它。
 - copy 路径必须执行的装配调用写进 `module.json` 的 `requiredAssembly`，copy 结束时逐条提示还没做的，`gg check` 会强制项目做出该调用；`postNotes` 只保留机器检查不了的接入步骤。
@@ -61,6 +61,20 @@
 - provider/adapter 接口可以放在 service helper 文件中，但具体宿主 adapter 不要放在 `internal/moduleservice/<name>`。
 
 
+
+## 模块的配置
+
+模块要让部署调的设置，登记成框架配置系统里的一个配置段，不自己读环境变量：声明一个结构体，名字决定段名（`IAM` 对应 `[iam]`），
+每个键用 `default` 标签给出生产上直接可用的默认值，再给它一个 `Validate() error`；在声明它的包的 `init` 里调用公开包 `config` 的
+`config.Register`，用到的地方 `config.Get` 读取。框架启动时统一加载：键的取值是「环境变量 > 配置文件 > 默认值」，环境变量名是段名加键名的大写
+（`[iam]` 的 `login_failure_limit` 对应 `IAM_LOGIN_FAILURE_LIMIT`），值读不出来或 `Validate` 不通过，启动直接失败并点名。
+每个键的环境变量名在结构体旁边配一个同名常量，写法同框架的 `config` 包。子包不止一个的模块，把结构体放在单独的不带路由的子包里
+（如 `internal/moduleservice/iam/iamconfig`），各子包都从它读。
+
+copy 路径下这个段可能被登记两次：框架那份模块代码只要被链接进项目（iam 就是这样，公开的中间件包引用它的会话包），项目复制的那份就再登记一次。
+配置系统只在两份形状完全相同时放行——结构体同名，逐个字段的名字、类型、标签（含默认值）都一样，字段用到的包内类型按名字和种类比；
+有一处不同启动就报错。所以模块作者改配置段的键或默认值，等于要求 copy 路径的项目升级后重新复制；模块的 README 要写明
+「复制过去的配置结构体不要改，换值用环境变量或配置文件」。
 
 ## 提示的译文
 
