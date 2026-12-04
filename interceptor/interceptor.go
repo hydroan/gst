@@ -7,9 +7,8 @@
 // serving gRPC. What an interceptor reads and establishes about a call, its
 // caller and the HTTP action it maps to, is package grpc's.
 //
-// The chain the framework runs on every call itself — request scope,
-// metrics, recovery — and the machinery that mounts registered interceptors
-// behind it are the framework's own, in the server package.
+// The chain the framework runs on every call itself, and the machinery that
+// mounts registered interceptors behind it, are the framework's own.
 package interceptor
 
 import (
