@@ -1,6 +1,8 @@
 // Package client is the official HTTP client for gst backends, designed as
 // the client-side pairing of the framework's DSL: every HTTP interface shape
-// a model's Design() can declare has a first-class counterpart here.
+// a model's Design() can declare has a first-class counterpart here. The gRPC
+// listener of a gst backend is called through NewClient of the framework's
+// grpc package instead.
 //
 //	DSL declaration                       client entry
 //	-----------------------------------   ------------------------------------------
@@ -39,6 +41,6 @@
 // registry under http_client_request_duration_seconds, by method, by the
 // server it was sent to and by what answered it, from its sending to the
 // headers of its answer; the requests a breaker dropped are counted under
-// gst_client_circuit_breaker_rejected_total, by the server they were meant
-// for.
+// gst_client_circuit_breaker_rejected_total, by the transport, http, and the
+// server they were meant for.
 package client

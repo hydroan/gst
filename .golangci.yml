@@ -124,11 +124,14 @@ linters:
               desc: "the HTTP line never imports the gRPC line; an interceptor is the gRPC listener's"
             - pkg: "github.com/hydroan/gst/internal/grpcstatus$"
               desc: "the HTTP line never imports the gRPC line; the status is what the gRPC listener answers in"
+            - pkg: "github.com/hydroan/gst/internal/grpcclient$"
+              desc: "the HTTP line never imports the gRPC line; the gRPC client is the gRPC line's"
             - pkg: "github.com/hydroan/gst/grpc$"
               desc: "the HTTP line never imports the gRPC line; the public grpc package serves the generated code and the interceptors"
         grpc-line:
           files:
             - "**/grpc/**"
+            - "**/grpcclient/**"
             - "**/grpcserver/**"
             - "**/grpcstatus/**"
             - "**/interceptor/**"
@@ -164,6 +167,7 @@ linters:
             - "!**/response/**"
             - "!**/module/*/register.go"
             - "!**/grpc/**"
+            - "!**/grpcclient/**"
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"
@@ -175,6 +179,8 @@ linters:
               desc: "code both lines share never imports the interceptors of the gRPC listener; what both lines follow lives in a package neither owns, internal/gst for one"
             - pkg: "github.com/hydroan/gst/internal/grpcstatus$"
               desc: "code both lines share never imports the status the gRPC listener answers in; what both lines follow lives in a package neither owns, internal/gst for one"
+            - pkg: "github.com/hydroan/gst/internal/grpcclient$"
+              desc: "code both lines share never imports the gRPC client; what both lines follow lives in a package neither owns, internal/transport/circuitbreaker for one"
         # The router and its middleware are imported, beside their own line,
         # by the wiring alone, which says so on the line of its import.
         shared-not-http:
@@ -186,6 +192,7 @@ linters:
             - "!**/response/**"
             - "!**/module/*/register.go"
             - "!**/grpc/**"
+            - "!**/grpcclient/**"
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"
@@ -206,6 +213,7 @@ linters:
             - "!**/response/**"
             - "!**/module/*/register.go"
             - "!**/grpc/**"
+            - "!**/grpcclient/**"
             - "!**/grpcserver/**"
             - "!**/grpcstatus/**"
             - "!**/interceptor/**"

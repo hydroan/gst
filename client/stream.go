@@ -168,13 +168,13 @@ func (c *Client) dialStream(ctx context.Context, path string, opts []RequestOpti
 	if err != nil {
 		return nil, err
 	}
-	if err = c.admit(req); err != nil {
+	if err = c.breaker.Allow(); err != nil {
 		return nil, err
 	}
 	begin := time.Now()
 	conn, rsp, err := websocket.Dial(ctx, c.httpClient, req.URL.String(), req.Header, c.timeout)
 	observeRequest(req, rsp, err, time.Since(begin))
-	c.breaker.record(rsp, err)
+	c.markRequest(rsp, err)
 	if err != nil {
 		if rsp != nil && rsp.Body != nil {
 			body, readErr := io.ReadAll(rsp.Body)

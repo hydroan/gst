@@ -9,7 +9,8 @@
 // maps a failure to the status the call answers with (see status.go). The
 // listener itself and its chain of interceptors are the framework's own; the
 // interceptors a project mounts are registered through package interceptor, the
-// counterpart of package middleware.
+// counterpart of package middleware. NewClient opens the connection a project
+// calls another gst service on (see client.go).
 package grpc
 
 import (

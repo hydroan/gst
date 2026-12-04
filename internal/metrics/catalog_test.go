@@ -12,6 +12,7 @@ import (
 	_ "github.com/hydroan/gst/dcache"
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/cache/registry"
+	_ "github.com/hydroan/gst/internal/grpcclient"
 	_ "github.com/hydroan/gst/internal/interceptor"
 	_ "github.com/hydroan/gst/internal/lease"
 	_ "github.com/hydroan/gst/internal/logger"
@@ -53,7 +54,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		require.NotNil(t, found, desc.String())
 		name := found[1]
 		if !slices.ContainsFunc(
-			[]string{"gst_", "http_server_", "http_client_", "rpc_server_", "db_client_"},
+			[]string{"gst_", "http_server_", "http_client_", "rpc_server_", "rpc_client_", "db_client_"},
 			func(prefix string) bool { return strings.HasPrefix(name, prefix) },
 		) {
 			continue
@@ -74,6 +75,9 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 			"http_request_method", "server_address", "server_port", "http_response_status_code", "error_type", "network_protocol_version",
 		},
 		"rpc_server_call_duration_seconds": {"rpc_system_name", "rpc_method", "rpc_status_code", "error_type"},
+		"rpc_client_call_duration_seconds": {
+			"rpc_system_name", "rpc_method", "rpc_status_code", "error_type", "server_address", "server_port",
+		},
 		"db_client_operation_duration_seconds": {
 			"db_system_name", "db_namespace", "db_collection_name", "db_operation_name",
 			"db_response_status_code", "error_type", "server_address", "server_port",
@@ -84,7 +88,7 @@ func TestTheMetricsOfTheFramework(t *testing.T) {
 		"gst_requests_rejected_total":                {"transport"},
 		"gst_ratelimit_rejected_total":               {"transport"},
 		"gst_ratelimit_fallback_total":               {"transport"},
-		"gst_client_circuit_breaker_rejected_total":  {"server_address", "server_port"},
+		"gst_client_circuit_breaker_rejected_total":  {"transport", "server_address", "server_port"},
 		"gst_sse_events_published_total":             {},
 		"gst_sse_events_dropped_total":               {},
 		"gst_cache_gets_total":                       {"cache", "result"},

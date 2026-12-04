@@ -3,11 +3,14 @@ package testutil_test
 import (
 	"testing"
 
+	"github.com/hydroan/gst/internal/execctx"
+	"github.com/hydroan/gst/internal/grpcclient"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -15,7 +18,7 @@ import (
 // tests build on: the test server serves the registered services on
 // GRPCTarget by the time the tests run, health included.
 func TestGRPCTargetReachesTheTestServersListener(t *testing.T) {
-	conn, err := grpc.NewClient(testutil.GRPCTarget(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcclient.New(testutil.GRPCTarget(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 
@@ -24,4 +27,15 @@ func TestGRPCTargetReachesTheTestServersListener(t *testing.T) {
 	require.Equal(t, grpc_health_v1.HealthCheckResponse_SERVING, health.GetStatus())
 
 	require.NoError(t, conn.Invoke(t.Context(), probeMethod, &emptypb.Empty{}, &emptypb.Empty{}))
+}
+
+// TestDialGRPCCallsThroughTheFrameworksConnection pins that DialGRPC connects
+// the way a service calls another: a call made on it carries the trace id of
+// its execution, which the test server answers the call under.
+func TestDialGRPCCallsThroughTheFrameworksConnection(t *testing.T) {
+	traceID := execctx.NewTraceID()
+	var header metadata.MD
+	err := testutil.DialGRPC(t).Invoke(execctx.WithTraceID(t.Context(), traceID), probeMethod, &emptypb.Empty{}, &emptypb.Empty{}, grpc.Header(&header))
+	require.NoError(t, err)
+	require.Equal(t, []string{traceID}, header.Get(execctx.HeaderTraceID))
 }

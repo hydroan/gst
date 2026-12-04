@@ -84,21 +84,25 @@ func URL(path string) string {
 }
 
 // GRPCTarget returns the address of the test server's gRPC listener, the
-// target a grpc.NewClient takes. The port is picked per test binary, so the
-// target can be declared as a package-level variable. The listener comes up
-// only when the test binary registers the project's gRPC services: import
-// the project's pb package the way main.go does, `_ "myapp/pb"`, next to the
-// other project imports of the file declaring TestMain; a test binary that
-// registered none is told so, GRPCTarget panicking with that import to add.
+// target DialGRPC connects to, and the one to hand NewClient of the
+// framework's grpc package for a connection with options of its own. The
+// port is picked per test binary, so the target can be declared as a
+// package-level variable. The listener comes up only when the test binary
+// registers the project's gRPC services: import the project's pb package the
+// way main.go does, `_ "myapp/pb"`, next to the other project imports of the
+// file declaring TestMain; a test binary that registered none is told so,
+// GRPCTarget panicking with that import to add.
 func GRPCTarget() string {
 	return testutil.GRPCTarget()
 }
 
 // DialGRPC connects to the test server's gRPC listener, at GRPCTarget, in
-// plaintext, the way the listener is served, and closes the connection when
-// the test ends; the client the protobuf plugin generated takes the
-// connection. A call made on it presents no credential of its own: a session
-// id or a token travels in the call's context, see grpc.WithBearer.
+// plaintext, the way the listener is served, through NewClient of the
+// framework's grpc package, the connection a service calls another gst
+// service on, and closes the connection when the test ends; the client the
+// protobuf plugin generated takes the connection. A call made on it presents
+// no credential of its own: a session id or a token travels in the call's
+// context, see grpc.WithBearer.
 func DialGRPC(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/transport/circuitbreaker"
 )
 
 type Option func(*Client)
@@ -81,9 +82,15 @@ func WithTimeout(timeout time.Duration) Option {
 // sends a request goes through it, the handshake of a stream included.
 func WithCircuitBreaker() Option {
 	return func(c *Client) {
-		c.breaker = new(breaker)
+		c.circuitBreaker = true
 	}
 }
+
+// ErrCircuitBreakerOpen is what a call of a client built with
+// WithCircuitBreaker fails with when the breaker dropped its request, which
+// was then not sent; errors.Is finds it in the error the call returns. It is
+// the one value the gRPC client's breaker drops a call with as well.
+var ErrCircuitBreakerOpen = circuitbreaker.ErrOpen
 
 // WithUserAgent sets the User-Agent header of every request.
 func WithUserAgent(userAgent string) Option {

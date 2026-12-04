@@ -3,12 +3,15 @@ package client
 import (
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/transport/circuitbreaker"
+	"github.com/hydroan/gst/internal/transport/inflight"
 )
 
 // Client is a service-level HTTP client for one gst backend: it carries the
@@ -30,13 +33,16 @@ type Client struct {
 
 	logger gst.Logger
 
-	breaker *breaker // set by WithCircuitBreaker
+	circuitBreaker bool                    // set by WithCircuitBreaker
+	breaker        *circuitbreaker.Breaker // built by New, see WithCircuitBreaker
 }
 
 // New creates a new client instance with given service base address and
 // options. The address must start with "http://" or "https://". The client owns
 // an isolated http.Client with its own cookie jar, so a login response cookie
-// is carried on every later request automatically.
+// is carried on every later request automatically. With WithCircuitBreaker,
+// New reads the server the breaker counts its drops by from the address as
+// well, and fails on an address that is no URL.
 func New(addr string, opts ...Option) (*Client, error) {
 	addr = strings.TrimRight(addr, "/")
 	if !strings.HasPrefix(addr, "http://") && !strings.HasPrefix(addr, "https://") {
@@ -65,6 +71,13 @@ func New(addr string, opts ...Option) (*Client, error) {
 		httpClient := *client.httpClient
 		httpClient.Timeout = client.timeout
 		client.httpClient = &httpClient
+	}
+	if client.circuitBreaker {
+		server, err := url.Parse(addr)
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to parse the address")
+		}
+		client.breaker = circuitbreaker.New(inflight.TransportHTTP, server.Hostname(), serverPort(server))
 	}
 
 	return client, nil

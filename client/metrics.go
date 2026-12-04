@@ -8,7 +8,6 @@ import (
 
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
 // What the port label of a request is read from when the address of its
@@ -52,15 +51,6 @@ var requestDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 	metrics.LabelHTTPResponseStatusCode, metrics.LabelErrorType, metrics.LabelNetworkProtocolVersion,
 })
 
-// circuitBreakerRejected counts the requests the breaker of a client dropped
-// before sending them (see WithCircuitBreaker), by the address and the port of
-// the server they were meant for: while it grows, that server fails the
-// requests of a client, and the client spares it some of them.
-var circuitBreakerRejected = promauto.NewCounterVec(prometheus.CounterOpts{
-	Name: "gst_client_circuit_breaker_rejected_total",
-	Help: "Total requests the circuit breaker of an HTTP client dropped before sending them, by the server they were meant for.",
-}, []string{metrics.LabelServerAddress, metrics.LabelServerPort})
-
 // observeRequest records in requestDuration the request req, which took
 // elapsed to be answered with rsp or, rsp being nil, to fail with err.
 func observeRequest(req *http.Request, rsp *http.Response, err error, elapsed time.Duration) {
@@ -80,7 +70,8 @@ func observeRequest(req *http.Request, rsp *http.Response, err error, elapsed ti
 }
 
 // serverPort returns the port label of the server at u: the port u names, or
-// else the one its scheme stands for.
+// else the one its scheme stands for. The breaker of a client counts its drops
+// by the same port (see New).
 func serverPort(u *url.URL) string {
 	if port := u.Port(); port != "" {
 		return port
