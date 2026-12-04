@@ -139,7 +139,10 @@ func TestTracingReplacesATraceIDHeaderThatIsNotOne(t *testing.T) {
 	require.NotEqual(t, "trace-1", got)
 }
 
-func TestTracingSkipsRecordingOnlyStateWhenSamplerDrops(t *testing.T) {
+// TestTracingHandsOutTheTraceIDWhenTheSamplerDrops pins a request the sampler
+// drops: its span records nothing, yet it carries a trace id, which the
+// caller is handed back all the same.
+func TestTracingHandsOutTheTraceIDWhenTheSamplerDrops(t *testing.T) {
 	setupTracingTest(t, tracingtest.WithSampler(config.TracesSamplerAlwaysOff))
 
 	router := gin.New()
@@ -148,9 +151,6 @@ func TestTracingSkipsRecordingOnlyStateWhenSamplerDrops(t *testing.T) {
 		span := trace.SpanFromContext(c.Request.Context())
 		require.True(t, span.SpanContext().HasTraceID())
 		require.False(t, span.IsRecording())
-
-		_, exists := c.Get("request_start_time")
-		require.False(t, exists)
 		c.Status(http.StatusNoContent)
 	})
 

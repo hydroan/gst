@@ -120,7 +120,7 @@ func TestMiddlewareWrapperKeepsMiddlewareSpanWhenSamplerDrops(t *testing.T) {
 	router := gin.New()
 	router.Use(requestTrace())
 	router.Use(middlewareWrapper("test", func(c *gin.Context) {
-		rootSpan, exists := c.Get("otel_span")
+		rootSpan, exists := c.Get(keyRequestSpan)
 		require.True(t, exists)
 
 		root, ok := rootSpan.(trace.Span)

@@ -146,11 +146,10 @@ func requestTrace() gin.HandlerFunc {
 
 				// Record start time for duration calculation
 				start = time.Now()
-				c.Set("request_start_time", start)
 			}
 
 			// Store span in context for use in handlers
-			c.Set("otel_span", span)
+			c.Set(keyRequestSpan, span)
 
 			// Defer span completion. Response attributes are batched into one
 			// SetAttributes call for the same performance reason as the request
@@ -248,10 +247,14 @@ func splitHostPort(hostport string) (host string, port int) {
 	return host, int(parsed)
 }
 
+// keyRequestSpan is the key requestTrace stores the server span it opened
+// under on the gin context.
+const keyRequestSpan = "otel_span"
+
 // requestSpan returns the server span requestTrace opened for the request
 // or, when there is none, the span current in the request context.
 func requestSpan(c *gin.Context) trace.Span {
-	if span, exists := c.Get("otel_span"); exists {
+	if span, exists := c.Get(keyRequestSpan); exists {
 		if otelSpan, ok := span.(trace.Span); ok {
 			return otelSpan
 		}
