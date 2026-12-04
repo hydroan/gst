@@ -422,7 +422,7 @@ rsp, err := stream.Recv() // rsp.Total 是 2
 字段用 `pb` tag 给消息编号（`pb:"11"`，1 到 10 留给框架：`model.Base` 的字段，以及嵌入 `tenant.Scope` 时的 `tenant_id`），缺的 `gg gen` 会补上。
 只定义了 `MarshalText`、没有 `MarshalJSON` 的类型（`netip.Addr`、实现了它的枚举）在消息里是 `string`，按它写出的文本收发，和 JSON 里一样。
 `Stream` 动作（见上一节）在声明了 `GRPC()` 的模型上同时是带 stream 的 rpc，和它的 WebSocket 连接由同一份 service 代码提供。
-测 gRPC 这一侧时 `testutil.GRPCTarget()` 给出测试服务器的 gRPC 地址；测试二进制没导入 `pb` 包、一个 gRPC 服务都没注册时，它直接 panic 并点名要加的导入，`gg gen` 每次运行都会给声明 TestMain 的测试文件补上这个导入。完整示例见
+测 gRPC 这一侧时 `testutil.DialGRPC(t)` 用框架的 gRPC 客户端（见「调用其他 gst 服务」）连上测试服务器，`testutil.GRPCTarget()` 给出它的地址；测试二进制没导入 `pb` 包、一个 gRPC 服务都没注册时，它直接 panic 并点名要加的导入，`gg gen` 每次运行都会给声明 TestMain 的测试文件补上这个导入。完整示例见
 [examples/demo/model/board](./examples/demo/model/board)。
 
 监听在 `[grpc]` 节配置，环境变量是 `GRPC_PORT` 这样的写法：`listen`、`port`（默认 8081，挨着 HTTP 的 8080）、
@@ -1011,6 +1011,28 @@ rsp, err := cli.Post[model.SampleSealRsp](ctx, "/api/samples/seal", &model.Sampl
 接口测试用的是同一个客户端：`testutil.Run` 启动整个应用，`client.New(testutil.BaseURL())` 发请求，
 上下文传 `t.Context()`，`testutil.DecodeResp`、`testutil.RequireError` 配合它断言，见
 [examples/demo/service/ping/list_test.go](./examples/demo/service/ping/list_test.go)。
+
+调用对方的 gRPC 接口用公开 `grpc` 包的 `NewClient`（下面照惯例写成 `gstgrpc`，免得和 grpc-go 的包同名）。
+它返回标准的 `*grpc.ClientConn`，`gg gen` 生成的 `pb.NewXxxServiceClient(conn)` 照用；连接可以并发使用，建一次反复用：
+
+```go
+conn, err := gstgrpc.NewClient("sample-service:8081",
+	grpc.WithTransportCredentials(insecure.NewCredentials()),
+)
+if err != nil {
+	return err
+}
+rsp, err := pb.NewSampleServiceClient(conn).GetSample(ctx, &pb.GetSampleRequest{Id: id})
+```
+
+这个连接默认做三件事：调用在地址解析出的各个后端之间轮流发（round_robin），在 Kubernetes 里地址要写成
+无头 Service（`clusterIP: None`）的名字，才会解析出每个 Pod、分到每个 Pod 上；ctx 里有框架的追踪号就带上
+`x-trace-id`，OTEL 开启且 ctx 里有 span 时再开一个客户端 span、带上 `traceparent`，ctx 不属于任何追踪时
+两样都不带，和 HTTP 客户端一样；每次调用的耗时记进 `rpc_client_call_duration_seconds`。传输凭证由调用方写明，
+明文就是上面那一行；不设默认超时，调用随 ctx 的截止时间结束。`gstgrpc.WithCircuitBreaker()` 打开熔断，
+规则和 HTTP 客户端的相同，按方法分开算，只管一元调用、不管流：服务端答 `Unknown`、`DeadlineExceeded`、
+`Unimplemented`、`Internal`、`Unavailable`、`DataLoss` 或者没有答复算失败，被丢掉的调用答 `Unavailable`，
+用 `errors.Is(err, gstgrpc.ErrCircuitBreakerOpen)` 认出来。
 
 ## 配置和迁移
 
@@ -1721,7 +1743,8 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
 | `http_client_request_duration_seconds` | 框架 `client` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
-| `gst_client_circuit_breaker_rejected_total` | 用 `client.WithCircuitBreaker()` 建的客户端在服务端频繁失败时自己丢掉、没有发出去的请求数 | `server_address`、`server_port`（同上一行） |
+| `rpc_client_call_duration_seconds` | 用 `gstgrpc.NewClient` 建的连接发出的每次 gRPC 调用的耗时（直方图，次数即调用数）；流式调用记到流结束为止，被熔断丢掉的调用不记 | `rpc_system_name`（固定 `grpc`）、`rpc_method`（`包.服务/方法`）、`rpc_status_code`（`OK`、`NOT_FOUND` 这种写法）、`error_type`（除 `OK` 以外的状态都填状态名）、`server_address`、`server_port`（从连接的地址里取，`sample-service:8081` 是 `sample-service` 和 `8081`；地址里没有端口时为空） |
+| `gst_client_circuit_breaker_rejected_total` | 用 `client.WithCircuitBreaker()` 建的 HTTP 客户端、用 `gstgrpc.WithCircuitBreaker()` 建的 gRPC 连接，在服务端频繁失败时自己丢掉、没有发出去的请求和调用数 | `transport`（`http`、`grpc`）、`server_address`、`server_port`（取法同上面两行） |
 | `gst_cache_gets_total` | 内存缓存（`cache.Cache`）的读取次数 | `cache`（缓存的值类型，Go 打印出来的写法，如 `*rate.Limiter`）、`result`（`hit` 命中，`miss` 没有或已过期） |
 | `gst_cache_evictions_total`、`gst_cache_entries` | 内存缓存因为放满而淘汰的条目数、现有的条目数 | `cache` |
 | `gst_dcache_events_dropped_total`、`gst_dcache_events_failed_total` | 多副本缓存（`dcache`）没能同步给其他副本的写入与删除：发布池已满而丢掉的、Kafka 没收下的 | `cache`（缓存的值类型） |
