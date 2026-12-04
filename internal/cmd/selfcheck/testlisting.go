@@ -35,17 +35,20 @@ var listingFuncs = map[string]map[string]bool{
 //
 // The path is placed by where it comes from, followed through the package's
 // own code: a literal or a constant that is relative and has no ".." element
-// stays inside, and so does the file runtime.Caller reports and its
-// directory; t.TempDir(), b.TempDir(), os.MkdirTemp and os.TempDir name a
-// directory outside the repository; filepath.Join, Dir, Clean, Abs,
-// FromSlash, ToSlash and string concatenation keep what their parts are, the
-// parent of the package's own directory excepted; a variable is what every
-// value assigned to it is, the elements of what a range runs over among them;
-// a parameter is what every call of its function in the package passes; and
-// a call of a function of the package is what every one of its return
-// statements gives back. Any other path, one go list or an environment
-// variable produced among them, is reported, as is an absolute one spelt out
-// or one with a ".." element anywhere.
+// stays inside, and so does the file runtime.Caller reports and its directory;
+// t.TempDir(), b.TempDir(), os.MkdirTemp and os.TempDir name a directory
+// outside the repository; filepath.Join, Dir, Clean, Abs, FromSlash, ToSlash
+// and string concatenation keep what their parts are, the parent of the
+// package's own directory excepted; a variable is what every value assigned to
+// it is, the elements of what a range runs over among them; a parameter is
+// what every call of its function in the package passes; and a call of a
+// function of the package is what every one of its return statements gives
+// back, as is one of a function of another package of the module, followed
+// through that package's own code, where the file runtime.Caller reports, and
+// so that package's directory, lies elsewhere: it is not the test's. Any other
+// path, one go list or an environment variable produced among them, is
+// reported, as is an absolute one spelt out or one with a ".." element
+// anywhere.
 func checkTestListing(root string, pkgs []*packages.Package) ([]violation, error) {
 	type found struct {
 		file, message string
@@ -53,6 +56,7 @@ func checkTestListing(root string, pkgs []*packages.Package) ([]violation, error
 	}
 	var all []found
 	seen := make(map[string]bool)
+	module := newModuleFlows(pkgs)
 	for _, p := range pkgs {
 		var flow *pathFlow
 		for i, file := range p.Syntax {
@@ -62,7 +66,7 @@ func checkTestListing(root string, pkgs []*packages.Package) ([]violation, error
 			}
 			seen[path] = true
 			if flow == nil {
-				flow = newPathFlow(p)
+				flow = module.flow(p)
 			}
 			ast.Inspect(file, func(n ast.Node) bool {
 				call, ok := n.(*ast.CallExpr)
@@ -122,9 +126,77 @@ const (
 // assignments, parameters and returns, before giving up on placing it.
 const maxFlowDepth = 12
 
+// moduleFlows holds the flows of the packages of the module the check loaded,
+// each built the first time a path is followed into its package: the flow of
+// a package whose test files list directories, and, apart from it, the flow
+// of a package another one calls a function of.
+type moduleFlows struct {
+	// pkgs is the package of the module each package of types stands for,
+	// every variant a test builds among them.
+	pkgs map[*types.Package]*packages.Package
+	// own holds the flows of the packages whose test files list
+	// directories.
+	own map[*packages.Package]*pathFlow
+	// called holds the flows of the packages whose functions another
+	// package calls.
+	called map[*packages.Package]*pathFlow
+}
+
+// newModuleFlows indexes pkgs, the packages of the module the check loaded.
+func newModuleFlows(pkgs []*packages.Package) *moduleFlows {
+	module := &moduleFlows{
+		pkgs:   make(map[*types.Package]*packages.Package, len(pkgs)),
+		own:    make(map[*packages.Package]*pathFlow),
+		called: make(map[*packages.Package]*pathFlow),
+	}
+	for _, p := range pkgs {
+		if p.Types != nil {
+			module.pkgs[p.Types] = p
+		}
+	}
+	return module
+}
+
+// flow returns the flow of p, a package whose test files list directories.
+func (module *moduleFlows) flow(p *packages.Package) *pathFlow {
+	flow, ok := module.own[p]
+	if !ok {
+		flow = newPathFlow(p, module, placeCallerFile)
+		module.own[p] = flow
+	}
+	return flow
+}
+
+// resultPlace places the index-th result of a call of fn, a function of a
+// package other than the calling one: for a function of the module, what
+// every one of its return statements gives back, followed through fn's own
+// package, where the file runtime.Caller reports lies elsewhere, fn's package
+// not being the test's; for any other function, a place elsewhere.
+func (module *moduleFlows) resultPlace(fn *types.Func, index int, depth int) place {
+	p, ok := module.pkgs[fn.Pkg()]
+	if !ok {
+		return placeElsewhere
+	}
+	flow, ok := module.called[p]
+	if !ok {
+		flow = newPathFlow(p, module, placeElsewhere)
+		module.called[p] = flow
+	}
+	return flow.returnsPlace(fn, index, depth)
+}
+
 // pathFlow follows the paths of one package back to where they come from.
 type pathFlow struct {
 	info *types.Info
+	// pkg is the package the flow follows.
+	pkg *types.Package
+	// module follows a path into a function of another package.
+	module *moduleFlows
+	// callerFile is where the file runtime.Caller reports lies: the
+	// package's own directory holds it when the package's test files list
+	// directories, and it lies elsewhere when another package calls a
+	// function of the package, whose directory is not that test's.
+	callerFile place
 	// assigned holds the expressions assigned to each variable, the
 	// expression a range runs over standing for its element.
 	assigned map[*types.Var][]ast.Expr
@@ -145,14 +217,20 @@ type paramSlot struct {
 	index int
 }
 
-func newPathFlow(p *packages.Package) *pathFlow {
+// newPathFlow indexes the assignments, parameters, calls and return
+// statements of p, the file runtime.Caller reports there lying at
+// callerFile.
+func newPathFlow(p *packages.Package, module *moduleFlows, callerFile place) *pathFlow {
 	flow := &pathFlow{
-		info:     p.TypesInfo,
-		assigned: make(map[*types.Var][]ast.Expr),
-		ranged:   make(map[ast.Expr]bool),
-		params:   make(map[*types.Var]paramSlot),
-		calls:    make(map[*types.Func][]*ast.CallExpr),
-		returns:  make(map[*types.Func][]*ast.ReturnStmt),
+		info:       p.TypesInfo,
+		pkg:        p.Types,
+		module:     module,
+		callerFile: callerFile,
+		assigned:   make(map[*types.Var][]ast.Expr),
+		ranged:     make(map[ast.Expr]bool),
+		params:     make(map[*types.Var]paramSlot),
+		calls:      make(map[*types.Func][]*ast.CallExpr),
+		returns:    make(map[*types.Func][]*ast.ReturnStmt),
 	}
 	for _, file := range p.Syntax {
 		for _, decl := range file.Decls {
@@ -408,7 +486,8 @@ func (flow *pathFlow) elementPlace(e ast.Expr, depth int) place {
 
 // resultPlace places the index-th result of call: the paths the standard
 // library builds from their parts, the directories the test makes, the file
-// runtime.Caller reports, and what a function of the package returns.
+// runtime.Caller reports, what a function of the package returns and what one
+// of another package of the module does (see moduleFlows.resultPlace).
 func (flow *pathFlow) resultPlace(e ast.Expr, index int, depth int) place {
 	call, ok := ast.Unparen(e).(*ast.CallExpr)
 	if !ok {
@@ -449,7 +528,7 @@ func (flow *pathFlow) resultPlace(e ast.Expr, index int, depth int) place {
 			return placeKept
 		case "runtime.Caller":
 			if index == 1 {
-				return placeCallerFile
+				return flow.callerFile
 			}
 			return placeKept
 		}
@@ -457,8 +536,17 @@ func (flow *pathFlow) resultPlace(e ast.Expr, index int, depth int) place {
 	if fn.Name() == "TempDir" && isTestingType(fn) {
 		return placeKept
 	}
-	returns, declared := flow.returns[fn]
-	if !declared || len(returns) == 0 {
+	if fn.Pkg() != flow.pkg {
+		return flow.module.resultPlace(fn, index, depth)
+	}
+	return flow.returnsPlace(fn, index, depth)
+}
+
+// returnsPlace places the index-th result of fn, a function of the package:
+// what every one of its return statements gives back.
+func (flow *pathFlow) returnsPlace(fn *types.Func, index int, depth int) place {
+	returns := flow.returns[fn]
+	if len(returns) == 0 {
 		return placeElsewhere
 	}
 	result := placeUnset
