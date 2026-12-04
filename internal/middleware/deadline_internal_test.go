@@ -193,7 +193,6 @@ func TestBuiltinHoldsARequestToTheWriteTimeoutOfTheServer(t *testing.T) {
 	originalLogger := logger.HTTP
 	logger.HTTP = zap.NewNop()
 	t.Cleanup(func() { logger.HTTP = originalLogger })
-	freshRouteParams(t)
 	originalTimeout := config.App.Server.WriteTimeout
 	t.Cleanup(func() { config.App.Server.WriteTimeout = originalTimeout })
 

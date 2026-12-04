@@ -263,9 +263,10 @@ func Auth() *gin.RouterGroup { return auth }
 func Public() *gin.RouterGroup { return public }
 
 // Register registers route on the router group for each of phases, each served
-// by the controller handler of that phase, and records it for Routes, the route
-// parameter registry and the OpenAPI document; the public router.Register
-// forwards to it and documents the contract.
+// by the controller handler of that phase, records it for Routes and the
+// OpenAPI document, and marks it in the streaming route registry when an SSE
+// or Stream phase serves it; the public router.Register forwards to it and
+// documents the contract.
 //
 // The path the route is served at, apiaction.APIPath of it, is what registers
 // on the group, and it is stamped into the controller config so the
@@ -322,9 +323,10 @@ func Register[M gst.Model, REQ gst.Request, RSP gst.Response](router *gin.Router
 }
 
 // register serves relativePath on router for each phase in phases, under the
-// phase's HTTP method and through its controller handler, and records the route
-// for Routes, the route manager and the OpenAPI document. Registrations run one
-// at a time under registerMu.
+// phase's HTTP method and through its controller handler, records the route
+// for Routes and the OpenAPI document, and marks it in the streaming route
+// registry when an SSE or Stream phase serves it. Registrations run one at a
+// time under registerMu.
 func register[M gst.Model, REQ gst.Request, RSP gst.Response](router *gin.RouterGroup, relativePath string, phases map[apiaction.Phase]bool, cfg ...*gst.ControllerConfig[M]) {
 	registerMu.Lock()
 	defer registerMu.Unlock()
@@ -348,7 +350,6 @@ func register[M gst.Model, REQ gst.Request, RSP gst.Response](router *gin.Router
 			listed = apiaction.MethodStream
 		}
 		registerRoute(endpoint, listed, authRequired)
-		middleware.RecordRouteParams(endpoint)
 		openapigen.Set[M, REQ, RSP](endpoint, authRequired, phase)
 	}
 

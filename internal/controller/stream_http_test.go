@@ -21,7 +21,6 @@ import (
 	"github.com/hydroan/gst/internal/controller"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
-	"github.com/hydroan/gst/internal/middleware"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
@@ -412,21 +411,18 @@ func TestTransportsCarryAStreamAlike(t *testing.T) {
 
 // streamServer serves the Stream action of the fixture service on route over
 // HTTP, on a server of its own, the way serveAs serves a request: at
-// /api/boxes/:box/<route>, the route parameters named and the caller alice,
-// behind chain. It returns the address of the action for the box b-3 and the
-// status each of its connections closed with, as the handler leaves it for
-// the access log.
+// /api/boxes/:box/<route>, for the caller alice, behind chain. It returns the
+// address of the action for the box b-3 and the status each of its connections
+// closed with, as the handler leaves it for the access log.
 func streamServer(t *testing.T, route string, chain ...gin.HandlerFunc) (string, <-chan int) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	pattern := "/api/boxes/:box/" + route
-	middleware.RecordRouteParams(pattern)
 	closeCodes := make(chan int, 8)
 	engine := gin.New()
 	engine.Use(chain...)
 	engine.GET(pattern, func(c *gin.Context) {
-		c.Set(requestctx.KeyParams, middleware.RouteParamNames(c.FullPath()))
 		c.Set(requestctx.KeyUsername, "alice")
 		c.Set(requestctx.KeyUserID, "u-1")
 		// Deferred, so that it is read after a handler that panicked too.

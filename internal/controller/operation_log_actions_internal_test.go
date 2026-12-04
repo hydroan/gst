@@ -19,7 +19,6 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/audit"
 	"github.com/hydroan/gst/internal/gst"
-	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/service"
 	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
@@ -150,8 +149,7 @@ func init() {
 	service.RegisterInstance[*flowSample, *toldReq, *toldRsp](apiaction.Stream, toldChatRoute, &toldChat{})
 }
 
-// toldEngine serves the actions of the told routes over HTTP, the parameter
-// of the item route named the way the router names the parameters of a route.
+// toldEngine serves the actions of the told routes over HTTP.
 func toldEngine() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	configFor := func(route string) *gst.ControllerConfig[*flowSample] {
@@ -159,8 +157,7 @@ func toldEngine() *gin.Engine {
 	}
 	engine := gin.New()
 	engine.POST("/"+toldRoute, CreateHandler[*flowSample, *toldReq, *toldRsp](configFor(toldRoute)))
-	engine.PUT("/"+toldItemRoute, func(c *gin.Context) { c.Set(requestctx.KeyParams, []string{"id"}) },
-		UpdateHandler[*flowSample, *toldReq, *toldRsp](configFor(toldItemRoute)))
+	engine.PUT("/"+toldItemRoute, UpdateHandler[*flowSample, *toldReq, *toldRsp](configFor(toldItemRoute)))
 	engine.POST("/"+toldImportRoute, ImportHandler[*flowSample, *toldReq, *toldRsp](configFor(toldImportRoute)))
 	engine.GET("/"+toldExportRoute, ExportHandler[*flowSample, *toldReq, *toldRsp](configFor(toldExportRoute)))
 	engine.GET("/"+toldEventsRoute, SSEHandler[*flowSample, *toldReq, *toldRsp](configFor(toldEventsRoute)))

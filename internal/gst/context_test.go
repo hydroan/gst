@@ -23,7 +23,6 @@ func TestServiceContextCarriesRequestMetadata(t *testing.T) {
 	var serviceCtx *gst.ServiceContext
 	router := gin.New()
 	router.GET("/api/users/:id", func(ctx *gin.Context) {
-		ctx.Set(requestctx.KeyParams, []string{"id"})
 		ctx.Set(requestctx.KeyUsername, "admin")
 		ctx.Set(requestctx.KeyUserID, "user-1")
 		ctx.Set(requestctx.KeyTenantID, "tenant-1")
@@ -51,7 +50,6 @@ func TestServiceContextQueryAccessorReturnsCopy(t *testing.T) {
 	var serviceCtx *gst.ServiceContext
 	router := gin.New()
 	router.GET("/api/users/:id", func(ctx *gin.Context) {
-		ctx.Set(requestctx.KeyParams, []string{"id"})
 		ctx.Set(requestctx.KeyUsername, "admin")
 		ctx.Set(requestctx.KeyUserID, "user-1")
 		ctx.Request = ctx.Request.WithContext(execctx.WithTraceID(ctx.Request.Context(), "trace-1"))

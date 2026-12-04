@@ -18,17 +18,17 @@ import (
 // Order carries the semantics: the stage that ends the connection of an
 // interrupted response is first, so that it acts once everything behind it is
 // done (see abortInterrupted); tracing and the access logger follow so every
-// refusal downstream still carries a trace id and an access-log line,
-// recovery turns panics from anything after it into enveloped responses, CORS
-// and route-parameter capture prepare the request, the strict-query gate
-// parses the query string — nothing before it does, so the gate's parse is
-// the request's first and, through the memo it fills, its only one — and the
-// deadline comes last: from there on the request is held to
+// refusal downstream still carries a trace id and an access-log line, recovery
+// turns panics from anything after it into enveloped responses, CORS sets the
+// headers a browser reads a cross-origin answer by and answers a preflight, the
+// strict-query gate parses the query string — nothing before it does, so the
+// gate's parse is the request's first and, through the memo it fills, its only
+// one — and the deadline comes last: from there on the request is held to
 // server.write_timeout, whatever a project mounts and the handler running
 // inside it, and the 504 it answers a request out of time with (see deadline)
-// keeps what the chain set on the response ahead of it, the CORS headers
-// among it. A write timeout of zero or less mounts no deadline, the way it
-// sets the server none on its writes.
+// keeps what the chain set on the response ahead of it, the CORS headers among
+// it. A write timeout of zero or less mounts no deadline, the way it sets the
+// server none on its writes.
 func Builtin() []gin.HandlerFunc {
 	chain := []gin.HandlerFunc{
 		abortInterrupted(),
@@ -37,7 +37,6 @@ func Builtin() []gin.HandlerFunc {
 		bodyLogger(),
 		recovery(),
 		cors(),
-		routeParams(),
 		strictQuery(),
 	}
 	if timeout := config.App.Server.WriteTimeout; timeout > 0 {

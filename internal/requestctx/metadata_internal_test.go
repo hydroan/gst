@@ -21,7 +21,6 @@ func TestFromGinExtractsRequestFields(t *testing.T) {
 	var meta Metadata
 	router := gin.New()
 	router.GET("/api/users/:id", func(ctx *gin.Context) {
-		ctx.Set(KeyParams, []string{"id"})
 		ctx.Set(KeyUsername, "admin")
 		ctx.Set(KeyUserID, "user-1")
 		ctx.Set(KeySessionID, "session-1")
@@ -105,7 +104,6 @@ func TestMetadataProtectsParamsAndQuery(t *testing.T) {
 	ctx, _ := gin.CreateTestContext(recorder)
 	ctx.Request = httptest.NewRequest(http.MethodGet, "/api/users/42?tag=blue", nil)
 	ctx.Params = gin.Params{{Key: "id", Value: "42"}}
-	ctx.Set(KeyParams, []string{"id"})
 
 	meta := FromGin(ctx)
 
@@ -196,6 +194,42 @@ func TestGinQueryStrictReportsMalformedWithoutMemoizing(t *testing.T) {
 	require.False(t, stored, "a failed parse must not memoize a partial result")
 }
 
+// TestGinParamsHoldTheParametersOfTheMatchedRoute pins where the parameters
+// come from: the ones gin's route matching left on the context, on whatever
+// route of the engine the request matched, each name holding what gin's own
+// c.Param answers for it — the rest of the path for a catch-all, the first
+// value for a name the route repeats.
+func TestGinParamsHoldTheParametersOfTheMatchedRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	tests := []struct {
+		name   string
+		route  string
+		target string
+		want   map[string]string
+	}{
+		{name: "several parameters", route: "/records/:id/items/:item", target: "/records/42/items/7", want: map[string]string{"id": "42", "item": "7"}},
+		{name: "catch-all", route: "/files/*path", target: "/files/a/b.txt", want: map[string]string{"path": "/a/b.txt"}},
+		{name: "repeated name", route: "/records/:id/items/:id", target: "/records/42/items/7", want: map[string]string{"id": "42"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var ran bool
+			router := gin.New()
+			router.GET(tt.route, func(ctx *gin.Context) {
+				ran = true
+				params := ginParams(ctx)
+				require.Equal(t, tt.want, params)
+				for key, value := range params {
+					require.Equal(t, ctx.Param(key), value, "parameter %q", key)
+				}
+			})
+			router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, tt.target, nil))
+			require.True(t, ran, "the assertions live in the handler, so it must have run")
+		})
+	}
+}
+
 // TestGinParamsMemoizesTheRouteParameters pins what the memo is for: the
 // parameter map is built once and every later construction of one request
 // reads that same map instead of allocating another.
@@ -206,7 +240,6 @@ func TestGinParamsMemoizesTheRouteParameters(t *testing.T) {
 	router := gin.New()
 	router.GET("/api/records/:id", func(ctx *gin.Context) {
 		ran = true
-		ctx.Set(KeyParams, []string{"id"})
 
 		params := ginParams(ctx)
 		require.Equal(t, map[string]string{"id": "42"}, params)
@@ -254,7 +287,6 @@ func TestFromGinSharesTheMemoizedParams(t *testing.T) {
 	router := gin.New()
 	router.GET("/api/records/:id", func(ctx *gin.Context) {
 		ran = true
-		ctx.Set(KeyParams, []string{"id"})
 
 		first, second := FromGin(ctx), FromGin(ctx)
 		require.Equal(t, "42", first.Param("id"))

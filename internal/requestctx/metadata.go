@@ -5,30 +5,30 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
-// The keys the request's own fields are stored under on its gin context,
-// and the log fields carrying the same values. KeyRoute names the matched
-// route pattern ("/api/users/:id") and KeyPath the concrete request path
+// The keys the request's own fields are stored under on its gin context, and
+// the log fields carrying the same values. KeyRoute names the matched route
+// pattern ("/api/users/:id") and KeyPath the concrete request path
 // ("/api/users/42"): both identify the same request, the pattern has low
-// cardinality and groups every request of one endpoint together, the path
-// pins down a single request, so log aggregation and alerting key on the
-// route, never on the path. KeyMethod names the request verb, which
-// separates the actions one route pattern serves; a gRPC call carries the
-// route and verb of the action its rpc stands for, and the full method as
-// its path. KeyParams holds the names of the route's parameters on the gin
-// context and the parameters as one object in the log, and KeyRequiresAuth
+// cardinality and groups every request of one endpoint together, the path pins
+// down a single request, so log aggregation and alerting key on the route,
+// never on the path. KeyMethod names the request verb, which separates the
+// actions one route pattern serves; a gRPC call carries the route and verb of
+// the action its rpc stands for, and the full method as its path. KeyParams
+// carries the route's parameters as one object in the log, and KeyRequiresAuth
 // whether the action requires authentication. KeyUsername, KeyUserID and
 // KeySessionID name the authenticated caller and the session the request
-// carries, and KeyTenantID the tenant the request acts in: whatever
-// establishes the caller on the gin context writes them, and FromGin reads
-// them as they stand into the Metadata the service context and the logs
-// carry. KeyCloseCode holds the status the WebSocket connection of a stream
-// closed with: the handler of the stream sets it on the gin context once the
-// connection is closed, for the access log.
+// carries, and KeyTenantID the tenant the request acts in: whatever establishes
+// the caller on the gin context writes them, and FromGin reads them as they
+// stand into the Metadata the service context and the logs carry. KeyCloseCode
+// holds the status the WebSocket connection of a stream closed with: the
+// handler of the stream sets it on the gin context once the connection is
+// closed, for the access log.
 const (
 	KeyRoute        = "route"
 	KeyPath         = "path"
@@ -135,11 +135,12 @@ func New(fields Fields) Metadata {
 
 // FromGin extracts Metadata from gin.Context.
 //
-// Route and path are read straight off the gin context instead of through
-// context keys another middleware has to set first, so metadata is complete no
-// matter where in the handler chain it is taken. The route is empty for
-// requests gin did not match to a registered route (NoRoute, NoMethod); the
-// path stays populated in those cases and identifies the request on its own.
+// Route, path and the route's parameters are read straight off the gin context
+// instead of through context keys another middleware has to set first, so
+// metadata is complete no matter where in the handler chain it is taken. The
+// route is empty for requests gin did not match to a registered route (NoRoute,
+// NoMethod); the path stays populated in those cases and identifies the request
+// on its own.
 //
 // Metadata is constructed several times per request — the controller span,
 // every service context, and every database handle each build one — so the
@@ -253,16 +254,21 @@ func GinQueryStrict(c *gin.Context) (url.Values, error) {
 // keyGinParams keys the request's route parameters on the gin context.
 const keyGinParams = "gst/requestctx/params"
 
-// ginParams returns the request's route parameters, building them on the first
-// call and reusing that map for the rest of the request.
+// ginParams returns the request's route parameters, the ones gin's route
+// matching left on the context (gin.Context.Params), building them into a map
+// on the first call and reusing that map for the rest of the request.
 //
-// Building them costs a map allocation plus a linear scan of gin's parameter
-// slice for every key, and Metadata is constructed several times per request.
-// The values come from route matching, which cannot change for the lifetime of
-// a request, so the memo is correct no matter where in the middleware chain the
-// first call happens. Routes declaring no parameters are the common case and
-// memoize a nil map: it keeps a map out of their requests entirely and still
-// spares the later constructions the lookup that proved the route has none.
+// Building them costs a map allocation, and Metadata is constructed several
+// times per request. The values come from route matching, which cannot change
+// for the lifetime of a request, so the memo is correct no matter where in the
+// middleware chain the first call happens. Routes with no parameters are the
+// common case and memoize a nil map: it keeps a map out of their requests
+// entirely and still spares the later constructions the check that proved the
+// route has none.
+//
+// The parameters are written from the last to the first, so a name a route
+// repeats ("/records/:id/items/:id") holds its first value, the one gin's own
+// c.Param answers.
 //
 // The returned map is owned by this package and never written after it is
 // stored. Metadata getters hand out clones, so callers of the public API
@@ -279,10 +285,10 @@ func ginParams(c *gin.Context) map[string]string {
 	}
 
 	var params map[string]string
-	if keys := c.GetStringSlice(KeyParams); len(keys) > 0 {
-		params = make(map[string]string, len(keys))
-		for _, key := range keys {
-			params[key] = c.Param(key)
+	if len(c.Params) > 0 {
+		params = make(map[string]string, len(c.Params))
+		for _, param := range slices.Backward(c.Params) {
+			params[param.Key] = param.Value
 		}
 	}
 	c.Set(keyGinParams, params)
@@ -386,13 +392,7 @@ func (m Metadata) TLS() bool         { return m.tls }
 // described as public. It is what ServiceContext.RequiresAuth answers.
 func (m Metadata) RequiresAuth() bool { return m.requiresAuth }
 
-func (m Metadata) Param(key string) string {
-	if m.params == nil {
-		return ""
-	}
-	return m.params[key]
-}
-
+func (m Metadata) Param(key string) string   { return m.params[key] }
 func (m Metadata) Params() map[string]string { return cloneStringMap(m.params) }
 func (m Metadata) Query() url.Values         { return cloneURLValues(m.query) }
 
