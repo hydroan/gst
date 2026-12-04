@@ -256,7 +256,7 @@ func grpcProbe(t *testing.T) *grpc.ClientConn {
 		go func() { _ = grpcserver.Run() }()
 	})
 	require.NoError(t, errGRPCProbe)
-	conn, err := grpc.NewClient(grpcProbeAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := gstgrpc.NewClient(grpcProbeAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn

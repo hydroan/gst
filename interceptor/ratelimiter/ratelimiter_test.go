@@ -9,6 +9,7 @@ import (
 
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/interceptor/ratelimiter"
+	"github.com/hydroan/gst/internal/grpcclient"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/interceptor"
 	"github.com/hydroan/gst/internal/requestctx"
@@ -267,7 +268,7 @@ func startServer(t *testing.T) string {
 // dial connects to addr in plaintext.
 func dial(t *testing.T, addr string) *grpc.ClientConn {
 	t.Helper()
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcclient.New(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn

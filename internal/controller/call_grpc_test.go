@@ -20,6 +20,7 @@ import (
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/controller"
 	"github.com/hydroan/gst/internal/datatypes"
+	"github.com/hydroan/gst/internal/grpcclient"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/gst"
@@ -472,7 +473,7 @@ func sampleServer(t *testing.T) *grpc.ClientConn {
 		go func() { _ = grpcserver.Run() }()
 	})
 	require.NoError(t, errSampleServer)
-	conn, err := grpc.NewClient(sampleServerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpcclient.New(sampleServerAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 	return conn
