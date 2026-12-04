@@ -29,7 +29,10 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
 3. 每批自成闭环：改完 `make check` 和测试都通过（范围见结束收尾），仓库在任意一批结束时都是可用状态；汇报里单独一行、以「耗时：」开头，写明这一批从开工到汇报的耗时。
 4. 授权语义从严解释，一次开工指令只授权一批：「开始」「继续」「做吧」都只覆盖紧接着的那一批；该批做完必须停下汇报，等我对下一批的明确指令。「等你全部做完之后…」这类对最终状态的描述不是多批授权；你单方面报备的执行模式，我没有给出肯定答复就等于没批准，沉默不是同意。唯一例外是我显式说出「不用逐批等我」「一口气做完第 N 到 M 批」这类明确豁免。批准某一批不等于批准后续批次；方案因我的答复变了就重新呈现再等批准。
 5. 批次边界不许顺手扩大，也不许沉默跳过。途中发现的计划外问题按大小分两类：小问题（注释、文档、测试用例的缺漏、命名与位置，`examples/` 下的一切，以及修法明确、不改导出 API 语义和框架契约的局部缺陷）当批直接修，在汇报里列出；大问题（要改导出 API 语义、生成产物或框架契约，或修法有取舍要定）当场记下，在本批汇报里给出位置、现象、影响，不另编批次，我批准后在当前批次结束后接着处理，没答复前不要动它。两类都不许只自己知道不报。
-6. 需要拍板的点（命名、口径、取舍、批次先后）既不要自己定也不要卡住：列选项、给推荐方案和理由、说清影响面，然后问我。推荐方案先查先例：能参照别家的拍板点，多查几家原文（规范、平台、框架都看，只查一家不算），取多数做法并注明出处（每个推荐的名字、口径都要指到出处，本仓库已有的写法不算出处），与多数相反先说理由；没有先例或没法参照的，明说没有，再给自己的设计与理由。命名的范围：包名，以及新增的导出名（含 internal 包），在动手前一次列完再问我；包内非导出名、文件名、测试名自己定。我说「按最佳实践来」，指方案的每个方面都按最佳实践：出方案前拿各家原文逐项对照成表，别家有而本方案没有或不同的全部列出，每项带建议与理由；改动大小、超出本批、兼容与迁移只列为事实，做不做由我定，不许自己先筛掉、缓列或等我追问才补。
+6. 需要拍板的点（命名、口径、取舍、批次先后）既不要自己定也不要卡住：列选项、给推荐方案和理由、说清影响面，然后问我。
+   - 推荐方案先查先例：能参照别家的拍板点，多查几家原文（规范、平台、框架都看，只查一家不算），取多数做法并注明出处（每个推荐的名字、口径都要指到出处，本仓库已有的写法不算出处），与多数相反先说理由；没有先例或没法参照的，明说没有，再给自己的设计与理由。
+   - 命名的范围：包名，以及新增的导出名（含 internal 包），在动手前一次列完再问我；包内非导出名、文件名、测试名自己定。
+   - 我说「按最佳实践来」，指方案的每个方面都按最佳实践：出方案前拿各家原文逐项对照成表，别家有而本方案没有或不同的全部列出，每项带建议与理由；改动大小、超出本批、兼容与迁移只列为事实，做不做由我定，不许自己先筛掉、缓列或等我追问才补。
 7. 排查、审查同理：发现按第 5 条分两堆，小问题直接修掉并在汇报里列出；大问题先给证据链和定性结论（是框架的问题还是使用方的问题、凭什么这么判），每条都带可选方案与推荐方案，规则文件要跟着改的把措辞一并给出；证据不足就直说不足并给出取证办法，不要用推测顶上。并行审查一律全量交叉：每个子 agent 拿同一份任务书，独立、完整地只读审查全部范围，不按模块、区域或维度切片；用 Workflow 时同样如此。
 8. 修 bug 一律先讲清楚再动手：缺陷的现象与触发场景、根因所在、参照的先例、具体改法与涉及文件、变动量、契约影响、验收办法，缺一不可，只给一句概括的不算方案；每批做完，紧接着给出下一批那一个缺陷的这份说明，等我批准再动。
 9. 搬包、下沉、改名、重构这类批次，不用我提醒，验收前把动到的包的非测试文件通读一遍，按「代码质量优化」第 2、4 条顺手优化；只在包内使用的导出名收成包内名字，其余要改导出名的照第 5 条报给我。汇报里单列「顺手优化」一节，没有发现也写明读过。只改一两行的小修不在此列。
@@ -74,7 +77,11 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
 6. gg 生成产物。
    1. gg 生成 Go 代码一律 go/ast 拼装、go/printer 打印，禁止字符串拼接和 text/template；注释挂在节点 Doc 上，排版靠节点位置，不做字符串后处理。
    2. 生成产物的函数，不论产物是 Go 代码还是 .proto、TypeScript 这类文本，注释都要写出它对一个具体输入实际生成的内容，并由一条输入相同的测试用例逐字守住（用例注释标明它守住哪些函数的例子，整份文件的黄金测试可以同时守住多个函数）；推导名字、路径、别名这类规则函数，注释给出具体的输入和输出。
-7. 静态检查的分工：gst 自身的规则由 make check 挂载的检查器强制；业务项目的规则由 gg check 强制，gg check 只检查业务项目，不检查框架自身。gg check 的目的是让项目按最佳实践用框架、写不出错误代码：一条规则必须拦下一种错误写法或强制一种最佳实践，拦不住错误只让正常写法变别扭的不加。make check 挂的检查器（golangci-lint 的配置与 selfcheck）同样不写特例：一条规则先写成一句不带任何包名、文件名的话，写不出来就不加；规则按目录或文件名的模式作用于一类代码，不为某个文件、某一对包单独加禁令或开口子。只此一处的例外写成代码旁的 `//nolint` 并注明理由，不进配置。
+7. 静态检查的分工：
+   - gst 自身的规则由 make check 挂载的检查器强制；业务项目的规则由 gg check 强制，gg check 只检查业务项目，不检查框架自身。
+   - gg check 的目的是让项目按最佳实践用框架、写不出错误代码：一条规则必须拦下一种错误写法或强制一种最佳实践，拦不住错误只让正常写法变别扭的不加。
+   - make check 挂的检查器（golangci-lint 的配置与 selfcheck）同样不写特例：一条规则先写成一句不带任何包名、文件名的话，写不出来就不加；规则按目录或文件名的模式作用于一类代码，不为某个文件、某一对包单独加禁令或开口子。
+   - 只此一处的例外写成代码旁的 `//nolint` 并注明理由，不进配置。
 8. 预分配的容量和字面量。为避免热路径重复分配而预留的容量（make 的第三个参数、属性批的上限等）必须是常量，并由一条测试用最坏情况钉住「恰好填满」，多加一个元素就红；协议名、键名、域名这类标识用常量，不写字面量，已有常量的直接用。
 9. 能力入口。少数模型才需要的能力用可选接口表达，实现即启用，不膨胀必选接口。后端或方言不支持某项能力时入口直接返回错误，唯一例外是该能力在此后端语义上自动成立、no-op 与真实执行不可区分，此时在入口文档写明。
 
@@ -117,11 +124,25 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
   - `tracing` 转发 `internal/tracing`
   - `logger` 转发 `internal/logger`
   - `audit` 转发 `internal/audit`
-  - `grpc` 是混合形态：生成代码和项目用到的调用函数、拦截器与调用者类型转发 `internal/controller`、`internal/grpcserver`、`internal/interceptor`、`internal/grpcstatus`，`MethodStream` 转发 `internal/apiaction`，出站客户端转发 `internal/grpcclient`，熔断的哨兵错误转发 `internal/transport/circuitbreaker`，只有生成代码用的转换帮手（Narrow、UTF8、Value 等）按第一条实现就写在包里
+  - `grpc` 是混合形态：
+    - 生成代码和项目用到的调用函数、拦截器与调用者类型转发 `internal/controller`、`internal/grpcserver`、`internal/interceptor`、`internal/grpcstatus`
+    - `MethodStream` 转发 `internal/apiaction`
+    - 出站客户端转发 `internal/grpcclient`
+    - 熔断的哨兵错误转发 `internal/transport/circuitbreaker`
+    - 只有生成代码用的转换帮手（Narrow、UTF8、Value 等）按本节第一条实现就写在包里
   - `client` 的实现写在包里，只有熔断的哨兵错误转发 `internal/transport/circuitbreaker`
-- middleware 与 interceptor 是例外：中间件和拦截器大多是给项目用的，所以这两个包按谁挂载分家，而不是像 router、dsl 那样全部在 internal 实现、公开包只转发。框架内建链上的中间件与拦截器是框架逻辑，只有它们算核心，放 internal/middleware 与 internal/interceptor，由 internal/router、internal/grpcserver 装配；项目经 Register、RegisterAuth 自己挂的（如 RequestSizeLimit、JWTAuth）是项目能力，同模块一样是业务侧，实现直接写在公开包里，不进 internal，也不得改动内建链与监听器的逻辑；随 gg module copy 复制的中间件同样在公开包，只引用公开包。公开包对 Register、RegisterAuth 这类挂载入口只做转发。
+- middleware 与 interceptor 是例外：中间件和拦截器大多是给项目用的，所以这两个包按谁挂载分家，而不是像 router、dsl 那样全部在 internal 实现、公开包只转发。
+  - 框架内建链上的中间件与拦截器是框架逻辑，只有它们算核心，放 internal/middleware 与 internal/interceptor，由 internal/router、internal/grpcserver 装配；
+  - 项目经 Register、RegisterAuth 自己挂的（如 RequestSizeLimit、JWTAuth）是项目能力，同模块一样是业务侧，实现直接写在公开包里，不进 internal，也不得改动内建链与监听器的逻辑；
+  - 随 gg module copy 复制的中间件同样在公开包，只引用公开包。
+  - 公开包对 Register、RegisterAuth 这类挂载入口只做转发。
 
-引用方向随之固定：internal 包（含测试）需要这些能力时直接引用对应的 internal 包，禁止反向 import 公开包，避免 internal → 公开 → internal 的依赖绕行和潜在 import 环；框架自身代码（含公开包）使用 internal 能力时同样直接引用 internal 实现包，公开转发包只服务业务项目。如果所需符号只存在于公开的转发包，把实现下沉到它转发的 internal 包、公开包照旧只转发，而不是让 internal 反向引用；实现就写在公开包里的（第一条），internal 包直接引用它。包与包之间只许功能包引用底层包：被多处共用的底层包不引用功能包；底层包要识别功能包自己的东西时，由功能包经底层包提供的入口声明。
+引用方向随之固定：
+- internal 包（含测试）需要这些能力时直接引用对应的 internal 包，禁止反向 import 公开包，避免 internal → 公开 → internal 的依赖绕行和潜在 import 环；
+- 框架自身代码（含公开包）使用 internal 能力时同样直接引用 internal 实现包，公开转发包只服务业务项目。
+- 如果所需符号只存在于公开的转发包，把实现下沉到它转发的 internal 包、公开包照旧只转发，而不是让 internal 反向引用；
+- 实现就写在公开包里的（本节第一条），internal 包直接引用它。
+- 包与包之间只许功能包引用底层包：被多处共用的底层包不引用功能包；底层包要识别功能包自己的东西时，由功能包经底层包提供的入口声明。
 
 例外，以下内容必须保持公开包 import：
 
@@ -135,7 +156,10 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
 ### 结束收尾
 
 1. 修改完 `cmd/gg` 及它编译进去的框架包（如 `internal/dsl`、`internal/modelsource`、`internal/gg*`）的代码后，需要及时安装最新版本的 `gg` 工具
-2. 开发完后：必须并行执行 `make check` 和 `make test`，两者都通过才算完成（`make test` 靠测试缓存只重跑受改动影响的包）。每个批次只在收尾时执行一次，合并批次也一样；写代码途中只跑动到的包的测试。如果没有修改代码，例如只修改了 Makefile、Markdown 等和代码无关的文件则都不需要执行；只改了注释的只执行 `make check`，但 `//go:` 指令、Example 的 `// Output:`、生成器会抄进生成文件的模型说明、`testdata` 里的文件不在此列，改了照常两条都执行
+2. 开发完后：必须并行执行 `make check` 和 `make test`，两者都通过才算完成（`make test` 靠测试缓存只重跑受改动影响的包）。
+   - 每个批次只在收尾时执行一次，合并批次也一样；写代码途中只跑动到的包的测试。
+   - 如果没有修改代码，例如只修改了 Makefile、Markdown 等和代码无关的文件则都不需要执行；
+   - 只改了注释的只执行 `make check`，但 `//go:` 指令、Example 的 `// Output:`、生成器会抄进生成文件的模型说明、`testdata` 里的文件不在此列，改了照常两条都执行
 
 
 
@@ -241,14 +265,18 @@ stress 是压测项目，只回答一个问题：框架在真实项目形态（�
 1. 在 gst 仓库执行 `make install` 安装 `gg` 命令。
 2. 使用 `gg new myproject` 创建后端项目。
 3. 在业务项目中修改或新增 `model` 文件，例如 `model/user.go`、`model/archive/document.go`。
-4. 修改 model 的 DSL 后执行 `gg gen` 生成 `main.go`、`model/model.gen.go`、`model/apidoc.gen.go`、`service/service.gen.go`、`router/router.gen.go` 等注册代码；新建的 service 文件旁会同时生成同名 `_test.go` 骨架，包内没有 TestMain 时连同 `main_test.go`。声明了 `GRPC()` 的模型还会生成 `pb/` 下的 `.proto`、`.pb.go`、`_grpc.pb.go`、rpc 实现 `x.gen.go` 与注册文件 `pb.gen.go`，一并提交。
+4. 修改 model 的 DSL 后执行 `gg gen`
+   - 生成 `main.go`、`model/model.gen.go`、`model/apidoc.gen.go`、`service/service.gen.go`、`router/router.gen.go` 等注册代码；
+   - 新建的 service 文件旁会同时生成同名 `_test.go` 骨架，包内没有 TestMain 时连同 `main_test.go`。
+   - 声明了 `GRPC()` 的模型还会生成 `pb/` 下的 `.proto`、`.pb.go`、`_grpc.pb.go`、rpc 实现 `x.gen.go` 与注册文件 `pb.gen.go`，一并提交。
 5. 在对应的 `service` 文件中实现业务逻辑和复杂 hook。
 6. 如果 model 的 `Design()` 中声明了 `Migrate()`，该 model 也是数据库模型；数据库字段变化后使用 `gg migrate --dry-run` 预览迁移，再用 `gg migrate` 按确认执行 schema 迁移。
 7. 服务启动后会自动生成 Swagger 文档，访问路径是 `/docs/index.html`。
 
 #### 生成文件和手写文件的边界
 
-- `main.go` 和所有 `.gen.go` 文件（`model/model.gen.go`、`model/apidoc.gen.go`、`service/service.gen.go`、`router/router.gen.go` 等）由 `gg gen` 生成，主要负责导入包和注册 model、service、router 以及 Swagger 文档使用的注释。除非明确要修改生成器，否则不要手写这些文件。`pb/` 下的一切同样由 `gg gen` 生成：字段编号来自 `pb` tag，已提交的 `.proto` 决定沿用的编号，删掉的字段会写成 `reserved`；改了模型重新 `gg gen` 即可，不要手改。
+- `main.go` 和所有 `.gen.go` 文件（`model/model.gen.go`、`model/apidoc.gen.go`、`service/service.gen.go`、`router/router.gen.go` 等）由 `gg gen` 生成，主要负责导入包和注册 model、service、router 以及 Swagger 文档使用的注释。除非明确要修改生成器，否则不要手写这些文件。
+- `pb/` 下的一切同样由 `gg gen` 生成：字段编号来自 `pb` tag，已提交的 `.proto` 决定沿用的编号，删掉的字段会写成 `reserved`；改了模型重新 `gg gen` 即可，不要手改。
 - `model/**/*.go` 是接口和数据模型声明层。这里定义结构体字段、轻量级 model hook、`Design()` DSL、`Migrate()`、`Endpoint()`、`Param()`、`Route()`、`Payload()`、`Result()`、`Public()` 等接口行为。
 - `service/**/*.go` 是业务实现层。这里实现 `Create`、`Delete`、`Update`、`Patch`、`List`、`Get`、`DeleteMany` 等方法，以及 `CreateBefore`、`ListAfter`、`Filter` 等复杂 hook。
 - `service/**/*_test.go` 是接口测试：`gg gen` 随新 service 文件生成骨架（外部测试包，首行 `t.Fatal`，其后是用 `client` 包写好的示例请求，删掉首行即可运行），生成后归项目维护；`gg gen` 只按 main.go 的口径同步声明 TestMain 的测试文件对 `pb`、`interceptor` 两个包的空白导入，其余不改写。
@@ -286,7 +314,10 @@ stress 是压测项目，只回答一个问题：框架在真实项目形态（�
 
 - 修改 model 的 DSL、接口路径、REQ/RSP、service 开关后，需要重新执行 `gg gen`，并检查生成的 router 和 service 注册是否符合预期。
 - 修改声明了 `Migrate()` 的数据库模型字段后，需要执行 `gg migrate --dry-run` 检查 `generated/migrate/<dbtype>/schema.sql` 和迁移计划，再用 `gg migrate` 按确认处理 schema 变化。加字段要先 `gg migrate` 再发布：关闭 auto_migrate 的环境启动时会核对模型读写的列在不在，缺列直接报错退出。
-- 改索引名必须"先 `gg migrate` 后发布"：开启 auto_migrate 的环境先发布，启动期会发现同定义的索引还挂在旧名下，直接报错退出并给出改名语句（启动期不 DROP 任何索引）；关闭 auto_migrate 的环境先发布不报错，但模型与库会一直漂移到执行 `gg migrate` 为止；`gg migrate` 的计划对这种索引直接是改名语句（MySQL `RENAME INDEX`，PostgreSQL `ALTER INDEX ... RENAME TO`），SQLite 不能给索引改名，计划是删掉再建。
+- 改索引名必须"先 `gg migrate` 后发布"：
+  - 开启 auto_migrate 的环境先发布，启动期会发现同定义的索引还挂在旧名下，直接报错退出并给出改名语句（启动期不 DROP 任何索引）；
+  - 关闭 auto_migrate 的环境先发布不报错，但模型与库会一直漂移到执行 `gg migrate` 为止；
+  - `gg migrate` 的计划对这种索引直接是改名语句（MySQL `RENAME INDEX`，PostgreSQL `ALTER INDEX ... RENAME TO`），SQLite 不能给索引改名，计划是删掉再建。
 - 改表名、改列名：只对比模型和库分不出改名，照计划执行会新建一张空表（数据留在旧表）或删掉旧列连同数据；`gg migrate` 在一对一对得上、定义相同时把它当成疑似改名提出来，交互运行时逐个询问，答 `y` 就先执行改名语句再重新出计划，带 `--dry-run` 或 `--yes` 时只列出语句、不改名。SQLite 库里已有列的类型、非空、默认值或 CHECK 与模型不一致时，`gg migrate` 直接报错并给出重建步骤，不会当成无变化。
 - `gg migrate` 只管模型声明的表：库里别的表不删不改、只列出来；模型的表里模型没声明的索引会被删，要保留的手建索引写进 `gst.yaml` 的 `migrate.indexes.ignore`（每项「表名.索引名」）；计划里有删列时，执行前的确认会点明要删的列，答 `y` 才执行；带 `--yes` 跳过确认时要同时带 `--accept-data-loss`，`--yes` 不代表同意丢数据。
 - 不要手写覆盖生成文件；如果生成结果不符合预期，优先修正 model DSL 或框架生成逻辑。
