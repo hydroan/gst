@@ -130,7 +130,7 @@ gst 是强约定框架（Apple 风格），不是自由框架（Windows 风格�
     - 出站客户端转发 `internal/grpcclient`
     - 熔断的哨兵错误转发 `internal/transport/circuitbreaker`
     - 只有生成代码用的转换帮手（Narrow、UTF8、Value 等）按本节第一条实现就写在包里
-  - `client` 的实现写在包里，只有熔断的哨兵错误转发 `internal/transport/circuitbreaker`
+  - `httpclient` 的实现写在包里，只有熔断的哨兵错误转发 `internal/transport/circuitbreaker`
 - middleware 与 interceptor 是例外：中间件和拦截器大多是给项目用的，所以这两个包按谁挂载分家，而不是像 router、dsl 那样全部在 internal 实现、公开包只转发。
   - 框架内建链上的中间件与拦截器是框架逻辑，只有它们算核心，放 internal/middleware 与 internal/interceptor，由 internal/router、internal/grpcserver 装配；
   - 项目经 Register、RegisterAuth 自己挂的（如 RequestSizeLimit、JWTAuth）是项目能力，同模块一样是业务侧，实现直接写在公开包里，不进 internal，也不得改动内建链与监听器的逻辑；
@@ -279,7 +279,7 @@ stress 是压测项目，只回答一个问题：框架在真实项目形态（�
 - `pb/` 下的一切同样由 `gg gen` 生成：字段编号来自 `pb` tag，已提交的 `.proto` 决定沿用的编号，删掉的字段会写成 `reserved`；改了模型重新 `gg gen` 即可，不要手改。
 - `model/**/*.go` 是接口和数据模型声明层。这里定义结构体字段、轻量级 model hook、`Design()` DSL、`Migrate()`、`Endpoint()`、`Param()`、`Route()`、`Payload()`、`Result()`、`Public()` 等接口行为。
 - `service/**/*.go` 是业务实现层。这里实现 `Create`、`Delete`、`Update`、`Patch`、`List`、`Get`、`DeleteMany` 等方法，以及 `CreateBefore`、`ListAfter`、`Filter` 等复杂 hook。
-- `service/**/*_test.go` 是接口测试：`gg gen` 随新 service 文件生成骨架（外部测试包，首行 `t.Fatal`，其后是用 `client` 包写好的示例请求，删掉首行即可运行），生成后归项目维护；`gg gen` 只按 main.go 的口径同步声明 TestMain 的测试文件对 `pb`、`interceptor` 两个包的空白导入，其余不改写。
+- `service/**/*_test.go` 是接口测试：`gg gen` 随新 service 文件生成骨架（外部测试包，首行 `t.Fatal`，其后是用 `httpclient` 包写好的示例请求，删掉首行即可运行），生成后归项目维护；`gg gen` 只按 main.go 的口径同步声明 TestMain 的测试文件对 `pb`、`interceptor` 两个包的空白导入，其余不改写。
 - `module/` 用来注册内置模块，例如 `iam.Register(...)`。
 - `configx/`、`cronjob/`、`middleware/` 分别用于扩展配置、定时任务和中间件，应用入口通过空导入触发它们的 `init()`；`interceptor/` 只在项目声明了 GRPC() 时存在，放 gRPC 拦截器，同样由空导入触发。
 
