@@ -45,7 +45,7 @@
 //	                                  interceptor files + their register
 //	                                  calls)
 //	  3. run gg gen                   (see "gg gen during copy")
-//	  4. write action service files   (merged onto generated shells)
+//	  4. write action service files   (merged with generated shells)
 //	  5. write helper service files
 //	  6. write middleware files       (ownership marker prepended)
 //	  7. reconcile middleware
@@ -113,7 +113,7 @@
 //	        v
 //	SERVICE CONTENT
 //	  per action target: generate the gg gen shell and merge
-//	  the source onto it ----------------------------> service files
+//	  the source with it ----------------------------> service files
 //	  normalize discovered helpers ------------------> helper files
 //	  non-exempt leftover target files --------------> stale services
 //	        |
@@ -226,27 +226,34 @@
 //   - Actions whose source file is manifest-excluded are skipped.
 //   - Actions sharing one ServiceFilename() merge into one target file.
 //
-// A target action file is produced by merging the framework source onto a
-// freshly generated gg gen service shell:
+// A target action file is the framework source rewritten in place, with what
+// a freshly generated gg gen service shell decides for the project lent to
+// it:
 //
-//   - The shell owns the package clause, the import layout, the service
-//     struct identity and the generated action method signatures.
-//   - The source owns method bodies, hook methods, receiver helper methods,
-//     ordinary declarations and comments. Bodies are grafted onto the
-//     generated signatures with receiver and parameter/result names renamed
-//     to the generated ones. Methods without a generated signature are
-//     carried over whole, with their receiver variable renamed to the
-//     shell's receiver name so the merged struct keeps one consistent
-//     receiver and passes receiver-naming linters.
+//   - The source owns the file: its declarations keep their order, method
+//     bodies, hook methods, receiver helper methods and ordinary
+//     declarations alike, and its comments their place, but for the
+//     comments within what the shell replaces (the fields of the service
+//     struct, the parameters and results of an action method) and those of
+//     the source's other service structs, which go with them.
+//   - The shell owns the package clause, the service struct's name and type
+//     arguments, the receiver name and the action method signatures. A
+//     source action method takes the shell's signature, its receiver and
+//     parameter/result names renamed in the body to the shell's; every other
+//     method of the struct keeps its signature, its receiver variable
+//     renamed to the shell's receiver name so the struct keeps one
+//     consistent receiver and passes receiver-naming linters. An action
+//     method the source does not implement comes from the shell, after the
+//     source's declarations.
 //   - Every source service struct collapses onto the single generated
 //     target struct; one method name declared on two source structs fails
 //     the copy, because the collapse would make them collide.
-//   - Source imports merge into the shell. Imports stranded by the struct
-//     replacement are dropped, but only when a source qualifier proves the
-//     import's local package name (an import path base is not always the
-//     package name). A stranded framework-owned or project-owned import
-//     that survives fails the copy; third-party leftovers are left to the
-//     compiler.
+//   - The shell's imports merge into the source's. Imports stranded by the
+//     replaced struct and signatures are dropped, but only when a source
+//     qualifier proves the import's local package name (an import path base
+//     is not always the package name). A stranded framework-owned or
+//     project-owned import that survives fails the copy; third-party
+//     leftovers are left to the compiler.
 //   - The same import rewrites, shadowing check and internal-import guard
 //     as model files apply, with service-tree imports rewritten too.
 //

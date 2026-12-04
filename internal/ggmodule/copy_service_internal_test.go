@@ -59,7 +59,7 @@ func packageHelper() string {
 	return helperValue
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -90,7 +90,7 @@ func (c *Creator) CreateAfter(ctx *gst.ServiceContext, req *copytest.CopyTest) e
 		SourcePath:        "action.go",
 		Source:            source,
 		TargetPath:        "service/copytest/action.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -151,6 +151,219 @@ func (c *Creator) CreateAfter(ctx *gst.ServiceContext, req *copytest.CopyTest) e
 	}
 }
 
+// TestMergeModuleServiceSourceKeepsTheSourceLayout pins the example in the
+// documentation of mergeModuleServiceSource, word for word: the copy keeps the
+// source's declarations in their order with every comment, the grouped
+// declaration ahead of the service struct and the comment within it among
+// them, and takes the struct's name and type arguments, the receiver name and
+// the action signature from the shell.
+func TestMergeModuleServiceSourceKeepsTheSourceLayout(t *testing.T) {
+	source := []byte(`package servicecopytest
+
+import (
+	"github.com/hydroan/gst"
+	modelcopytest "github.com/hydroan/gst/internal/modulemodel/copytest"
+	"github.com/hydroan/gst/service"
+)
+
+// The limits the action holds to.
+const (
+	actionLimit = 3
+	// actionWindow is in seconds.
+	actionWindow = 60
+)
+
+// ActionService runs the action.
+type ActionService struct {
+	service.Base[*modelcopytest.Action, *modelcopytest.Action, *modelcopytest.ActionRsp]
+}
+
+// Create answers within the limits.
+func (s *ActionService) Create(ctx *gst.ServiceContext, req *modelcopytest.Action) (rsp *modelcopytest.ActionRsp, err error) {
+	// The limits are checked first.
+	if actionLimit*actionWindow == 0 {
+		return nil, nil
+	}
+	return &modelcopytest.ActionRsp{}, nil
+}
+`)
+	shell := []byte(`package copytest
+
+import (
+	"tmpapp/model/copytest"
+
+	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/service"
+)
+
+type Creator struct {
+	service.Base[*copytest.CopyTest, *copytest.CopyTest, *copytest.ActionRsp]
+}
+
+func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.CopyTest) (rsp *copytest.ActionRsp, err error) {
+	log := c.WithContext(ctx, ctx.Phase())
+	log.Info("copytest: create")
+	return rsp, nil
+}
+`)
+	want := `package copytest
+
+import (
+	"tmpapp/model/copytest"
+
+	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/service"
+)
+
+// The limits the action holds to.
+const (
+	actionLimit = 3
+	// actionWindow is in seconds.
+	actionWindow = 60
+)
+
+// Creator runs the action.
+type Creator struct {
+	service.Base[*copytest.CopyTest, *copytest.CopyTest, *copytest.ActionRsp]
+}
+
+// Create answers within the limits.
+func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.CopyTest) (rsp *copytest.ActionRsp, err error) {
+	// The limits are checked first.
+	if actionLimit*actionWindow == 0 {
+		return nil, nil
+	}
+	return &copytest.ActionRsp{}, nil
+}
+`
+
+	got, err := mergeModuleServiceSource(moduleServiceMergeInput{
+		ProjectModulePath: "tmpapp",
+		SourcePath:        "action.go",
+		Source:            source,
+		TargetPath:        "service/copytest/action.go",
+		Shell:             shell,
+		Rewrite: moduleCopyRewriteConfig{
+			ModuleName:        "copytest",
+			ProjectModulePath: "tmpapp",
+			ModelDir:          "model",
+			ServiceDir:        "service",
+			TargetPackage:     "copytest",
+		},
+	})
+	if err != nil {
+		t.Fatalf("mergeModuleServiceSource() error = %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("merged file:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestMergeModuleServiceSourceKeepsCommentsAfterLongerShellText pins where
+// the comments of the source stay when what the shell lends runs longer than
+// what it replaces: two imports the source lacks, a struct type and an action
+// signature of longer names. Each comment right after one of them stays where
+// the source has it, ahead of the next declaration or in the body (see
+// placeAt).
+func TestMergeModuleServiceSourceKeepsCommentsAfterLongerShellText(t *testing.T) {
+	source := []byte(`package servicecopytest
+
+import (
+	m "github.com/hydroan/gst/internal/modulemodel/copytest"
+	"github.com/hydroan/gst/service"
+)
+
+// limit sits right after the imports.
+const limit = 1
+
+type S struct {
+	service.Base[*m.A, *m.A, *m.A]
+}
+
+// Create sits right after the struct.
+func (s *S) Create(x *gst.ServiceContext, r *m.A) (o *m.A, e error) {
+	// The body keeps its comment.
+	_ = limit
+	return o, e
+}
+`)
+	shell := []byte(`package copytest
+
+import (
+	"tmpapp/model/copytest"
+
+	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/service"
+)
+
+type Creator struct {
+	service.Base[*copytest.SampleRecordWithALongName, *copytest.SampleRecordWithALongName, *copytest.SampleRecordWithALongName]
+}
+
+func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.SampleRecordWithALongName) (rsp *copytest.SampleRecordWithALongName, err error) {
+	log := c.WithContext(ctx, ctx.Phase())
+	log.Info("copytest: create")
+	return rsp, nil
+}
+
+func (c *Creator) Delete(ctx *gst.ServiceContext, req *copytest.SampleRecordWithALongName) (rsp *copytest.SampleRecordWithALongName, err error) {
+	_, err = database.Database[*copytest.SampleRecordWithALongName](ctx).Count()
+	return rsp, err
+}
+`)
+	want := `package copytest
+
+import (
+	"tmpapp/model/copytest"
+
+	"github.com/hydroan/gst"
+	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/service"
+)
+
+// limit sits right after the imports.
+const limit = 1
+
+type Creator struct {
+	service.Base[*copytest.SampleRecordWithALongName, *copytest.SampleRecordWithALongName, *copytest.SampleRecordWithALongName]
+}
+
+// Create sits right after the struct.
+func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.SampleRecordWithALongName) (rsp *copytest.SampleRecordWithALongName, err error) {
+	// The body keeps its comment.
+	_ = limit
+	return rsp, err
+}
+
+func (c *Creator) Delete(ctx *gst.ServiceContext, req *copytest.SampleRecordWithALongName) (rsp *copytest.SampleRecordWithALongName, err error) {
+	_, err = database.Database[*copytest.SampleRecordWithALongName](ctx).Count()
+	return rsp, err
+}
+`
+
+	got, err := mergeModuleServiceSource(moduleServiceMergeInput{
+		ProjectModulePath: "tmpapp",
+		SourcePath:        "sample.go",
+		Source:            source,
+		TargetPath:        "service/copytest/sample.go",
+		Shell:             shell,
+		Rewrite: moduleCopyRewriteConfig{
+			ModuleName:        "copytest",
+			ProjectModulePath: "tmpapp",
+			ModelDir:          "model",
+			ServiceDir:        "service",
+			TargetPackage:     "copytest",
+		},
+	})
+	if err != nil {
+		t.Fatalf("mergeModuleServiceSource() error = %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("merged file:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestMergeModuleServiceSourceDropsImportOnlyUsedByReplacedStruct covers the
 // import that the target service shell strands. The shell owns the service
 // struct, so a source import used only by the replaced struct declaration has
@@ -175,7 +388,7 @@ func (s *ActionService) Create(ctx *gst.ServiceContext, req *modelcopytest.Actio
 	return &modelcopytest.ActionRsp{}, nil
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -198,7 +411,7 @@ func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.ActionReq) (rsp 
 		SourcePath:        "action.go",
 		Source:            source,
 		TargetPath:        "service/copytest/action.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -245,7 +458,7 @@ func (l *ListingService) filterByOwner(ctx *gst.ServiceContext, data *[]*modelco
 	return nil
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -270,7 +483,7 @@ func (l *Lister) List(ctx *gst.ServiceContext, req *copytest.CopyTest) (rsp *cop
 		SourcePath:        "list.go",
 		Source:            source,
 		TargetPath:        "service/copytest/list.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -321,7 +534,7 @@ func (s *BindingService) ListAfter(ctx *gst.ServiceContext, data *[]*modelcopyte
 	return nil
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -344,7 +557,7 @@ func (b *Binding) ListAfter(ctx *gst.ServiceContext, bindings *[]*copytest.Bindi
 		SourcePath:        "binding.go",
 		Source:            source,
 		TargetPath:        "service/copytest/binding.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -388,7 +601,7 @@ func (s *BindingService) ListAfter(ctx *gst.ServiceContext, data *[]*modelcopyte
 	return s.check(ctx.s)
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -411,7 +624,7 @@ func (b *Binding) ListAfter(ctx *gst.ServiceContext, bindings *[]*copytest.Bindi
 		SourcePath:        "binding.go",
 		Source:            source,
 		TargetPath:        "service/copytest/binding.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -452,7 +665,7 @@ func (s *BindingService) ListAfter(ctx *gst.ServiceContext, data *[]*modelcopyte
 	return nil
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -475,7 +688,7 @@ func (b *Binding) ListAfter(ctx *gst.ServiceContext, bindings *[]*copytest.Bindi
 		SourcePath:        "binding.go",
 		Source:            source,
 		TargetPath:        "service/copytest/binding.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -514,7 +727,7 @@ func (s *SecondService) CreateBefore(ctx *gst.ServiceContext, req *modelcopytest
 	return nil
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -537,7 +750,7 @@ func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.CopyTest) (rsp *
 		SourcePath:        "create.go",
 		Source:            source,
 		TargetPath:        "service/copytest/create.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -578,7 +791,7 @@ func (r *recordState) describe() string {
 	return "described"
 }
 `)
-	target := []byte(`package copytest
+	shell := []byte(`package copytest
 
 import (
 	"tmpapp/model/copytest"
@@ -601,7 +814,7 @@ func (c *Creator) Create(ctx *gst.ServiceContext, req *copytest.CopyTest) (rsp *
 		SourcePath:        "create.go",
 		Source:            source,
 		TargetPath:        "service/copytest/create.go",
-		Target:            target,
+		Shell:             shell,
 		Rewrite: moduleCopyRewriteConfig{
 			ModuleName:        "copytest",
 			ProjectModulePath: "tmpapp",
@@ -875,4 +1088,35 @@ type Creator struct {
 			}
 		})
 	}
+}
+
+// TestRetargetDocRenamesTheNameTheDocOpensWith pins the word boundary of the
+// rename: the source name is replaced where it is the whole first word, and a
+// doc opening with a longer name or with anything else keeps its text.
+func TestRetargetDocRenamesTheNameTheDocOpensWith(t *testing.T) {
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "followed by a word", text: "// ActionService runs the action.", want: "// Creator runs the action."},
+		{name: "followed by a period", text: "// ActionService.", want: "// Creator."},
+		{name: "the whole line", text: "// ActionService", want: "// Creator"},
+		{name: "possessive", text: "// ActionService's hooks run first.", want: "// Creator's hooks run first."},
+		{name: "longer name", text: "// ActionServices run the actions.", want: "// ActionServices run the actions."},
+		{name: "name with underscore", text: "// ActionService_v2 runs the action.", want: "// ActionService_v2 runs the action."},
+		{name: "another opening", text: "// Runs the action.", want: "// Runs the action."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := &ast.CommentGroup{List: []*ast.Comment{{Text: tt.text}}}
+			retargetDoc(doc, "ActionService", "Creator")
+			if got := doc.List[0].Text; got != tt.want {
+				t.Errorf("retargetDoc() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+
+	// A declaration without a doc has nothing to retarget.
+	retargetDoc(nil, "ActionService", "Creator")
 }

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/ggconst"
@@ -291,18 +292,10 @@ func sanitizeModuleCopyIdentifier(value string) string {
 		return "copied"
 	}
 	result := builder.String()
-	first, _ := firstRune(result)
-	if first == '_' || unicode.IsLetter(first) {
+	if first, _ := utf8.DecodeRuneInString(result); first == '_' || unicode.IsLetter(first) {
 		return result
 	}
 	return "copied" + result
-}
-
-func firstRune(value string) (rune, int) {
-	for i, r := range value {
-		return r, i
-	}
-	return 0, -1
 }
 
 func moduleCopyPackageName(dir string) string {

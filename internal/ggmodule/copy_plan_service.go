@@ -167,7 +167,7 @@ func (p *CopyPlan) addServiceFiles(helperFiles []string) error {
 		if err != nil {
 			return err
 		}
-		target, err := generateTargetServiceShell(actions, p.ProjectModulePath)
+		shell, err := generateTargetServiceShell(actions, p.ProjectModulePath)
 		if err != nil {
 			return err
 		}
@@ -176,7 +176,7 @@ func (p *CopyPlan) addServiceFiles(helperFiles []string) error {
 			SourcePath:        first.SourcePath,
 			Source:            source,
 			TargetPath:        first.TargetPath,
-			Target:            target,
+			Shell:             shell,
 			Rewrite:           p.rewriteConfig(first.TargetPath),
 		})
 		if err != nil {

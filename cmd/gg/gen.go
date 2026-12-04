@@ -52,7 +52,7 @@ type genRunOptions struct {
 	// runs generationChecks. Module copy passes moduleCopyChecks.
 	Checks []ggcheck.Check
 	// MergeShells names, by path, the service files this run creates as the
-	// shells module copy merges the module's source onto: the struct and the
+	// shells module copy merges the module's source with: the struct and the
 	// action method alone, no hook placeholders and no test scaffolds, which
 	// are for the services a project writes by hand. Module copy passes its
 	// service targets; a plain gg gen passes nothing.
@@ -60,7 +60,7 @@ type genRunOptions struct {
 }
 
 // mergesShell reports whether the service file at path is one of the shells
-// module copy merges onto.
+// module copy merges the module's source with.
 func (o genRunOptions) mergesShell(path string) bool {
 	_, ok := o.MergeShells[filepath.Clean(path)]
 	return ok

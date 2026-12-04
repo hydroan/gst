@@ -339,13 +339,14 @@ func GenerateService(info *modelsource.Model, action *dsl.Action, phase apiactio
 	return generateService(info, action, phase, servicePkgName, true)
 }
 
-// GenerateServiceShell returns the shell gg module copy merges the module's
-// service source onto: the struct and the action method, whatever the action
-// exchanges, and none of the hook placeholders GenerateService scaffolds. The
-// shell owns the signatures the source's bodies are grafted onto and the
-// source owns the hooks it defines; a placeholder the source does not define
-// would stay in the copy as a hook that runs. For the Create action of the
-// model User above the file prints as
+// GenerateServiceShell returns the shell gg module copy lends the module's
+// service source the project's names and signatures from: the struct and the
+// action method, whatever the action exchanges, and none of the hook
+// placeholders GenerateService scaffolds. The copy keeps the source's methods
+// under the shell's signatures and takes from the shell, whole, an action
+// method the source does not implement; a placeholder the source does not
+// define would reach the copy that way, as a hook that runs. For the Create
+// action of the model User above the file prints as
 //
 //	package user
 //
