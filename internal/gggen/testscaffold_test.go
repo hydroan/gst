@@ -8,6 +8,8 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/hydroan/gst/internal/apiaction"
@@ -505,6 +507,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			for _, code := range tt.wantCode {
 				require.Contains(t, got, code+"\n")
 			}
+			requireFrameworkImportsOnly(t, got, tt.info.ModulePath)
 		})
 	}
 }
@@ -562,6 +565,48 @@ func TestMain(m *testing.M) {
 		require.Contains(t, got, "\t_ \"helloworld/cronjob\"\n\t_ \"helloworld/interceptor\"\n\t_ \"helloworld/leader\"\n")
 		require.Contains(t, got, "\t_ \"helloworld/module\"\n\t_ \"helloworld/pb\"\n\t\"helloworld/router\"\n")
 	})
+}
+
+// TestFrameworkImportsHoldWhatTheGeneratedFilesImport pins the list
+// FrameworkImports returns, the one its doc comment gives, and that it holds
+// every package outside the project main.go and the TestMain scaffold import;
+// TestGenerateServiceTestExamples holds the service scaffolds to it.
+func TestFrameworkImportsHoldWhatTheGeneratedFilesImport(t *testing.T) {
+	require.Equal(t, []string{
+		"github.com/hydroan/gst/bootstrap",
+		"testing",
+		"strings",
+		"net/http",
+		"github.com/hydroan/gst/httpclient",
+		"github.com/hydroan/gst/config",
+		"github.com/hydroan/gst/testutil",
+		"github.com/stretchr/testify/require",
+	}, gggen.FrameworkImports())
+
+	mainGo, err := gggen.BuildMainFile("helloworld")
+	require.NoError(t, err)
+	requireFrameworkImportsOnly(t, mainGo, "helloworld")
+	testMain, err := gggen.GenerateServiceTestMain("helloworld", "record")
+	require.NoError(t, err)
+	requireFrameworkImportsOnly(t, testMain, "helloworld")
+}
+
+// requireFrameworkImportsOnly requires every package outside the project at
+// modulePath that the Go source src imports to be one FrameworkImports
+// returns.
+func requireFrameworkImportsOnly(t *testing.T, src, modulePath string) {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), "", src, parser.ImportsOnly)
+	require.NoError(t, err)
+	for _, spec := range file.Imports {
+		path, err := strconv.Unquote(spec.Path.Value)
+		require.NoError(t, err)
+		if path == modulePath || strings.HasPrefix(path, modulePath+"/") {
+			continue
+		}
+		require.Contains(t, gggen.FrameworkImports(), path, "a generated file imports %s, which FrameworkImports leaves out", path)
+	}
 }
 
 // TestSyncTestMainImportsKeepsTheScaffoldImportingWhatMainGoImports pins

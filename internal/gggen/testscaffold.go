@@ -40,6 +40,33 @@ const (
 // imports for the example must not take too.
 var scaffoldImportNames = []string{"testing", "strings", "http", "httpclient", "config", "testutil", "require", "cli", "stream", "rsp", "err", "id", "events", "event"}
 
+// FrameworkImports returns the packages outside the project that the files gg
+// gen writes into every project import: bootstrap, which main.go calls into,
+// then the packages the test scaffolds import. Every project builds them and
+// whatever they import, so a module they need is one every project's go.sum
+// holds already. It returns, in this order:
+//
+//	github.com/hydroan/gst/bootstrap
+//	testing
+//	strings
+//	net/http
+//	github.com/hydroan/gst/httpclient
+//	github.com/hydroan/gst/config
+//	github.com/hydroan/gst/testutil
+//	github.com/stretchr/testify/require
+func FrameworkImports() []string {
+	return []string{
+		ggconst.ImportPathBootstrap,
+		scaffoldImportTesting,
+		scaffoldImportStrings,
+		scaffoldImportHTTP,
+		scaffoldImportHTTPClient,
+		scaffoldImportConfig,
+		scaffoldImportTestutil,
+		scaffoldImportRequire,
+	}
+}
+
 // serviceTestDoc is the part of the test scaffold's doc comment that tells
 // how the test is written, after the line naming the route.
 var serviceTestDoc = []string{

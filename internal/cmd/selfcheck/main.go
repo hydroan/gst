@@ -214,6 +214,17 @@
 // name a package forwards from one it declares, nor the public package
 // from the internal one in a directory of the same name.
 //
+// # Test imports
+//
+// A project's go mod tidy keeps in its go.sum, and downloads, the modules the
+// tests of each package it builds import, so what a test of a package every
+// project builds imports, every project pays for. checkTestImports holds the
+// tests of the packages the files gg gen writes into a project import, and of
+// those they import, to the modules these need already: a test needing more
+// lives in internal/integration, whose packages nothing imports, and an
+// import that has to stay says why at the end of its line,
+// //gst:testimport <reason>.
+//
 // # Layout
 //
 // Each check lives in the file named after it, testplacement.go for the
@@ -265,6 +276,7 @@ var checks = []check{
 	{name: "translations", run: checkTranslations},
 	{name: "histograms", run: checkHistograms},
 	{name: "importside", run: checkImportSide},
+	{name: "testimports", run: checkTestImports},
 }
 
 func main() {

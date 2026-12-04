@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/gorilla/schema"
+	"github.com/gorilla/schema" //gst:testimport the reference pipeline the benchmark weighs Decode against, filtering with the unexported isFilterQueryKey
 	"github.com/hydroan/gst/internal/gst"
 )
 

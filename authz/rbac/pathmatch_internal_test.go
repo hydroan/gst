@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/casbin/casbin/v3/util"
+	"github.com/casbin/casbin/v3/util" //gst:testimport Casbin's keyMatch3 is what the unexported pathMatch is compared with
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )

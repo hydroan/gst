@@ -5,8 +5,8 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/casbin/casbin/v3"
-	casbinmodel "github.com/casbin/casbin/v3/model"
+	"github.com/casbin/casbin/v3"                   //gst:testimport the engine is the oracle the unexported decision index is held to
+	casbinmodel "github.com/casbin/casbin/v3/model" //gst:testimport the oracle reads modelData through the engine's own model
 	"github.com/cockroachdb/errors"
 	"github.com/stretchr/testify/require"
 )
