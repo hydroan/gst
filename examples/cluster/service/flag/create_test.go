@@ -11,8 +11,8 @@ import (
 	"cluster/model"
 	"cluster/pb"
 
-	"github.com/hydroan/gst/client"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -42,7 +42,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("over gRPC", func(t *testing.T) {
-		flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+		flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 
 		var header metadata.MD
 		rsp, err := flags.CreateFlag(ctx, &pb.CreateFlagRequest{Flag: &pb.Flag{Name: flagName("grpc"), On: true}}, grpc.Header(&header))
@@ -57,18 +57,18 @@ func TestCreate(t *testing.T) {
 		_, err := cli.Post[model.Flag](ctx, "/api/flags", &model.Flag{On: true})
 		testutil.RequireError(t, err, http.StatusBadRequest)
 
-		flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+		flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 		_, err = flags.CreateFlag(ctx, &pb.CreateFlagRequest{Flag: &pb.Flag{On: true}})
 		require.Equal(t, codes.InvalidArgument, status.Code(err))
 	})
 
 	t.Run("without a session", func(t *testing.T) {
-		cli, err := client.New(testutil.BaseURL())
+		cli, err := httpclient.New(testutil.BaseURL())
 		require.NoError(t, err)
 		_, err = cli.Post[model.Flag](t.Context(), "/api/flags", &model.Flag{Name: flagName("anonymous")})
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 
-		flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+		flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 		_, err = flags.CreateFlag(t.Context(), &pb.CreateFlagRequest{Flag: &pb.Flag{Name: flagName("anonymous")}})
 		require.Equal(t, codes.Unauthenticated, status.Code(err))
 	})
@@ -83,7 +83,7 @@ func TestGet(t *testing.T) {
 	created, err := cli.Post[model.Flag](ctx, "/api/flags", &model.Flag{Name: flagName("get"), Note: "created over http"})
 	require.NoError(t, err)
 
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	rsp, err := flags.GetFlag(ctx, &pb.GetFlagRequest{Id: created.ID})
 	require.NoError(t, err)
 	require.Equal(t, created.Name, rsp.GetFlag().GetName())
@@ -97,7 +97,7 @@ func TestGet(t *testing.T) {
 // HTTP list, each filter a field, an operator and its values.
 func TestList(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	note := flagName("list")
 	names := []string{note + "-a", note + "-b", note + "-c"}
 	for i, name := range names {
@@ -140,7 +140,7 @@ func TestList(t *testing.T) {
 // TestUpdate covers the UpdateFlag rpc: the whole flag is replaced.
 func TestUpdate(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	name := flagName("update")
 	created, err := flags.CreateFlag(ctx, &pb.CreateFlagRequest{Flag: &pb.Flag{Name: name, On: true}})
 	require.NoError(t, err)
@@ -160,7 +160,7 @@ func TestUpdate(t *testing.T) {
 // does not have, is refused with InvalidArgument.
 func TestPatch(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	created, err := flags.CreateFlag(ctx, &pb.CreateFlagRequest{Flag: &pb.Flag{Name: flagName("patch"), On: true}})
 	require.NoError(t, err)
 	id := created.GetFlag().GetId()
@@ -181,7 +181,7 @@ func TestPatch(t *testing.T) {
 // TestDelete covers the DeleteFlag rpc: the flag is gone afterwards.
 func TestDelete(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	created, err := flags.CreateFlag(ctx, &pb.CreateFlagRequest{Flag: &pb.Flag{Name: flagName("delete")}})
 	require.NoError(t, err)
 	id := created.GetFlag().GetId()
@@ -198,7 +198,7 @@ func TestDelete(t *testing.T) {
 // updated together, patched together with a mask each, deleted together.
 func TestBatch(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	flags := pb.NewFlagServiceClient(testutil.DialGRPC(t))
+	flags := pb.NewFlagServiceClient(testutil.NewGRPCClient(t))
 	note := flagName("batch")
 	byNote := &pb.ListFlagRequest{Filters: []*pb.ListFlagRequest_Filter{{Field: "note", Values: []string{note}}}}
 

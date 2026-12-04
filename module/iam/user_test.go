@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
@@ -43,7 +43,7 @@ func TestAdminUserList(t *testing.T) {
 	t.Run("list_users", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath)
 		require.NoError(t, err)
 		require.Positive(t, list.Total)
 
@@ -60,16 +60,16 @@ func TestAdminUserList(t *testing.T) {
 	t.Run("filters_by_exact_username", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username", fuzzyUser.Username))
+		list, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username", fuzzyUser.Username))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, fuzzyUser.UserID, list.Items[0].ID)
 
 		// The substring alone matches nothing, because it is not the username.
-		list, err = cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username", run+"_fuzzy"))
+		list, err = cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username", run+"_fuzzy"))
 		require.NoError(t, err)
 		require.Zero(t, list.Total)
 	})
@@ -77,8 +77,8 @@ func TestAdminUserList(t *testing.T) {
 	t.Run("filters_by_username_substring", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", run+"_fuzzy"))
+		list, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username[like]", run+"_fuzzy"))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Len(t, list.Items, 1)
@@ -90,15 +90,15 @@ func TestAdminUserList(t *testing.T) {
 	t.Run("orders_by_a_requested_column", func(t *testing.T) {
 		cli := accountSessionClient(t, rootSessionID)
 
-		descending, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", run),
-			client.WithQuery("_sort_by", "username desc"))
+		descending, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username[like]", run),
+			httpclient.WithQuery("_sort_by", "username desc"))
 		require.NoError(t, err)
 		require.GreaterOrEqual(t, len(descending.Items), 2)
 
-		ascending, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username[like]", run),
-			client.WithQuery("_sort_by", "username asc"))
+		ascending, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username[like]", run),
+			httpclient.WithQuery("_sort_by", "username asc"))
 		require.NoError(t, err)
 		require.Len(t, ascending.Items, len(descending.Items))
 
@@ -111,15 +111,15 @@ func TestAdminUserList(t *testing.T) {
 
 		// A mistyped filter is refused rather than ignored: dropping it would
 		// silently return more rows than the caller asked for.
-		_, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("nosuchfield[like]", "x"))
+		_, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("nosuchfield[like]", "x"))
 		testutil.RequireError(t, err, http.StatusBadRequest)
 	})
 
 	t.Run("forbidden_without_admin_permission", func(t *testing.T) {
 		cli := accountSessionClient(t, actor.SessionID)
 
-		_, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath)
+		_, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 	})
 }
@@ -210,7 +210,7 @@ func TestAdminUserPatch(t *testing.T) {
 	})
 
 	t.Run("login_fails_when_inactive", func(t *testing.T) {
-		cli, err := client.New(baseURL)
+		cli, err := httpclient.New(baseURL)
 		require.NoError(t, err)
 
 		_, err = cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -299,7 +299,7 @@ func TestAdminUserPatch(t *testing.T) {
 	})
 
 	t.Run("login_fails_when_locked", func(t *testing.T) {
-		cli, err := client.New(baseURL)
+		cli, err := httpclient.New(baseURL)
 		require.NoError(t, err)
 
 		_, err = cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -411,7 +411,7 @@ func TestAdminUserCreate(t *testing.T) {
 
 		_, err := cli.Post[modeliamuser.AdminUserCreateRsp](t.Context(), adminUsersPath, modeliamuser.AdminUserCreateReq{})
 		rejection := testutil.RequireError(t, err, http.StatusBadRequest)
-		require.Equal(t, []client.FieldViolation{
+		require.Equal(t, []httpclient.FieldViolation{
 			{Field: "username", Description: "username is a required field"},
 			{Field: "password", Description: "password is a required field"},
 		}, rejection.FieldViolations, "the request is refused naming each field its rules refuse")
@@ -428,8 +428,8 @@ func TestAdminUserCreate(t *testing.T) {
 
 		// Nothing is left behind by the rejected attempt: the user row and the
 		// credential are created in one transaction.
-		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
-			client.WithQuery("username", "admin_user_create_short_password"))
+		list, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), adminUsersPath,
+			httpclient.WithQuery("username", "admin_user_create_short_password"))
 		require.NoError(t, err)
 		require.Zero(t, list.Total)
 	})

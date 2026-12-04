@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/hydroan/gst/internal/gst"
@@ -64,7 +64,7 @@ func newRecordID(prefix string) string {
 }
 
 func TestClientStandardActionsRoundTrip(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	id := newRecordID("standard")
@@ -105,7 +105,7 @@ func TestClientStandardActionsRoundTrip(t *testing.T) {
 }
 
 func TestClientListQueryOptions(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	ids := make([]string, 0, 3)
@@ -116,19 +116,19 @@ func TestClientListQueryOptions(t *testing.T) {
 		ids = append(ids, id)
 	}
 	t.Cleanup(func() {
-		_, cleanupErr := cli.Delete[struct{}](context.Background(), recordPath+"/batch", client.BatchIDs(ids))
+		_, cleanupErr := cli.Delete[struct{}](context.Background(), recordPath+"/batch", httpclient.BatchIDs(ids))
 		require.NoError(t, cleanupErr)
 	})
 
-	list, err := cli.Get[client.ListResult[*TestRecord]](t.Context(), recordPath,
-		client.WithPage(1, 2), client.WithSortBy("created_at desc"))
+	list, err := cli.Get[httpclient.ListResult[*TestRecord]](t.Context(), recordPath,
+		httpclient.WithPage(1, 2), httpclient.WithSortBy("created_at desc"))
 	require.NoError(t, err)
 	require.Len(t, list.Items, 2)
 	require.GreaterOrEqual(t, list.Total, 3)
 }
 
 func TestClientBatchRoundTrip(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	id1 := newRecordID("batch_a")
@@ -138,7 +138,7 @@ func TestClientBatchRoundTrip(t *testing.T) {
 		{Name: "batch-sample", ID: id2},
 	}
 
-	_, err = cli.Post[struct{}](t.Context(), recordPath+"/batch", client.BatchItems(records))
+	_, err = cli.Post[struct{}](t.Context(), recordPath+"/batch", httpclient.BatchItems(records))
 	require.NoError(t, err)
 
 	got, err := cli.Get[TestRecord](t.Context(), recordPath+"/"+id1)
@@ -147,14 +147,14 @@ func TestClientBatchRoundTrip(t *testing.T) {
 
 	records[0].Note = "batch-note"
 	records[1].Note = "batch-note"
-	_, err = cli.Put[struct{}](t.Context(), recordPath+"/batch", client.BatchItems(records))
+	_, err = cli.Put[struct{}](t.Context(), recordPath+"/batch", httpclient.BatchItems(records))
 	require.NoError(t, err)
 
 	got, err = cli.Get[TestRecord](t.Context(), recordPath+"/"+id2)
 	require.NoError(t, err)
 	require.Equal(t, "batch-note", got.Note)
 
-	_, err = cli.Delete[struct{}](t.Context(), recordPath+"/batch", client.BatchIDs([]string{id1, id2}))
+	_, err = cli.Delete[struct{}](t.Context(), recordPath+"/batch", httpclient.BatchIDs([]string{id1, id2}))
 	require.NoError(t, err)
 
 	_, err = cli.Get[TestRecord](t.Context(), recordPath+"/"+id1)
@@ -162,11 +162,11 @@ func TestClientBatchRoundTrip(t *testing.T) {
 }
 
 func TestClientRejectionCarriesEnvelope(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	_, err = cli.Get[TestRecord](t.Context(), recordPath+"/absent-record-id")
-	var respErr *client.Error
+	var respErr *httpclient.Error
 	require.ErrorAs(t, err, &respErr)
 	require.Equal(t, http.StatusNotFound, respErr.StatusCode)
 	require.NotEmpty(t, respErr.Msg)
@@ -176,7 +176,7 @@ func TestClientRejectionCarriesEnvelope(t *testing.T) {
 func TestClientEnvelopeCompleteness(t *testing.T) {
 	// The one place asserting envelope integrity (TraceID present on success)
 	// so the module tests do not have to repeat it per case.
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	resp, err := cli.Do(t.Context(), http.MethodGet, recordPath, nil)

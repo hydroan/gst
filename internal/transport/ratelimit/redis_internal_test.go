@@ -11,7 +11,7 @@ import (
 
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/lifecycle"
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	gstredis "github.com/hydroan/gst/redis"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
@@ -33,13 +33,13 @@ const (
 func TestTheReplicasOfADeploymentSpendOneBucketInRedis(t *testing.T) {
 	bucket := Bucket{Capacity: 3, RefillEvery: time.Hour}
 	name := redisName(t)
-	one := New(inflight.TransportHTTP, bucket, false, &name)
+	one := New(metrics.TransportHTTP, bucket, false, &name)
 	// A process refuses a second limiter under the name; the one of another
 	// replica is built by a process that never saw the first.
 	redisNamesMu.Lock()
 	delete(redisNames, name)
 	redisNamesMu.Unlock()
-	other := New(inflight.TransportHTTP, bucket, false, &name)
+	other := New(metrics.TransportHTTP, bucket, false, &name)
 
 	for i, step := range []struct {
 		replica       *Limiter
@@ -62,8 +62,8 @@ func TestTheReplicasOfADeploymentSpendOneBucketInRedis(t *testing.T) {
 func TestALimiterInRedisFallsBackToTheProcessWhileRedisIsGone(t *testing.T) {
 	logs := observeLogs(t)
 	proxy := throughProxy(t, 0)
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
-	fallenBack := func() float64 { return testutil.ToFloat64(fellBack.WithLabelValues(inflight.TransportHTTP)) }
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
+	fallenBack := func() float64 { return testutil.ToFloat64(fellBack.WithLabelValues(metrics.TransportHTTP)) }
 	before := fallenBack()
 	take := func() int {
 		remaining, wait, err := limiter.Take(t.Context(), "sample")
@@ -98,7 +98,7 @@ func TestALimiterInRedisFallsBackToTheProcessWhileRedisIsGone(t *testing.T) {
 // it spends a bucket again.
 func TestALimiterInRedisWaitsNoLongerThanItsTimeoutForAnAnswer(t *testing.T) {
 	proxy := throughProxy(t, time.Minute)
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
 	_, _, err := limiter.Take(t.Context(), "sample")
 	require.NoError(t, err)
 
@@ -133,7 +133,7 @@ func TestTheLimitersStayOnTheProcessUntilRedisSpendsABucketAgain(t *testing.T) {
 	t.Cleanup(func() { _ = direct.Close() })
 	probeKey := gstredis.Key(redisProbeKey)
 	t.Cleanup(func() { _ = direct.Del(context.Background(), probeKey).Err() })
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
 
 	proxy.cut()
 	_, _, err := limiter.Take(t.Context(), "sample")
@@ -153,8 +153,8 @@ func TestTheLimitersStayOnTheProcessUntilRedisSpendsABucketAgain(t *testing.T) {
 // canceled before it is decided is no failure of Redis: its bucket there is
 // spent all the same, and the limiters stay on Redis.
 func TestALimiterInRedisDecidesARequestWhoseClientIsGone(t *testing.T) {
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
-	fallenBack := func() float64 { return testutil.ToFloat64(fellBack.WithLabelValues(inflight.TransportHTTP)) }
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 3, RefillEvery: time.Hour}, false, new(redisName(t)))
+	fallenBack := func() float64 { return testutil.ToFloat64(fellBack.WithLabelValues(metrics.TransportHTTP)) }
 	before := fallenBack()
 	gone, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -195,8 +195,8 @@ func TestAProcessWithoutRedisRefusesToStartWithALimiterKeepingItsBucketsThere(t 
 	require.NotNil(t, component.Start, "the package registers its component")
 
 	require.False(t, component.Enabled())
-	New(inflight.TransportGRPC, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, new("items"))
-	New(inflight.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, new("login"))
+	New(metrics.TransportGRPC, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, new("items"))
+	New(metrics.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, new("login"))
 	require.True(t, component.Enabled())
 	require.NoError(t, component.Start(t.Context()))
 

@@ -17,7 +17,7 @@
 //	}
 //
 //	func TestPing(t *testing.T) {
-//		cli, err := client.New(baseURL)
+//		cli, err := httpclient.New(baseURL)
 //		require.NoError(t, err)
 //
 //		rsp, err := cli.Get[model.PingRsp](t.Context(), "/api/pings")
@@ -27,13 +27,14 @@
 //
 // A route on router.Auth, where every model action not declared Public() is
 // registered, goes through the auth middleware the project registers, which
-// reads the credentials the client carries: a token set with client.WithToken,
-// headers set with client.WithHeader, and the cookies earlier responses set,
-// kept in its cookie jar; a project using the iam module logs a test in with
-// the iamtest package under this one. Rejections are asserted with
-// RequireError. A project serving gRPC dials its listener with DialGRPC and
-// hands the connection to the client the protobuf plugin generated; the
-// session or token a call presents travels in its context, see grpc.WithBearer.
+// reads the credentials the client carries: a token set with
+// httpclient.WithToken, headers set with httpclient.WithHeader, and the
+// cookies earlier responses set, kept in its cookie jar; a project using the
+// iam module logs a test in with the iamtest package under this one.
+// Rejections are asserted with RequireError. A project serving gRPC calls
+// its listener on the connection NewGRPCClient returns, which the client the
+// protobuf plugin generated takes; the session or token a call presents
+// travels in its context, see grpc.WithBearer.
 //
 // Database state is asserted with the Require* family, which reads rows back
 // through the framework query chain and fails the test when the state does
@@ -47,7 +48,7 @@ package testutil
 import (
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	testutil "github.com/hydroan/gst/internal/testutil"
 	"github.com/hydroan/gst/internal/testutil/swap"
@@ -84,7 +85,7 @@ func URL(path string) string {
 }
 
 // GRPCTarget returns the address of the test server's gRPC listener, the
-// target DialGRPC connects to, and the one to hand NewClient of the
+// target NewGRPCClient connects to, and the one to hand NewClient of the
 // framework's grpc package for a connection with options of its own. The
 // port is picked per test binary, so the target can be declared as a
 // package-level variable. The listener comes up only when the test binary
@@ -96,22 +97,22 @@ func GRPCTarget() string {
 	return testutil.GRPCTarget()
 }
 
-// DialGRPC connects to the test server's gRPC listener, at GRPCTarget, in
-// plaintext, the way the listener is served, through NewClient of the
-// framework's grpc package, the connection a service calls another gst
-// service on, and closes the connection when the test ends; the client the
-// protobuf plugin generated takes the connection. A call made on it presents
-// no credential of its own: a session id or a token travels in the call's
-// context, see grpc.WithBearer.
-func DialGRPC(t *testing.T) *grpc.ClientConn {
+// NewGRPCClient returns a connection to the test server's gRPC listener, at
+// GRPCTarget, in plaintext, the way the listener is served: the connection
+// NewClient of the framework's grpc package gives a service to call another
+// gst service on, which connects at its first call, closed when the test
+// ends; the client the protobuf plugin generated takes the connection. A call
+// made on it presents no credential of its own: a session id or a token
+// travels in the call's context, see grpc.WithBearer.
+func NewGRPCClient(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 
-	return testutil.DialGRPC(t)
+	return testutil.NewGRPCClient(t)
 }
 
 // DecodeResp asserts that resp carries a successful envelope and returns the
 // decoded payload.
-func DecodeResp[RSP any](t *testing.T, resp *client.Envelope) RSP {
+func DecodeResp[RSP any](t *testing.T, resp *httpclient.Envelope) RSP {
 	t.Helper()
 
 	return testutil.DecodeResp[RSP](t, resp)
@@ -121,7 +122,7 @@ func DecodeResp[RSP any](t *testing.T, resp *client.Envelope) RSP {
 // HTTP status code and that the message contains every msgContains entry.
 // The rejection is returned by value for follow-up asserts, such as the raw
 // body.
-func RequireError(t *testing.T, err error, statusCode int, msgContains ...string) client.Error {
+func RequireError(t *testing.T, err error, statusCode int, msgContains ...string) httpclient.Error {
 	t.Helper()
 
 	return testutil.RequireError(t, err, statusCode, msgContains...)
@@ -130,7 +131,7 @@ func RequireError(t *testing.T, err error, statusCode int, msgContains ...string
 // RequireDataFields asserts that the raw envelope data carries every named
 // top-level JSON field, guarding serialization contracts against fields
 // silently vanishing behind omitempty.
-func RequireDataFields(t *testing.T, resp *client.Envelope, fields ...string) {
+func RequireDataFields(t *testing.T, resp *httpclient.Envelope, fields ...string) {
 	t.Helper()
 
 	testutil.RequireDataFields(t, resp, fields...)
@@ -226,7 +227,7 @@ func SwapValue[T any](t *testing.T, field *T, value T) {
 // attachment into records, stripping a leading UTF-8 BOM if present. The
 // helper sets the CSV format parameter itself; opts carry the remaining
 // query parameters, such as filters.
-func DownloadCSV(t *testing.T, cli *client.Client, path string, opts ...client.RequestOption) [][]string {
+func DownloadCSV(t *testing.T, cli *httpclient.Client, path string, opts ...httpclient.RequestOption) [][]string {
 	t.Helper()
 
 	return testutil.DownloadCSV(t, cli, path, opts...)

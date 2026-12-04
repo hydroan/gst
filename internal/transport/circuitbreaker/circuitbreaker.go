@@ -1,8 +1,8 @@
 // Package circuitbreaker is the circuit breaker the framework's two clients
-// put in front of the calls they send, the HTTP client of package client and
-// the gRPC client of internal/grpcclient: the client-side throttling of the
-// Google SRE book ("Handling Overload"), the window of counts it decides by,
-// and the count of the calls it dropped.
+// put in front of the calls they send, the HTTP client of package httpclient
+// and the gRPC client of internal/grpcclient: the client-side throttling of
+// the Google SRE book ("Handling Overload"), the window of counts it decides
+// by, and the count of the calls it dropped.
 //
 // A call is dropped, before it is sent, with the probability
 //
@@ -52,7 +52,7 @@ const (
 const bucketSpan = window / bucketCount
 
 // ErrOpen is what Allow answers for a call the breaker drops, which is then
-// not sent; client.ErrCircuitBreakerOpen and grpc.ErrCircuitBreakerOpen
+// not sent; httpclient.ErrCircuitBreakerOpen and grpc.ErrCircuitBreakerOpen
 // forward it, so errors.Is finds the one value in the error of a dropped call
 // whichever client dropped it.
 var ErrOpen = errors.New("circuit breaker is open")

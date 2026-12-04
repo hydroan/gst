@@ -21,7 +21,7 @@ type tracedKey struct{}
 // continues. A call made outside any span, or while tracing is off, is left
 // alone: it carries the trace id of its execution in the x-trace-id metadata
 // alone (see outgoing), the trace the server takes up, so the connection
-// invents no trace of its own, the way package client invents none.
+// invents no trace of its own, the way package httpclient invents none.
 //
 // otelgrpc's handler takes the tracer of the provider installed when the
 // handler is made, and a connection may be made before the framework turns

@@ -38,7 +38,7 @@ func TestGetAnswersWhatThisReplicaHolds(t *testing.T) {
 	})
 
 	t.Run("over gRPC", func(t *testing.T) {
-		entries := pb.NewCacheEntryServiceClient(testutil.DialGRPC(t))
+		entries := pb.NewCacheEntryServiceClient(testutil.NewGRPCClient(t))
 
 		missing, err := entries.GetCacheEntry(ctx, &pb.GetCacheEntryRequest{Id: "never-written-over-grpc"})
 		require.NoError(t, err)

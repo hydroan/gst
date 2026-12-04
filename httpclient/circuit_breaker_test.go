@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/circuitbreaker"
-	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +30,7 @@ func TestAClientWithACircuitBreakerSparesAFailingServer(t *testing.T) {
 	clock, _ := stubBreakers(t)
 	srv, reached := statusServer(t, http.StatusServiceUnavailable)
 
-	cli, err := client.New(srv.URL, client.WithCircuitBreaker())
+	cli, err := httpclient.New(srv.URL, httpclient.WithCircuitBreaker())
 	require.NoError(t, err)
 	failUntilDropped(t, func() error {
 		_, callErr := cli.Do(t.Context(), http.MethodGet, "/api/samples", nil)
@@ -57,7 +57,7 @@ func TestAClientWithACircuitBreakerSparesAFailingServer(t *testing.T) {
 			return callErr
 		},
 	} {
-		require.ErrorIs(t, call(), client.ErrCircuitBreakerOpen, name)
+		require.ErrorIs(t, call(), httpclient.ErrCircuitBreakerOpen, name)
 	}
 	require.Equal(t, sent, reached.Load(), "no dropped request reaches the server")
 	require.InDelta(t, dropped+4, callsDropped(t, srv.URL), 0)
@@ -65,14 +65,14 @@ func TestAClientWithACircuitBreakerSparesAFailingServer(t *testing.T) {
 	*clock = clock.Add(time.Minute)
 	_, err = cli.Do(t.Context(), http.MethodGet, "/api/samples", nil)
 	require.Error(t, err)
-	require.NotErrorIs(t, err, client.ErrCircuitBreakerOpen)
+	require.NotErrorIs(t, err, httpclient.ErrCircuitBreakerOpen)
 	require.Equal(t, sent+1, reached.Load(), "the failures aged out of the window")
 
-	plain, err := client.New(srv.URL)
+	plain, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 	for range 20 {
 		_, err = plain.Do(t.Context(), http.MethodGet, "/api/samples", nil)
-		require.NotErrorIs(t, err, client.ErrCircuitBreakerOpen)
+		require.NotErrorIs(t, err, httpclient.ErrCircuitBreakerOpen)
 	}
 	require.Equal(t, sent+21, reached.Load())
 }
@@ -81,7 +81,7 @@ func TestAClientWithACircuitBreakerSparesAFailingServer(t *testing.T) {
 // the server the breaker counts its drops by from the address, and fails on
 // an address that is no URL rather than build a breaker for no server.
 func TestNewWithACircuitBreakerRefusesAnAddressThatIsNoURL(t *testing.T) {
-	_, err := client.New("http://sample service:8080", client.WithCircuitBreaker())
+	_, err := httpclient.New("http://sample service:8080", httpclient.WithCircuitBreaker())
 	require.ErrorContains(t, err, "failed to parse the address")
 }
 
@@ -95,11 +95,11 @@ func TestTheBreakerOfAClientCountsWhatTheServerAnswered(t *testing.T) {
 		stubBreakers(t)
 		for _, status := range []int{http.StatusNotFound, http.StatusTooManyRequests} {
 			srv, reached := statusServer(t, status)
-			cli, err := client.New(srv.URL, client.WithCircuitBreaker())
+			cli, err := httpclient.New(srv.URL, httpclient.WithCircuitBreaker())
 			require.NoError(t, err)
 			for range 20 {
 				_, err = cli.Do(t.Context(), http.MethodGet, "/api/samples", nil)
-				require.NotErrorIs(t, err, client.ErrCircuitBreakerOpen, status)
+				require.NotErrorIs(t, err, httpclient.ErrCircuitBreakerOpen, status)
 			}
 			require.Equal(t, int64(20), reached.Load(), status)
 		}
@@ -107,7 +107,7 @@ func TestTheBreakerOfAClientCountsWhatTheServerAnswered(t *testing.T) {
 
 	t.Run("a_request_without_an_answer_is_a_failure", func(t *testing.T) {
 		stubBreakers(t)
-		cli, err := client.New(unreachableURL(t), client.WithCircuitBreaker())
+		cli, err := httpclient.New(unreachableURL(t), httpclient.WithCircuitBreaker())
 		require.NoError(t, err)
 		failUntilDropped(t, func() error {
 			_, callErr := cli.Do(t.Context(), http.MethodGet, "/api/samples", nil)
@@ -118,7 +118,7 @@ func TestTheBreakerOfAClientCountsWhatTheServerAnswered(t *testing.T) {
 	t.Run("a_request_its_caller_canceled_counts_for_nothing", func(t *testing.T) {
 		stubBreakers(t)
 		srv, reached := statusServer(t, http.StatusServiceUnavailable)
-		cli, err := client.New(srv.URL, client.WithCircuitBreaker())
+		cli, err := httpclient.New(srv.URL, httpclient.WithCircuitBreaker())
 		require.NoError(t, err)
 
 		canceled, cancel := context.WithCancel(t.Context())
@@ -128,7 +128,7 @@ func TestTheBreakerOfAClientCountsWhatTheServerAnswered(t *testing.T) {
 			require.ErrorIs(t, err, context.Canceled)
 		}
 		_, err = cli.Do(t.Context(), http.MethodGet, "/api/samples", nil)
-		require.NotErrorIs(t, err, client.ErrCircuitBreakerOpen, "the canceled requests counted for nothing")
+		require.NotErrorIs(t, err, httpclient.ErrCircuitBreakerOpen, "the canceled requests counted for nothing")
 		require.Equal(t, int64(1), reached.Load())
 	})
 }
@@ -141,11 +141,11 @@ func TestAStreamHandshakeCountsInTheBreaker(t *testing.T) {
 	stubBreakers(t)
 	srv, reached := statusServer(t, http.StatusServiceUnavailable)
 
-	cli, err := client.New(srv.URL, client.WithCircuitBreaker())
+	cli, err := httpclient.New(srv.URL, httpclient.WithCircuitBreaker())
 	require.NoError(t, err)
 	sent := failUntilDropped(t, func() error {
 		_, callErr := cli.BidiStream[map[string]any, map[string]any](t.Context(), "/api/samples/chat")
-		var refusal *client.Error
+		var refusal *httpclient.Error
 		if errors.As(callErr, &refusal) {
 			require.Equal(t, http.StatusServiceUnavailable, refusal.StatusCode)
 		}
@@ -163,7 +163,7 @@ func failUntilDropped(t *testing.T, send func() error) int64 {
 
 	for sent := range int64(50) {
 		err := send()
-		if errors.Is(err, client.ErrCircuitBreakerOpen) {
+		if errors.Is(err, httpclient.ErrCircuitBreakerOpen) {
 			require.Positive(t, sent, "a failure came before the drop")
 			return sent
 		}
@@ -223,7 +223,7 @@ func callsDropped(t *testing.T, serverURL string) float64 {
 			for _, label := range series.GetLabel() {
 				labels[label.GetName()] = label.GetValue()
 			}
-			if labels["transport"] == inflight.TransportHTTP && labels["server_address"] == server.Hostname() && labels["server_port"] == server.Port() {
+			if labels["transport"] == metrics.TransportHTTP && labels["server_address"] == server.Hostname() && labels["server_port"] == server.Port() {
 				dropped += series.GetCounter().GetValue()
 			}
 		}

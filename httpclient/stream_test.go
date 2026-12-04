@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/transport/streamctx"
 	"github.com/hydroan/gst/internal/websocket"
@@ -48,9 +48,9 @@ func TestServerStreamReceivesTheResponsesOfItsRequest(t *testing.T) {
 			}
 		}
 		return nil
-	}, client.WithToken("sample-token"))
+	}, httpclient.WithToken("sample-token"))
 
-	stream, err := cli.ServerStream[sampleNote](streamContext(t), "/api/samples/watch", &sampleNote{Note: "watched"}, client.WithQuery("box", "b-3"))
+	stream, err := cli.ServerStream[sampleNote](streamContext(t), "/api/samples/watch", &sampleNote{Note: "watched"}, httpclient.WithQuery("box", "b-3"))
 	require.NoError(t, err)
 	defer stream.Close()
 	require.Equal(t, handshake{authorization: "Bearer sample-token", query: "box=b-3"}, <-handshakes)
@@ -170,12 +170,12 @@ func TestStreamSurfacesARefusedHandshakeAsARejection(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"msg": msg, "trace_id": "t-1"})
 	}))
 	srv.Start()
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	stream, err := cli.BidiStream[sampleNote, sampleNote](streamContext(t), "/api/samples/chat")
 	require.Nil(t, stream)
-	var refused *client.Error
+	var refused *httpclient.Error
 	require.ErrorAs(t, err, &refused)
 	require.Equal(t, http.StatusForbidden, refused.StatusCode)
 	require.Equal(t, msg, refused.Msg)
@@ -205,7 +205,7 @@ func TestStreamSurfacesTheErrorTheServerEndedItWith(t *testing.T) {
 			require.NoError(t, err)
 			defer stream.Close()
 			_, err = stream.Recv()
-			var ended *client.Error
+			var ended *httpclient.Error
 			require.ErrorAs(t, err, &ended)
 			require.Equal(t, tt.status, ended.StatusCode)
 			require.Equal(t, tt.msg, ended.Msg)
@@ -265,7 +265,7 @@ func TestStreamEndsWhenTheClientEndsIt(t *testing.T) {
 // streamClient returns a client of a server that accepts every request as a
 // stream and hands its connection to serve, closing it with what serve
 // returns, the way the handler of a Stream action ends its stream.
-func streamClient(t *testing.T, serve func(conn *websocket.Conn, r *http.Request) error, opts ...client.Option) *client.Client {
+func streamClient(t *testing.T, serve func(conn *websocket.Conn, r *http.Request) error, opts ...httpclient.Option) *httpclient.Client {
 	t.Helper()
 
 	srv := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +277,7 @@ func streamClient(t *testing.T, serve func(conn *websocket.Conn, r *http.Request
 		conn.Close(serve(conn, r))
 	}))
 	srv.Start()
-	cli, err := client.New(srv.URL, opts...)
+	cli, err := httpclient.New(srv.URL, opts...)
 	require.NoError(t, err)
 	return cli
 }

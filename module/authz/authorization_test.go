@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
 	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
@@ -39,7 +39,7 @@ const (
 type authorizationSubject struct {
 	userID    string
 	sessionID string
-	client    *client.Client
+	client    *httpclient.Client
 }
 
 func newAuthorizationSubject(t *testing.T, name string) authorizationSubject {
@@ -75,7 +75,7 @@ func newAuthorizationRole(t *testing.T, subject authorizationSubject, name strin
 func requireReaches(t *testing.T, subject authorizationSubject, route string, source rbac.GrantSource) {
 	t.Helper()
 
-	_, err := subject.client.Get[client.ListResult[*modelauthz.Role]](t.Context(), route)
+	_, err := subject.client.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), route)
 	require.NoError(t, err, "the request has to be authorized")
 
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenant.Default, subject.userID, route, http.MethodGet)
@@ -90,7 +90,7 @@ func requireReaches(t *testing.T, subject authorizationSubject, route string, so
 func requireRefused(t *testing.T, subject authorizationSubject, route string, reason rbac.DenyReason) {
 	t.Helper()
 
-	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), route)
+	_, err := subject.client.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), route)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenant.Default, subject.userID, route, http.MethodGet)
@@ -122,7 +122,7 @@ func TestAuthorizationGrantsAndRefusesByRole(t *testing.T) {
 	// The refusal is answered in the language the process answers in.
 	require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 	t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
-	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
+	_, err := subject.client.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	testutil.RequireError(t, err, http.StatusForbidden, "没有权限")
 }
 
@@ -205,9 +205,9 @@ func TestAuthorizationFollowsPolicyChangesWithoutReauthentication(t *testing.T) 
 			Object: deniedRoute, Action: http.MethodGet,
 		})
 
-		_, err := subject.client.Get[client.ListResult[*modelauthz.Role]](t.Context(), grantedRoute)
+		_, err := subject.client.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), grantedRoute)
 		testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
-		_, err = subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
+		_, err = subject.client.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 		require.NoError(t, err, "the newly granted route has to open on the session already in flight")
 	})
 
@@ -241,12 +241,12 @@ func TestAuthorizationConvergesOnAPolicySetChangedOutsideTheProcess(t *testing.T
 		require.NoError(t, database.Database[*modelauthz.AuthzRule](ctx).Delete(granted))
 	})
 
-	_, err := subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
+	_, err := subject.client.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	require.NoError(t, rbac.RBAC().ReloadPolicies(ctx))
 
-	_, err = subject.client.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
+	_, err = subject.client.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), deniedRoute)
 	require.NoError(t, err, "a reload has to pick up a rule this process never wrote")
 }
 

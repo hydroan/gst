@@ -6,7 +6,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +26,7 @@ func TestTrash(t *testing.T) {
 	require.Len(t, trash.Items, 1)
 	require.Equal(t, deleted.ID, trash.Items[0].ID)
 
-	list, err := account.Client.Get[client.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
+	list, err := account.Client.Get[httpclient.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
 	require.NoError(t, err)
 	require.Equal(t, 1, list.Total)
 	require.Equal(t, kept.ID, list.Items[0].ID)

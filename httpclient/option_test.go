@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"net"
@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/logger"
 	"github.com/stretchr/testify/require"
 )
@@ -41,7 +41,7 @@ func TestWithBasicAuthSendsTheCredentialsOfANamedUser(t *testing.T) {
 		{name: "blank", username: "  ", password: "secret", want: seen{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cli, err := client.New(srv.URL, client.WithBasicAuth(tt.username, tt.password))
+			cli, err := httpclient.New(srv.URL, httpclient.WithBasicAuth(tt.username, tt.password))
 			require.NoError(t, err)
 
 			_, _ = cli.Do(t.Context(), http.MethodGet, "/api/records", nil)
@@ -70,25 +70,25 @@ func TestWithTimeoutLeavesTheGivenHTTPClientAlone(t *testing.T) {
 	const timeout = 50 * time.Millisecond
 	tests := []struct {
 		name string
-		opts func(shared *http.Client) []client.Option
+		opts func(shared *http.Client) []httpclient.Option
 	}{
 		{
 			name: "timeout after the http client",
-			opts: func(shared *http.Client) []client.Option {
-				return []client.Option{client.WithHTTPClient(shared), client.WithTimeout(timeout)}
+			opts: func(shared *http.Client) []httpclient.Option {
+				return []httpclient.Option{httpclient.WithHTTPClient(shared), httpclient.WithTimeout(timeout)}
 			},
 		},
 		{
 			name: "timeout before the http client",
-			opts: func(shared *http.Client) []client.Option {
-				return []client.Option{client.WithTimeout(timeout), client.WithHTTPClient(shared)}
+			opts: func(shared *http.Client) []httpclient.Option {
+				return []httpclient.Option{httpclient.WithTimeout(timeout), httpclient.WithHTTPClient(shared)}
 			},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shared := &http.Client{}
-			cli, err := client.New(srv.URL, tt.opts(shared)...)
+			cli, err := httpclient.New(srv.URL, tt.opts(shared)...)
 			require.NoError(t, err)
 
 			_, err = cli.Do(t.Context(), http.MethodGet, "/api/records", nil)
@@ -124,7 +124,7 @@ func TestWithDebugLogsTheRequestAndTheResponseThroughTheGivenLogger(t *testing.T
 	t.Cleanup(func() { config.App = original })
 	t.Cleanup(logger.Clean)
 
-	cli, err := client.New(srv.URL, client.WithDebug(), client.WithLogger(logger.New("client.log")))
+	cli, err := httpclient.New(srv.URL, httpclient.WithDebug(), httpclient.WithLogger(logger.New("client.log")))
 	require.NoError(t, err)
 	_, err = cli.Do(t.Context(), http.MethodGet, "/api/samples/s-1", nil)
 	require.NoError(t, err)

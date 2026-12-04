@@ -57,7 +57,7 @@ import (
 
 	"helloworld/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -68,14 +68,14 @@ import (
 // TestMain starts, so the route, the service and the database are exercised
 // together. A route not declared Public() goes through the auth middleware the
 // project registers, which reads the credentials the client carries: a token
-// set with client.WithToken, headers set with client.WithHeader, and the
-// cookies earlier responses set, kept in its cookie jar. A rejection is
+// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+// the cookies earlier responses set, kept in its cookie jar. A rejection is
 // asserted with testutil.RequireError, and rows with the testutil.Require*
 // helpers.
 func TestCreate(t *testing.T) {
 	t.Fatal("TestCreate is a scaffold: delete this line and finish the test below")
 
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[model.Record](t.Context(), "/api/records", &model.Record{})
@@ -116,14 +116,14 @@ func TestGenerateServiceTestOfAStream(t *testing.T) {
 // TestMain starts, so the route, the service and the database are exercised
 // together. A route not declared Public() goes through the auth middleware the
 // project registers, which reads the credentials the client carries: a token
-// set with client.WithToken, headers set with client.WithHeader, and the
-// cookies earlier responses set, kept in its cookie jar. A rejection is
+// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+// the cookies earlier responses set, kept in its cookie jar. A rejection is
 // asserted with testutil.RequireError, and rows with the testutil.Require*
 // helpers.
 func TestWatch(t *testing.T) {
 	t.Fatal("TestWatch is a scaffold: delete this line and finish the test below")
 
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	stream, err := cli.ServerStream[model.FeedEvent](t.Context(), "/api/feeds/watch", &model.FeedWatchReq{})
@@ -196,7 +196,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			action:   recordAction(apiaction.List),
 			route:    "/api/records",
 			wantDoc:  "// TestList covers GET /api/records, served by Lister in list.go.",
-			wantCode: []string{`	rsp, err := cli.Get[client.ListResult[*model.Record]](t.Context(), "/api/records")`},
+			wantCode: []string{`	rsp, err := cli.Get[httpclient.ListResult[*model.Record]](t.Context(), "/api/records")`},
 		},
 		{
 			name:     "list_with_a_result_decodes_the_result",
@@ -214,7 +214,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			action:   recordAction(apiaction.CreateMany),
 			route:    "/api/records/batch",
 			wantDoc:  "// TestCreateMany covers POST /api/records/batch, served by ManyCreator in create_many.go.",
-			wantCode: []string{`	rsp, err := cli.Post[model.Record](t.Context(), "/api/records/batch", client.BatchItems([]*model.Record{{}}))`},
+			wantCode: []string{`	rsp, err := cli.Post[model.Record](t.Context(), "/api/records/batch", httpclient.BatchItems([]*model.Record{{}}))`},
 		},
 		{
 			name:     "delete_many_deletes_the_ids",
@@ -223,7 +223,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			action:   recordAction(apiaction.DeleteMany),
 			route:    "/api/records/batch",
 			wantDoc:  "// TestDeleteMany covers DELETE /api/records/batch, served by ManyDeleter in delete_many.go.",
-			wantCode: []string{`	rsp, err := cli.Delete[model.Record](t.Context(), "/api/records/batch", client.BatchIDs([]string{id}))`},
+			wantCode: []string{`	rsp, err := cli.Delete[model.Record](t.Context(), "/api/records/batch", httpclient.BatchIDs([]string{id}))`},
 		},
 		{
 			name:     "update_many_puts_the_items",
@@ -232,7 +232,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			action:   recordAction(apiaction.UpdateMany),
 			route:    "/api/records/batch",
 			wantDoc:  "// TestUpdateMany covers PUT /api/records/batch, served by ManyUpdater in update_many.go.",
-			wantCode: []string{`	rsp, err := cli.Put[model.Record](t.Context(), "/api/records/batch", client.BatchItems([]*model.Record{{}}))`},
+			wantCode: []string{`	rsp, err := cli.Put[model.Record](t.Context(), "/api/records/batch", httpclient.BatchItems([]*model.Record{{}}))`},
 		},
 		{
 			name:     "patch_many_patches_the_items",
@@ -241,7 +241,7 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			action:   recordAction(apiaction.PatchMany),
 			route:    "/api/records/batch",
 			wantDoc:  "// TestPatchMany covers PATCH /api/records/batch, served by ManyPatcher in patch_many.go.",
-			wantCode: []string{`	rsp, err := cli.Patch[model.Record](t.Context(), "/api/records/batch", client.BatchItems([]*model.Record{{}}))`},
+			wantCode: []string{`	rsp, err := cli.Patch[model.Record](t.Context(), "/api/records/batch", httpclient.BatchItems([]*model.Record{{}}))`},
 		},
 		{
 			name:    "import_uploads_a_file",
@@ -373,17 +373,17 @@ func TestGenerateServiceTestExamples(t *testing.T) {
 			name: "model_package_named_like_a_framework_import_is_aliased",
 			info: &modelsource.Model{
 				ModulePath:   "helloworld",
-				ModelPkgName: "client",
+				ModelPkgName: "httpclient",
 				ModelName:    "Session",
 				ModelVarName: "s",
-				ModelFileDir: "model/client",
+				ModelFileDir: "model/httpclient",
 				Design:       &dsl.Design{},
 			},
-			target:   modelsource.ServiceTargetInfo{Dir: "service/client/session", FilePath: "service/client/session/create.go", ImportPath: "helloworld/service/client/session", PackageName: "session"},
+			target:   modelsource.ServiceTargetInfo{Dir: "service/httpclient/session", FilePath: "service/httpclient/session/create.go", ImportPath: "helloworld/service/httpclient/session", PackageName: "session"},
 			action:   &dsl.Action{Service: true, Payload: "*Session", Result: "*Session", Phase: apiaction.Create},
-			route:    "/api/client/sessions",
-			wantDoc:  "// TestCreate covers POST /api/client/sessions, served by Creator in create.go.",
-			wantCode: []string{`	model_client "helloworld/model/client"`, `	rsp, err := cli.Post[model_client.Session](t.Context(), "/api/client/sessions", &model_client.Session{})`},
+			route:    "/api/httpclient/sessions",
+			wantDoc:  "// TestCreate covers POST /api/httpclient/sessions, served by Creator in create.go.",
+			wantCode: []string{`	model_httpclient "helloworld/model/httpclient"`, `	rsp, err := cli.Post[model_httpclient.Session](t.Context(), "/api/httpclient/sessions", &model_httpclient.Session{})`},
 		},
 		{
 			name: "model_package_unlike_its_directory_is_imported_under_its_name",

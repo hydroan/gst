@@ -7,7 +7,7 @@ import (
 	"demo/model"
 	"demo/model/ticket"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +26,7 @@ func TestList(t *testing.T) {
 		}
 	}
 
-	list, err := account.Client.Get[client.ListResult[ticket.Comment]](t.Context(), "/api/tickets/"+parents[0].ID+"/comments")
+	list, err := account.Client.Get[httpclient.ListResult[ticket.Comment]](t.Context(), "/api/tickets/"+parents[0].ID+"/comments")
 	require.NoError(t, err)
 	require.Equal(t, 2, list.Total)
 	for _, comment := range list.Items {

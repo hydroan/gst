@@ -1,14 +1,12 @@
 package interceptor
 
 import (
-	"strings"
 	"time"
 
 	"github.com/hydroan/gst/internal/grpcstatus"
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 )
@@ -33,18 +31,17 @@ var callDuration = metrics.NewHistogramVec(prometheus.HistogramOpts{
 
 // observeCall records the call of fullMethod, which ended with status and
 // took elapsed, in callDuration, the trace id of span its exemplar when the
-// trace is sampled (see metrics.ObserveWithExemplar). The method is labeled
-// the way the conventions write one, the service and the method without the
-// slash grpc-go leads a full method with; the status by the name the
-// protocol gives the code, which the code's own String does not spell.
+// trace is sampled (see metrics.ObserveWithExemplar), the method and the
+// status labeled the way the conventions write them (see metrics.RPCMethod
+// and metrics.RPCStatusCode).
 func observeCall(fullMethod string, status codes.Code, elapsed time.Duration, span trace.SpanContext) {
-	name := code.Code(status).String() //nolint:gosec // G115: a status code is one of the protocol's seventeen; any other prints as its number.
+	name := metrics.RPCStatusCode(status)
 	var errorType string
 	if grpcstatus.IsServerError(status) {
 		errorType = name
 	}
 	metrics.ObserveWithExemplar(
-		callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, strings.TrimPrefix(fullMethod, "/"), name, errorType),
+		callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, metrics.RPCMethod(fullMethod), name, errorType),
 		elapsed.Seconds(), span,
 	)
 }
@@ -54,7 +51,7 @@ func observeCall(fullMethod string, status codes.Code, elapsed time.Duration, sp
 func PresetCalls(srv *grpc.Server) {
 	for service, info := range srv.GetServiceInfo() {
 		for _, method := range info.Methods {
-			callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, service+"/"+method.Name, code.Code_OK.String(), "")
+			callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, service+"/"+method.Name, metrics.RPCStatusCode(codes.OK), "")
 		}
 	}
 }

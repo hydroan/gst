@@ -18,7 +18,7 @@ var rejected = promauto.NewCounterVec(prometheus.CounterOpts{
 
 // init gives each transport its count from the start, at zero.
 func init() {
-	for _, transport := range []string{TransportHTTP, TransportGRPC} {
+	for _, transport := range []string{metrics.TransportHTTP, metrics.TransportGRPC} {
 		rejected.WithLabelValues(transport)
 	}
 }

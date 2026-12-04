@@ -52,7 +52,7 @@ func TestCreateAsksTheLeaderWorkToReturn(t *testing.T) {
 	})
 
 	t.Run("over gRPC", func(t *testing.T) {
-		rsp, err := pb.NewStepDownServiceClient(testutil.DialGRPC(t)).CreateStepDown(ctx, &pb.CreateStepDownRequest{})
+		rsp, err := pb.NewStepDownServiceClient(testutil.NewGRPCClient(t)).CreateStepDown(ctx, &pb.CreateStepDownRequest{})
 		require.NoError(t, err)
 		require.NotEmpty(t, rsp.GetResult().GetReplica(), "the reply names the replica that took the request")
 	})

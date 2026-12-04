@@ -6,7 +6,7 @@ import (
 
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ import (
 // connection, public, answering every amount with the total so far until the
 // client closes its side.
 func TestSum(t *testing.T) {
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	stream, err := cli.BidiStream[model.TallySumReq, model.TallySumRsp](t.Context(), "/api/tallies")

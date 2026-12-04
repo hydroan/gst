@@ -5,8 +5,8 @@ import (
 	"sync"
 
 	"github.com/hydroan/gst/internal/grpcstatus"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/circuitbreaker"
-	"github.com/hydroan/gst/internal/transport/inflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -91,7 +91,7 @@ func (s *breakerSet) of(target, method string) *circuitbreaker.Breaker {
 	stored, ok := s.breakers.Load(key)
 	if !ok {
 		dest := serverOf(target)
-		stored, _ = s.breakers.LoadOrStore(key, circuitbreaker.New(inflight.TransportGRPC, dest.address, dest.port))
+		stored, _ = s.breakers.LoadOrStore(key, circuitbreaker.New(metrics.TransportGRPC, dest.address, dest.port))
 	}
 	breaker, _ := stored.(*circuitbreaker.Breaker)
 	return breaker

@@ -7,7 +7,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -21,13 +21,13 @@ func TestDelete(t *testing.T) {
 
 	_, err := testsupport.Login(t).Client.Delete[struct{}](t.Context(), "/api/tickets/"+ticket.ID, nil)
 	testutil.RequireError(t, err, http.StatusNotFound)
-	list, err := account.Client.Get[client.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
+	list, err := account.Client.Get[httpclient.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
 	require.NoError(t, err)
 	require.Equal(t, 1, list.Total, "a delete refused leaves the ticket")
 
 	_, err = account.Client.Delete[struct{}](t.Context(), "/api/tickets/"+ticket.ID, nil)
 	require.NoError(t, err)
-	list, err = account.Client.Get[client.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
+	list, err = account.Client.Get[httpclient.ListResult[*model.Ticket]](t.Context(), "/api/tickets")
 	require.NoError(t, err)
 	require.Equal(t, 0, list.Total)
 }

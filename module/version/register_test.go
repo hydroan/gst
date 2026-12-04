@@ -3,8 +3,8 @@ package versionmod_test
 import (
 	"testing"
 
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/testutil"
 	versionmod "github.com/hydroan/gst/module/version"
 	"github.com/stretchr/testify/require"
@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestVersion(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	// #*version.VersionRsp {

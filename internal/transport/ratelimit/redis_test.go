@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/ratelimit"
 	gstredis "github.com/hydroan/gst/redis"
 	"github.com/stretchr/testify/require"
@@ -21,8 +21,8 @@ import (
 // wait, the addresses of one IPv6 network spending one bucket in both.
 func TestALimiterInRedisDecidesAsOneInTheProcessDoes(t *testing.T) {
 	bucket := ratelimit.Bucket{Capacity: 3, RefillEvery: slowRefill}
-	inProcess := ratelimit.New(inflight.TransportHTTP, bucket, true, nil)
-	inRedis := ratelimit.New(inflight.TransportHTTP, bucket, true, new(redisName(t)))
+	inProcess := ratelimit.New(metrics.TransportHTTP, bucket, true, nil)
+	inRedis := ratelimit.New(metrics.TransportHTTP, bucket, true, new(redisName(t)))
 
 	for i, key := range []string{
 		"198.51.100.7", "2001:db8:1:2::7", "198.51.100.7", "2001:db8:1:2::8", "sample",
@@ -45,7 +45,7 @@ func TestALimiterInRedisDecidesAsOneInTheProcessDoes(t *testing.T) {
 // longer than one interval, and a key coming back when told finds a token.
 func TestALimiterInRedisRefillsOneTokenPerInterval(t *testing.T) {
 	const refill = 100 * time.Millisecond
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: refill}, false, new(redisName(t)))
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: refill}, false, new(redisName(t)))
 
 	_, wait, err := limiter.Take(t.Context(), "sample")
 	require.NoError(t, err)
@@ -67,7 +67,7 @@ func TestALimiterInRedisRefillsOneTokenPerInterval(t *testing.T) {
 // let through as the bucket holds.
 func TestALimiterInRedisAdmitsExactlyTheBurstOfRequestsArrivingAtOnce(t *testing.T) {
 	const capacity, callers, rounds = 5, 40, 5
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: capacity, RefillEvery: slowRefill}, false, new(redisName(t)))
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: capacity, RefillEvery: slowRefill}, false, new(redisName(t)))
 
 	for round := range rounds {
 		key := strconv.Itoa(round)
@@ -104,7 +104,7 @@ func TestALimiterInRedisKeepsABucketUnderItsNameUntilTheBucketIsFull(t *testing.
 	client, err := gstredis.Client()
 	require.NoError(t, err)
 	name := redisName(t)
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: time.Minute}, true, &name)
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: time.Minute}, true, &name)
 	key := "sample:ratelimit:" + name + ":2001:db8:1:2::/64"
 
 	_, _, err = limiter.Take(t.Context(), "2001:db8:1:2::7")
@@ -139,8 +139,8 @@ func TestALimiterInRedisKeepsABucketUnderItsNameUntilTheBucketIsFull(t *testing.
 // sets the buckets of a limiter apart in Redis: two limiters given one key
 // each spend a bucket of their own, sized by their own parameters.
 func TestLimitersInRedisKeepSeparateBucketsByName(t *testing.T) {
-	strict := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}, false, new(redisName(t)))
-	generous := ratelimit.New(inflight.TransportGRPC, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, new(redisName(t)))
+	strict := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}, false, new(redisName(t)))
+	generous := ratelimit.New(metrics.TransportGRPC, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, new(redisName(t)))
 	refused := func(limiter *ratelimit.Limiter) bool {
 		_, wait, err := limiter.Take(t.Context(), "sample")
 		require.NoError(t, err)
@@ -163,16 +163,16 @@ func TestNewPanicsOnANameNoLimiterCanKeepItsBucketsUnder(t *testing.T) {
 	bucket := ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}
 
 	require.PanicsWithError(t, "ratelimiter: the name a limiter keeps its buckets in redis under must not be empty", func() {
-		ratelimit.New(inflight.TransportHTTP, bucket, false, new(""))
+		ratelimit.New(metrics.TransportHTTP, bucket, false, new(""))
 	})
 	require.PanicsWithError(t, `ratelimiter: the name "sample:items" a limiter keeps its buckets in redis under must not hold a colon`, func() {
-		ratelimit.New(inflight.TransportHTTP, bucket, false, new("sample:items"))
+		ratelimit.New(metrics.TransportHTTP, bucket, false, new("sample:items"))
 	})
 
 	name := redisName(t)
-	ratelimit.New(inflight.TransportHTTP, bucket, false, &name)
+	ratelimit.New(metrics.TransportHTTP, bucket, false, &name)
 	require.PanicsWithError(t, `ratelimiter: another limiter keeps its buckets in redis under the name "`+name+`"`, func() {
-		ratelimit.New(inflight.TransportGRPC, bucket, false, &name)
+		ratelimit.New(metrics.TransportGRPC, bucket, false, &name)
 	})
 }
 

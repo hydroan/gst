@@ -23,14 +23,6 @@ import (
 	"github.com/hydroan/gst/config"
 )
 
-// The transports a request arrives over, which TryAcquire counts a refusal
-// under, the values of the transport label: the HTTP listener and the gRPC
-// server.
-const (
-	TransportHTTP = "http"
-	TransportGRPC = "grpc"
-)
-
 // held is the number of requests holding a slot.
 //
 // The slots are a counter of the package's own rather than the semaphore of
@@ -42,11 +34,12 @@ const (
 // and a request refused writes nothing.
 var held atomic.Int64
 
-// TryAcquire takes a slot for a request that arrived over transport and
-// reports whether it got one. It reports false, and counts the refusal under
-// transport, when the server holds server.max_in_flight_requests slots
-// already; a limit of zero or less refuses no request. The caller that got a
-// slot calls Release once, when the request is answered.
+// TryAcquire takes a slot for a request that arrived over transport,
+// metrics.TransportHTTP or metrics.TransportGRPC, and reports whether it got
+// one. It reports false, and counts the refusal under transport, when the
+// server holds server.max_in_flight_requests slots already; a limit of zero
+// or less refuses no request. The caller that got a slot calls Release once,
+// when the request is answered.
 func TryAcquire(transport string) bool {
 	limit := int64(config.App.Server.MaxInFlightRequests)
 	for {

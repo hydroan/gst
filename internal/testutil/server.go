@@ -27,7 +27,7 @@ func URL(path string) string {
 }
 
 // GRPCTarget returns the address the test server's gRPC listener is dialed
-// at, the target DialGRPC connects to. Like the HTTP port, the port is
+// at, the target NewGRPCClient connects to. Like the HTTP port, the port is
 // picked per test binary, so the target can be declared as a package-level
 // variable; the listener itself comes up only when the test binary
 // registers gRPC services, see Run, and a test binary that registered none
@@ -45,13 +45,13 @@ func GRPCTarget() string {
 // variable for the test of GRPCTarget to run with none.
 var grpcServed = grpcserver.HasServices
 
-// DialGRPC connects to the test server's gRPC listener, at GRPCTarget, in
-// plaintext, the way the listener is served, through the connection a
-// service calls another gst service on (see grpcclient.New), and closes the
-// connection when the test ends. A call made on it presents no credential of
-// its own: a session id or a token travels in the call's context, see
-// grpc.WithBearer.
-func DialGRPC(t *testing.T) *grpc.ClientConn {
+// NewGRPCClient returns a connection to the test server's gRPC listener, at
+// GRPCTarget, in plaintext, the way the listener is served: the connection a
+// service calls another gst service on (see grpcclient.New), which connects
+// at its first call, closed when the test ends. A call made on it presents
+// no credential of its own: a session id or a token travels in the call's
+// context, see grpc.WithBearer.
+func NewGRPCClient(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 
 	conn, err := grpcclient.New(GRPCTarget(), grpc.WithTransportCredentials(insecure.NewCredentials()))

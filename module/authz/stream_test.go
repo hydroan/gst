@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/model"
@@ -114,7 +114,7 @@ func registerProbeStream() error {
 // the probe's stream, with its session on each listener.
 type streamTailer struct {
 	sessionID     string
-	client        *client.Client
+	client        *httpclient.Client
 	grpcSessionID string
 }
 
@@ -129,7 +129,7 @@ func newStreamTailer(t *testing.T, name, action string) streamTailer {
 	roleID := newAuthorizationRole(t, authorizationSubject{userID: userID}, name)
 	authzGrantTenantPolicy(t, tenant.Default, roleID, gst.Permission{Object: "/api/probe-things/{thing}/tail", Action: action})
 
-	cli, err := client.New(baseURL, client.WithUserAgent(streamUserAgent), client.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}))
+	cli, err := httpclient.New(baseURL, httpclient.WithUserAgent(streamUserAgent), httpclient.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}))
 	require.NoError(t, err)
 	return streamTailer{
 		sessionID:     sessionID,

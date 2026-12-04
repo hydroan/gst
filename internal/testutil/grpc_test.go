@@ -29,13 +29,14 @@ func TestGRPCTargetReachesTheTestServersListener(t *testing.T) {
 	require.NoError(t, conn.Invoke(t.Context(), probeMethod, &emptypb.Empty{}, &emptypb.Empty{}))
 }
 
-// TestDialGRPCCallsThroughTheFrameworksConnection pins that DialGRPC connects
-// the way a service calls another: a call made on it carries the trace id of
-// its execution, which the test server answers the call under.
-func TestDialGRPCCallsThroughTheFrameworksConnection(t *testing.T) {
+// TestNewGRPCClientCallsThroughTheFrameworksConnection pins that the
+// connection NewGRPCClient returns calls the way a service calls another: a
+// call made on it carries the trace id of its execution, which the test
+// server answers the call under.
+func TestNewGRPCClientCallsThroughTheFrameworksConnection(t *testing.T) {
 	traceID := execctx.NewTraceID()
 	var header metadata.MD
-	err := testutil.DialGRPC(t).Invoke(execctx.WithTraceID(t.Context(), traceID), probeMethod, &emptypb.Empty{}, &emptypb.Empty{}, grpc.Header(&header))
+	err := testutil.NewGRPCClient(t).Invoke(execctx.WithTraceID(t.Context(), traceID), probeMethod, &emptypb.Empty{}, &emptypb.Empty{}, grpc.Header(&header))
 	require.NoError(t, err)
 	require.Equal(t, []string{traceID}, header.Get(execctx.HeaderTraceID))
 }

@@ -7,16 +7,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// The transports a stream is counted under, the values of the transport
-// label: an event stream and the WebSocket connection of a stream, named the
-// way the OpenTelemetry semantic conventions name the two for SignalR, and a
-// gRPC stream.
-const (
-	TransportServerSentEvents = "server_sent_events"
-	TransportWebSockets       = "web_sockets"
-	TransportGRPC             = "grpc"
-)
-
 // The status label of the stream metrics, and its values: how a stream
 // ended, in the conventions' words for a SignalR connection.
 const (

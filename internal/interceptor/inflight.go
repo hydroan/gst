@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/inflight"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -37,7 +38,7 @@ const (
 // open for as long as its client does, and counted among the calls it would
 // leave them none.
 func inFlightLimit(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if !inflight.TryAcquire(inflight.TransportGRPC) {
+	if !inflight.TryAcquire(metrics.TransportGRPC) {
 		// A call whose trailer cannot be set is refused all the same.
 		_ = grpc.SetTrailer(ctx, metadata.Pairs(keyRetryPushback, retryPushbackMillis))
 		return nil, status.Error(codes.Unavailable, i18n.Translate(inflight.OverloadedMsg))

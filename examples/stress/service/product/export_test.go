@@ -6,7 +6,7 @@ import (
 	"stress/internal/testsupport"
 	"stress/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -26,7 +26,7 @@ func TestExportRendersTheMatchingProductsAsCSV(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	rows := testutil.DownloadCSV(t, account.Client, "/api/products/export", client.WithQuery("category", "export"), client.WithQuery("_sort_by", "code"))
+	rows := testutil.DownloadCSV(t, account.Client, "/api/products/export", httpclient.WithQuery("category", "export"), httpclient.WithQuery("_sort_by", "code"))
 	require.Len(t, rows, 3)
 	require.Equal(t, []string{"id", "code", "title", "category", "status", "score", "body"}, rows[0])
 	require.Equal(t, []string{"e-1", "one", "export", "1", "10", "first body"}, rows[1][1:])

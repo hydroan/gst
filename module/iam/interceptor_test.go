@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/grpcserver"
 	"github.com/hydroan/gst/internal/gst"
@@ -49,7 +49,7 @@ func init() {
 func TestIAMSessionInterceptor(t *testing.T) {
 	conn := grpcProbe(t)
 	account := newSessionTestAccount(t)
-	sessionID := loginSession(t, account.Username, account.Password, client.WithUserAgent(iamtest.GRPCUserAgent))
+	sessionID := loginSession(t, account.Username, account.Password, httpclient.WithUserAgent(iamtest.GRPCUserAgent))
 	t.Cleanup(func() {
 		require.NoError(t, serviceiamsession.Store.DeleteUserSessions(context.Background(), account.UserID))
 	})
@@ -70,7 +70,7 @@ func TestIAMSessionInterceptor(t *testing.T) {
 		// A session is bound to the device it was established from over
 		// either listener, so a browser's session is no good to a gRPC
 		// client, the way it is no good to another browser.
-		elsewhere := loginSession(t, account.Username, account.Password, client.WithUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"))
+		elsewhere := loginSession(t, account.Username, account.Password, httpclient.WithUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"))
 		err := probeCall(t, conn, "Look", elsewhere)
 		require.Equal(t, codes.Unauthenticated, status.Code(err))
 		require.Equal(t, "session invalid", status.Convert(err).Message())
@@ -94,7 +94,7 @@ func TestIAMSessionInterceptor(t *testing.T) {
 	})
 
 	t.Run("with a stored value that is not a snapshot", func(t *testing.T) {
-		corrupted := loginSession(t, account.Username, account.Password, client.WithUserAgent(iamtest.GRPCUserAgent))
+		corrupted := loginSession(t, account.Username, account.Password, httpclient.WithUserAgent(iamtest.GRPCUserAgent))
 		corruptSessionSnapshot(t, corrupted)
 
 		err := probeCall(t, conn, "Look", corrupted)
@@ -134,7 +134,7 @@ func TestIAMSessionInterceptor(t *testing.T) {
 func TestCurrentSessionOverGRPC(t *testing.T) {
 	conn := grpcProbe(t)
 	account := newSessionTestAccount(t)
-	sessionID := loginSession(t, account.Username, account.Password, client.WithUserAgent(iamtest.GRPCUserAgent))
+	sessionID := loginSession(t, account.Username, account.Password, httpclient.WithUserAgent(iamtest.GRPCUserAgent))
 	t.Cleanup(func() {
 		require.NoError(t, serviceiamsession.Store.DeleteUserSessions(context.Background(), account.UserID))
 	})

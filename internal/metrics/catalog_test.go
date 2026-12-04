@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	_ "github.com/hydroan/gst/authz/rbac"
-	_ "github.com/hydroan/gst/client"
 	_ "github.com/hydroan/gst/cronjob"
 	_ "github.com/hydroan/gst/dcache"
+	_ "github.com/hydroan/gst/httpclient"
 	_ "github.com/hydroan/gst/internal/audit"
 	_ "github.com/hydroan/gst/internal/cache/registry"
 	_ "github.com/hydroan/gst/internal/grpcclient"

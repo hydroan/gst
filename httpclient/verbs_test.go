@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"encoding/json"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +26,7 @@ func TestVerbsDecodeEnvelopeData(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	got, err := cli.Get[sampleRecordRsp](t.Context(), "/api/records/one")
@@ -57,7 +57,7 @@ func TestVerbsDecodeEmptyDataToZeroValue(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	got, err := cli.Post[struct{}](t.Context(), "/api/records", nil)
@@ -72,10 +72,10 @@ func TestListResultDecodesItemsTotalAndHasMore(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
-	list, err := cli.Get[client.ListResult[sampleRecordRsp]](t.Context(), "/api/records")
+	list, err := cli.Get[httpclient.ListResult[sampleRecordRsp]](t.Context(), "/api/records")
 	require.NoError(t, err)
 	require.Len(t, list.Items, 2)
 	require.Equal(t, 7, list.Total)
@@ -84,11 +84,11 @@ func TestListResultDecodesItemsTotalAndHasMore(t *testing.T) {
 }
 
 func TestBatchHelpersBuildStandardBodies(t *testing.T) {
-	items, err := json.Marshal(client.BatchItems([]sampleRecordRsp{{Name: "a"}}))
+	items, err := json.Marshal(httpclient.BatchItems([]sampleRecordRsp{{Name: "a"}}))
 	require.NoError(t, err)
 	require.JSONEq(t, `{"items":[{"name":"a","count":0}]}`, string(items))
 
-	ids, err := json.Marshal(client.BatchIDs([]string{"id1", "id2"}))
+	ids, err := json.Marshal(httpclient.BatchIDs([]string{"id1", "id2"}))
 	require.NoError(t, err)
 	require.JSONEq(t, `{"ids":["id1","id2"]}`, string(ids))
 }
@@ -101,7 +101,7 @@ func TestGetSendsNoBody(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	got, err := cli.Get[sampleRecordRsp](t.Context(), "/api/records")

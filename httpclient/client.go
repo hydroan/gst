@@ -1,4 +1,4 @@
-package client
+package httpclient
 
 import (
 	"net/http"
@@ -10,8 +10,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/circuitbreaker"
-	"github.com/hydroan/gst/internal/transport/inflight"
 )
 
 // Client is a service-level HTTP client for one gst backend: it carries the
@@ -77,7 +77,7 @@ func New(addr string, opts ...Option) (*Client, error) {
 		if err != nil {
 			return nil, errors.Wrap(err, "failed to parse the address")
 		}
-		client.breaker = circuitbreaker.New(inflight.TransportHTTP, server.Hostname(), serverPort(server))
+		client.breaker = circuitbreaker.New(metrics.TransportHTTP, server.Hostname(), serverPort(server))
 	}
 
 	return client, nil

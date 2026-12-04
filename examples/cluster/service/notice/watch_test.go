@@ -10,7 +10,7 @@ import (
 	"cluster/internal/testsupport"
 	"cluster/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -46,7 +46,7 @@ func TestWatch(t *testing.T) {
 			return postErr == nil && rsp.Watchers == 2
 		}, 10*time.Second, 50*time.Millisecond, "the two connections never were the only ones watching")
 
-		for _, stream := range []*client.ServerStream[model.NoticeWatchRsp]{first, second} {
+		for _, stream := range []*httpclient.ServerStream[model.NoticeWatchRsp]{first, second} {
 			notice, recvErr := stream.Recv()
 			require.NoError(t, recvErr)
 			require.Equal(t, "hello", notice.Text)
@@ -56,7 +56,7 @@ func TestWatch(t *testing.T) {
 	})
 
 	t.Run("without a session", func(t *testing.T) {
-		cli, err := client.New(testutil.BaseURL())
+		cli, err := httpclient.New(testutil.BaseURL())
 		require.NoError(t, err)
 
 		_, err = cli.ServerStream[model.NoticeWatchRsp](t.Context(), "/api/notices/watch", nil)

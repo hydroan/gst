@@ -6,7 +6,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -22,24 +22,24 @@ func TestSearch(t *testing.T) {
 	createTicket(t, testsupport.Login(t), "draft of someone else", model.TicketStatusOpen)
 
 	t.Run("a field of the model", func(t *testing.T) {
-		rsp, err := account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", client.WithQuery("status", model.TicketStatusOpen))
+		rsp, err := account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", httpclient.WithQuery("status", model.TicketStatusOpen))
 		require.NoError(t, err)
 		require.Equal(t, 2, rsp.Total)
 	})
 
 	t.Run("in and notin", func(t *testing.T) {
-		rsp, err := account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", client.WithQuery("status[in]", "open,closed"))
+		rsp, err := account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", httpclient.WithQuery("status[in]", "open,closed"))
 		require.NoError(t, err)
 		require.Equal(t, 3, rsp.Total)
 
-		rsp, err = account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", client.WithQuery("status[notin]", "closed"))
+		rsp, err = account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search", httpclient.WithQuery("status[notin]", "closed"))
 		require.NoError(t, err)
 		require.Equal(t, 2, rsp.Total)
 	})
 
 	t.Run("a prefix, an order and a page", func(t *testing.T) {
 		rsp, err := account.Client.Get[model.TicketSearchRsp](t.Context(), "/api/tickets/search",
-			client.WithQuery("title[startswith]", "draft"), client.WithSortBy("title desc"), client.WithPage(1, 1))
+			httpclient.WithQuery("title[startswith]", "draft"), httpclient.WithSortBy("title desc"), httpclient.WithPage(1, 1))
 		require.NoError(t, err)
 		require.Equal(t, 2, rsp.Total, "the total counts every match, not the page")
 		require.Len(t, rsp.Items, 1)

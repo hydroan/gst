@@ -26,19 +26,19 @@ import (
 // The packages the test scaffolds import, by the names the scaffolds refer
 // to them by.
 const (
-	scaffoldImportTesting  = "testing"
-	scaffoldImportStrings  = "strings"
-	scaffoldImportHTTP     = "net/http"
-	scaffoldImportClient   = "github.com/hydroan/gst/client"
-	scaffoldImportConfig   = "github.com/hydroan/gst/config"
-	scaffoldImportTestutil = "github.com/hydroan/gst/testutil"
-	scaffoldImportRequire  = "github.com/stretchr/testify/require"
+	scaffoldImportTesting    = "testing"
+	scaffoldImportStrings    = "strings"
+	scaffoldImportHTTP       = "net/http"
+	scaffoldImportHTTPClient = "github.com/hydroan/gst/httpclient"
+	scaffoldImportConfig     = "github.com/hydroan/gst/config"
+	scaffoldImportTestutil   = "github.com/hydroan/gst/testutil"
+	scaffoldImportRequire    = "github.com/stretchr/testify/require"
 )
 
 // scaffoldImportNames lists the names the imports above take in a scaffold
 // and the variables its statements declare, which a package the scaffold
 // imports for the example must not take too.
-var scaffoldImportNames = []string{"testing", "strings", "http", "client", "config", "testutil", "require", "cli", "stream", "rsp", "err", "id", "events", "event"}
+var scaffoldImportNames = []string{"testing", "strings", "http", "httpclient", "config", "testutil", "require", "cli", "stream", "rsp", "err", "id", "events", "event"}
 
 // serviceTestDoc is the part of the test scaffold's doc comment that tells
 // how the test is written, after the line naming the route.
@@ -48,8 +48,8 @@ var serviceTestDoc = []string{
 	"// TestMain starts, so the route, the service and the database are exercised",
 	"// together. A route not declared Public() goes through the auth middleware the",
 	"// project registers, which reads the credentials the client carries: a token",
-	"// set with client.WithToken, headers set with client.WithHeader, and the",
-	"// cookies earlier responses set, kept in its cookie jar. A rejection is",
+	"// set with httpclient.WithToken, headers set with httpclient.WithHeader, and",
+	"// the cookies earlier responses set, kept in its cookie jar. A rejection is",
 	"// asserted with testutil.RequireError, and rows with the testutil.Require*",
 	"// helpers.",
 }
@@ -71,7 +71,7 @@ var serviceTestDoc = []string{
 //
 //		"helloworld/model"
 //
-//		"github.com/hydroan/gst/client"
+//		"github.com/hydroan/gst/httpclient"
 //		"github.com/hydroan/gst/testutil"
 //		"github.com/stretchr/testify/require"
 //	)
@@ -82,14 +82,14 @@ var serviceTestDoc = []string{
 //	// TestMain starts, so the route, the service and the database are exercised
 //	// together. A route not declared Public() goes through the auth middleware the
 //	// project registers, which reads the credentials the client carries: a token
-//	// set with client.WithToken, headers set with client.WithHeader, and the
-//	// cookies earlier responses set, kept in its cookie jar. A rejection is
+//	// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+//	// the cookies earlier responses set, kept in its cookie jar. A rejection is
 //	// asserted with testutil.RequireError, and rows with the testutil.Require*
 //	// helpers.
 //	func TestCreate(t *testing.T) {
 //		t.Fatal("TestCreate is a scaffold: delete this line and finish the test below")
 //
-//		cli, err := client.New(testutil.BaseURL())
+//		cli, err := httpclient.New(testutil.BaseURL())
 //		require.NoError(t, err)
 //
 //		rsp, err := cli.Post[model.Record](t.Context(), "/api/records", &model.Record{})
@@ -99,13 +99,13 @@ var serviceTestDoc = []string{
 //
 // The example request of every action shape is pinned by the tests of this
 // function: an item route reads the row's id from a placeholder variable, a
-// batch route sends client.BatchItems or client.BatchIDs, a List without a
-// declared result decodes client.ListResult, Import uploads a file, Export
-// downloads the attachment and SSE consumes the stream. A Stream action is
-// opened over its WebSocket connection, through the client method of its
-// kind: for the Stream action declaring Service("watch"), Payload and
-// StreamingResult on the model Feed of the root model package, registered at
-// /api/feeds/watch, the test reads
+// batch route sends httpclient.BatchItems or httpclient.BatchIDs, a List
+// without a declared result decodes httpclient.ListResult, Import uploads a
+// file, Export downloads the attachment and SSE consumes the stream. A
+// Stream action is opened over its WebSocket connection, through the client
+// method of its kind: for the Stream action declaring Service("watch"),
+// Payload and StreamingResult on the model Feed of the root model package,
+// registered at /api/feeds/watch, the test reads
 //
 //	// TestWatch covers GET /api/feeds/watch, served by Watch in watch.go.
 //	//
@@ -113,14 +113,14 @@ var serviceTestDoc = []string{
 //	// TestMain starts, so the route, the service and the database are exercised
 //	// together. A route not declared Public() goes through the auth middleware the
 //	// project registers, which reads the credentials the client carries: a token
-//	// set with client.WithToken, headers set with client.WithHeader, and the
-//	// cookies earlier responses set, kept in its cookie jar. A rejection is
+//	// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+//	// the cookies earlier responses set, kept in its cookie jar. A rejection is
 //	// asserted with testutil.RequireError, and rows with the testutil.Require*
 //	// helpers.
 //	func TestWatch(t *testing.T) {
 //		t.Fatal("TestWatch is a scaffold: delete this line and finish the test below")
 //
-//		cli, err := client.New(testutil.BaseURL())
+//		cli, err := httpclient.New(testutil.BaseURL())
 //		require.NoError(t, err)
 //
 //		stream, err := cli.ServerStream[model.FeedEvent](t.Context(), "/api/feeds/watch", &model.FeedWatchReq{})
@@ -189,23 +189,24 @@ type serviceTestExample struct {
 // newServiceTestExample builds the example request of action on the model
 // info, registered under route: every request passes t.Context() first, an
 // item route reads the row's id from a placeholder variable, a batch route
-// sends client.BatchItems or client.BatchIDs, a List without a declared result
-// decodes client.ListResult, Import uploads a file, Export downloads the
-// attachment, SSE receives the first event of the stream, and a Stream is
-// opened through the client method of its kind, typed by the messages of its
-// sides — a server stream sends the request and reads the first answer, a
-// client stream sends a request and reads the answer with CloseAndRecv, a
-// bidirectional stream sends, reads and closes its side — all through the
-// framework client. The model package is imported when the example refers to
-// it, under an alias when its name is one the scaffold takes, and under its
-// name when the path does not tell it (see importSpecName).
+// sends httpclient.BatchItems or httpclient.BatchIDs, a List without a
+// declared result decodes httpclient.ListResult, Import uploads a file,
+// Export downloads the attachment, SSE receives the first event of the
+// stream, and a Stream is opened through the client method of its kind,
+// typed by the messages of its sides — a server stream sends the request and
+// reads the first answer, a client stream sends a request and reads the
+// answer with CloseAndRecv, a bidirectional stream sends, reads and closes
+// its side — all through the framework client. The model package is imported
+// when the example refers to it, under an alias when its name is one the
+// scaffold takes, and under its name when the path does not tell it (see
+// importSpecName).
 func newServiceTestExample(info *modelsource.Model, action *dsl.Action, route string) *serviceTestExample {
 	example := &serviceTestExample{
 		setup: []ast.Stmt{
-			define(idents("cli", "err"), call(sel(ident("client"), "New"), call(sel(ident("testutil"), "BaseURL")))),
+			define(idents("cli", "err"), call(sel(ident("httpclient"), "New"), call(sel(ident("testutil"), "BaseURL")))),
 			requireCall("NoError", ident("err")),
 		},
-		imports: map[string]string{scaffoldImportClient: ""},
+		imports: map[string]string{scaffoldImportHTTPClient: ""},
 	}
 	modelImportPath := info.ImportPath()
 	modelImportName := ResolveImportConflicts(map[string]string{modelImportPath: info.ModelPkgName}, scaffoldImportNames...)[modelImportPath]
@@ -317,15 +318,15 @@ func newServiceTestExample(info *modelsource.Model, action *dsl.Action, route st
 			if isEmptyPayload(action.Payload) {
 				rspType = valueType(action.Result)
 			} else {
-				rspType = &ast.IndexExpr{X: sel(ident("client"), "ListResult"), Index: modelType(action.Result)}
+				rspType = &ast.IndexExpr{X: sel(ident("httpclient"), "ListResult"), Index: modelType(action.Result)}
 			}
 		case apiaction.CreateMany, apiaction.UpdateMany, apiaction.PatchMany:
 			items := &ast.CompositeLit{Type: &ast.ArrayType{Elt: modelType(action.Payload)}, Elts: []ast.Expr{&ast.CompositeLit{}}}
-			args = append(args, call(sel(ident("client"), "BatchItems"), items))
+			args = append(args, call(sel(ident("httpclient"), "BatchItems"), items))
 		case apiaction.DeleteMany:
 			usesID = true
 			ids := &ast.CompositeLit{Type: &ast.ArrayType{Elt: ident("string")}, Elts: []ast.Expr{ident("id")}}
-			args = append(args, call(sel(ident("client"), "BatchIDs"), ids))
+			args = append(args, call(sel(ident("httpclient"), "BatchIDs"), ids))
 		default:
 			switch method := action.Phase.HTTPMethod(); method {
 			case http.MethodGet:

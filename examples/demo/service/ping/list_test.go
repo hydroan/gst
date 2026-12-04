@@ -6,7 +6,7 @@ import (
 	"demo/dao"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -15,7 +15,7 @@ import (
 // public, so the request carries no session, and the answer carries the
 // ticket count the component keeps.
 func TestList(t *testing.T) {
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	rsp, err := cli.Get[model.PingRsp](t.Context(), "/api/pings")

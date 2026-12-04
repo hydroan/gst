@@ -8,8 +8,8 @@ import (
 	"multitenant/model"
 	"multitenant/pb"
 
-	"github.com/hydroan/gst/client"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/module/iam"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
@@ -36,7 +36,7 @@ func TestCreate(t *testing.T) {
 	t.Run("another tenant sees nothing of it", func(t *testing.T) {
 		_, err := carol.Client.Get[model.Ticket](t.Context(), "/api/tickets/"+ticket.ID)
 		testutil.RequireError(t, err, http.StatusNotFound)
-		list, err := carol.Client.Get[client.ListResult[*model.Ticket]](t.Context(), "/api/tickets", client.WithQuery("code", "T-1"))
+		list, err := carol.Client.Get[httpclient.ListResult[*model.Ticket]](t.Context(), "/api/tickets", httpclient.WithQuery("code", "T-1"))
 		require.NoError(t, err)
 		require.Equal(t, 0, list.Total)
 		_, err = carol.Client.Delete[struct{}](t.Context(), "/api/tickets/"+ticket.ID, nil)
@@ -86,7 +86,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("over gRPC the stamp holds as well", func(t *testing.T) {
-		tickets := pb.NewTicketServiceClient(testutil.DialGRPC(t))
+		tickets := pb.NewTicketServiceClient(testutil.NewGRPCClient(t))
 		ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, iam.LoginReq{Username: "alice", Password: testsupport.Password, TenantID: "alpha"}))
 		created, err := tickets.CreateTicket(ctx, &pb.CreateTicketRequest{Ticket: &pb.Ticket{Code: "T-2", Title: "over grpc", TenantId: "beta"}})
 		require.NoError(t, err)

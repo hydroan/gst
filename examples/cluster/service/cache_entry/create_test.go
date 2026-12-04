@@ -63,7 +63,7 @@ func TestCreateCachesTheEntry(t *testing.T) {
 	})
 
 	t.Run("over gRPC", func(t *testing.T) {
-		entries := pb.NewCacheEntryServiceClient(testutil.DialGRPC(t))
+		entries := pb.NewCacheEntryServiceClient(testutil.NewGRPCClient(t))
 
 		rsp, err := entries.CreateCacheEntry(ctx, &pb.CreateCacheEntryRequest{Payload: &pb.CacheEntryReq{Key: "created-over-grpc", Value: "created-value"}})
 		require.NoError(t, err)

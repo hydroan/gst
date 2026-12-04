@@ -25,7 +25,7 @@ import (
 func TestExchange(t *testing.T) {
 	t.Run("over gRPC", func(t *testing.T) {
 		ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-		entries := pb.NewCacheEntryServiceClient(testutil.DialGRPC(t))
+		entries := pb.NewCacheEntryServiceClient(testutil.NewGRPCClient(t))
 		_, err := entries.CreateCacheEntry(ctx, &pb.CreateCacheEntryRequest{Payload: &pb.CacheEntryReq{Key: "exchanged-key", Value: "exchanged-value"}})
 		require.NoError(t, err)
 

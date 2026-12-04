@@ -48,10 +48,21 @@ const (
 
 // LabelTransport labels a series with the transport the operations it counts
 // went over: http or grpc for the requests a listener served or a client
-// sent, the kind of connection for the long-lived ones (see
-// TransportServerSentEvents). The conventions know no such attribute; the
-// framework's own metrics carry it.
+// sent, the kind of connection for the long-lived ones. The conventions know
+// no such attribute; the framework's own metrics carry it.
 const LabelTransport = "transport"
+
+// The values LabelTransport takes: the HTTP and the gRPC requests and calls,
+// a gRPC stream counted under gRPC as well, and the two kinds of connection
+// the other streams travel on, an event stream and a WebSocket connection,
+// named the way the OpenTelemetry semantic conventions name the two for
+// SignalR.
+const (
+	TransportHTTP             = "http"
+	TransportGRPC             = "grpc"
+	TransportServerSentEvents = "server_sent_events"
+	TransportWebSockets       = "web_sockets"
+)
 
 // valueOther is the value the conventions give an attribute whose value is
 // none of those they know: a method that is no method of theirs, a failure of

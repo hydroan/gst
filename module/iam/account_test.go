@@ -15,8 +15,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/authn"
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
@@ -509,7 +509,7 @@ func accountRequireLoginRejected(t *testing.T, username, password string) {
 // The reply is asserted rather than assumed: a refusal that announced what it
 // is for would let anyone tell an account that exists from one that does not
 // by failing against a guess.
-func accountRequireLoginRejectedFrom(t *testing.T, cli *client.Client, username, password string) {
+func accountRequireLoginRejectedFrom(t *testing.T, cli *httpclient.Client, username, password string) {
 	t.Helper()
 
 	_, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -1243,7 +1243,7 @@ func accountLoginRoot(t *testing.T) string {
 // accountNewClient returns a service-level client with the test user agent,
 // at a client address of its own: what it fails to log in as, and what it
 // signs up, is held against no other client of the tests.
-func accountNewClient(t *testing.T) *client.Client {
+func accountNewClient(t *testing.T) *httpclient.Client {
 	t.Helper()
 
 	return accountClientAt(t, newClientAddress())
@@ -1251,17 +1251,17 @@ func accountNewClient(t *testing.T) *client.Client {
 
 // accountClientAt returns a service-level client with the test user agent
 // that the server takes to be at address.
-func accountClientAt(t *testing.T, address string) *client.Client {
+func accountClientAt(t *testing.T, address string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL, client.WithUserAgent(accountTestUserAgent), from(address))
+	cli, err := httpclient.New(baseURL, httpclient.WithUserAgent(accountTestUserAgent), from(address))
 	require.NoError(t, err)
 	return cli
 }
 
 // accountLoginClient logs in and returns the authenticated client (the session
 // cookie lives in its jar) together with the session id for storage asserts.
-func accountLoginClient(t *testing.T, username, password string) (*client.Client, string) {
+func accountLoginClient(t *testing.T, username, password string) (*httpclient.Client, string) {
 	t.Helper()
 
 	cli := accountNewClient(t)
@@ -1282,8 +1282,8 @@ func accountLoginSessionCookieOverHTTPS(t *testing.T, username, password string)
 
 	header := http.Header{}
 	header.Set("X-Forwarded-Proto", "https")
-	cli, err := client.New(baseURL,
-		client.WithUserAgent(accountTestUserAgent), client.WithHeader(header))
+	cli, err := httpclient.New(baseURL,
+		httpclient.WithUserAgent(accountTestUserAgent), httpclient.WithHeader(header))
 	require.NoError(t, err)
 
 	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
@@ -1299,12 +1299,12 @@ func accountLoginSessionCookieOverHTTPS(t *testing.T, username, password string)
 
 // accountSessionClient returns a client presenting the given session id, for
 // cases that hold a raw session id (revoked sessions, cross-user checks).
-func accountSessionClient(t *testing.T, sessionID string) *client.Client {
+func accountSessionClient(t *testing.T, sessionID string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL,
-		client.WithUserAgent(accountTestUserAgent),
-		client.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}))
+	cli, err := httpclient.New(baseURL,
+		httpclient.WithUserAgent(accountTestUserAgent),
+		httpclient.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}))
 	require.NoError(t, err)
 	return cli
 }

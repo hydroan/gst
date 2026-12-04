@@ -1006,7 +1006,7 @@ import (
 
 	"tmpapp/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -1017,14 +1017,14 @@ import (
 // TestMain starts, so the route, the service and the database are exercised
 // together. A route not declared Public() goes through the auth middleware the
 // project registers, which reads the credentials the client carries: a token
-// set with client.WithToken, headers set with client.WithHeader, and the
-// cookies earlier responses set, kept in its cookie jar. A rejection is
+// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+// the cookies earlier responses set, kept in its cookie jar. A rejection is
 // asserted with testutil.RequireError, and rows with the testutil.Require*
 // helpers.
 func TestCreate(t *testing.T) {
 	t.Fatal("TestCreate is a scaffold: delete this line and finish the test below")
 
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[model.Record](t.Context(), "/api/records", &model.Record{})
@@ -1039,7 +1039,7 @@ import (
 
 	"tmpapp/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -1050,14 +1050,14 @@ import (
 // TestMain starts, so the route, the service and the database are exercised
 // together. A route not declared Public() goes through the auth middleware the
 // project registers, which reads the credentials the client carries: a token
-// set with client.WithToken, headers set with client.WithHeader, and the
-// cookies earlier responses set, kept in its cookie jar. A rejection is
+// set with httpclient.WithToken, headers set with httpclient.WithHeader, and
+// the cookies earlier responses set, kept in its cookie jar. A rejection is
 // asserted with testutil.RequireError, and rows with the testutil.Require*
 // helpers.
 func TestGet(t *testing.T) {
 	t.Fatal("TestGet is a scaffold: delete this line and finish the test below")
 
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	id := "the ID of a row the test seeded"

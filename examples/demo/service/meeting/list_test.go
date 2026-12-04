@@ -8,8 +8,8 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/datatypes"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -53,26 +53,26 @@ func TestList(t *testing.T) {
 	})
 
 	t.Run("tag keeps the meetings carrying it", func(t *testing.T) {
-		list, err := account.Client.Get[client.ListResult[*model.Meeting]](t.Context(), "/api/meetings", client.WithQuery("tag", "weekly"))
+		list, err := account.Client.Get[httpclient.ListResult[*model.Meeting]](t.Context(), "/api/meetings", httpclient.WithQuery("tag", "weekly"))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Equal(t, weekly.ID, list.Items[0].ID)
 
-		list, err = account.Client.Get[client.ListResult[*model.Meeting]](t.Context(), "/api/meetings", client.WithQuery("tag", "planning"))
+		list, err = account.Client.Get[httpclient.ListResult[*model.Meeting]](t.Context(), "/api/meetings", httpclient.WithQuery("tag", "planning"))
 		require.NoError(t, err)
 		require.Equal(t, 2, list.Total)
 	})
 
 	t.Run("upcoming keeps the meetings of the week ahead", func(t *testing.T) {
-		list, err := account.Client.Get[client.ListResult[*model.Meeting]](t.Context(), "/api/meetings", client.WithQuery("upcoming", true))
+		list, err := account.Client.Get[httpclient.ListResult[*model.Meeting]](t.Context(), "/api/meetings", httpclient.WithQuery("upcoming", true))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Equal(t, weekly.ID, list.Items[0].ID)
 	})
 
 	t.Run("the framework's filters compare a day", func(t *testing.T) {
-		list, err := account.Client.Get[client.ListResult[*model.Meeting]](t.Context(), "/api/meetings",
-			client.WithQuery("day[gte]", today.AddDays(29).String(), "day[lte]", today.AddDays(31).String()))
+		list, err := account.Client.Get[httpclient.ListResult[*model.Meeting]](t.Context(), "/api/meetings",
+			httpclient.WithQuery("day[gte]", today.AddDays(29).String(), "day[lte]", today.AddDays(31).String()))
 		require.NoError(t, err)
 		require.Equal(t, 1, list.Total)
 		require.Equal(t, retrospective.ID, list.Items[0].ID)

@@ -8,7 +8,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gst"
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
@@ -20,7 +20,7 @@ import (
 // client's and keeps the cause.
 func TestTakeRefusesWhenTheStoreFails(t *testing.T) {
 	useBuckets(t, failingStore{})
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, nil)
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 1, RefillEvery: time.Hour}, false, nil)
 
 	_, _, err := limiter.Take(t.Context(), t.Name())
 
@@ -40,7 +40,7 @@ func TestTakeRefusesWhenTheStoreFails(t *testing.T) {
 func TestTakeRestartsTheBucketLifetimeOnEveryRequest(t *testing.T) {
 	store := &recordingStore{buckets: make(map[string]*rate.Limiter)}
 	useBuckets(t, store)
-	limiter := New(inflight.TransportHTTP, Bucket{Capacity: 2, RefillEvery: time.Minute}, false, nil)
+	limiter := New(metrics.TransportHTTP, Bucket{Capacity: 2, RefillEvery: time.Minute}, false, nil)
 
 	for _, wantRefused := range []bool{false, false, true} {
 		_, retryAfter, err := limiter.Take(t.Context(), t.Name())
@@ -74,9 +74,9 @@ func TestAddressKey(t *testing.T) {
 // transport the limiter was built for, and no request it let through.
 func TestRejectedCountsTheRefusalsOfEachTransport(t *testing.T) {
 	bucket := Bucket{Capacity: 1, RefillEvery: time.Hour}
-	overHTTP, overGRPC := New(inflight.TransportHTTP, bucket, false, nil), New(inflight.TransportGRPC, bucket, false, nil)
+	overHTTP, overGRPC := New(metrics.TransportHTTP, bucket, false, nil), New(metrics.TransportGRPC, bucket, false, nil)
 	refused := func(transport string) float64 { return testutil.ToFloat64(rejected.WithLabelValues(transport)) }
-	httpBefore, grpcBefore := refused(inflight.TransportHTTP), refused(inflight.TransportGRPC)
+	httpBefore, grpcBefore := refused(metrics.TransportHTTP), refused(metrics.TransportGRPC)
 
 	for range 2 {
 		_, _, err := overHTTP.Take(t.Context(), t.Name())
@@ -87,8 +87,8 @@ func TestRejectedCountsTheRefusalsOfEachTransport(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	require.InDelta(t, 1, refused(inflight.TransportHTTP)-httpBefore, 0)
-	require.InDelta(t, 2, refused(inflight.TransportGRPC)-grpcBefore, 0)
+	require.InDelta(t, 1, refused(metrics.TransportHTTP)-httpBefore, 0)
+	require.InDelta(t, 2, refused(metrics.TransportGRPC)-grpcBefore, 0)
 }
 
 // useBuckets puts store behind every limiter for the rest of the test.

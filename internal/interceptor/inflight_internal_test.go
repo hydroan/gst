@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -41,7 +42,7 @@ func TestAUnaryCallPastTheLimitIsAnsweredUnavailable(t *testing.T) {
 	}, map[string]grpc.StreamDesc{"Watch": {ServerStreams: true, Handler: func(any, grpc.ServerStream) error { return nil }}})
 	conn := dial(t, start(t), nil)
 	refused := func() float64 {
-		return metricSample(t, "gst_requests_rejected_total", map[string]string{"transport": inflight.TransportGRPC}).GetCounter().GetValue()
+		return metricSample(t, "gst_requests_rejected_total", map[string]string{"transport": metrics.TransportGRPC}).GetCounter().GetValue()
 	}
 	answered := make(chan error, 1)
 	go func() { answered <- call(context.Background(), conn, "Held") }()

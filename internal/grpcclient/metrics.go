@@ -10,7 +10,6 @@ import (
 	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
-	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
@@ -66,13 +65,13 @@ func (t *timedCalls) HandleRPC(ctx context.Context, rs stats.RPCStats) {
 	}
 	fullMethod, _ := ctx.Value(methodKey{}).(string)
 	statusCode := status.Code(end.Error)
-	name := code.Code(statusCode).String() //nolint:gosec // G115: a status code is one of the protocol's seventeen; any other prints as its number.
+	name := metrics.RPCStatusCode(statusCode)
 	var errorType string
 	if statusCode != codes.OK {
 		errorType = name
 	}
 	metrics.ObserveWithExemplar(
-		callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, strings.TrimPrefix(fullMethod, "/"), name, errorType, t.server.address, t.server.port),
+		callDuration.WithLabelValues(metrics.RPCSystemNameGRPC, metrics.RPCMethod(fullMethod), name, errorType, t.server.address, t.server.port),
 		end.EndTime.Sub(end.BeginTime).Seconds(), trace.SpanContextFromContext(ctx),
 	)
 }

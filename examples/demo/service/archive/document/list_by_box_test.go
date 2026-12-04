@@ -6,7 +6,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model/archive"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -19,7 +19,7 @@ func TestListByBox(t *testing.T) {
 	createDocument(t, account, "box-a", "b.txt", "beta")
 	createDocument(t, account, "box-b", "c.txt", "gamma")
 
-	list, err := account.Client.Get[client.ListResult[archive.Document]](t.Context(), "/api/archive/boxes/box-a/documents")
+	list, err := account.Client.Get[httpclient.ListResult[archive.Document]](t.Context(), "/api/archive/boxes/box-a/documents")
 	require.NoError(t, err)
 	require.Equal(t, 2, list.Total)
 	for _, document := range list.Items {

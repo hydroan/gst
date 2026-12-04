@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,10 +23,10 @@ func TestDownloadReadsAttachment(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
-	attachment, err := cli.Download(t.Context(), "/api/records/export", client.WithQuery("_format", "csv"))
+	attachment, err := cli.Download(t.Context(), "/api/records/export", httpclient.WithQuery("_format", "csv"))
 	require.NoError(t, err)
 	require.Equal(t, "csv", gotFormat)
 	require.Equal(t, "records.csv", attachment.Name)
@@ -42,11 +42,11 @@ func TestDownloadReturnsStructuredErrorOnRejection(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	_, err = cli.Download(t.Context(), "/api/records/export")
-	var respErr *client.Error
+	var respErr *httpclient.Error
 	require.True(t, errors.As(err, &respErr))
 	require.Equal(t, http.StatusForbidden, respErr.StatusCode)
 }
@@ -82,7 +82,7 @@ func TestUploadSendsMultipartFileAndFields(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	resp, err := cli.Upload(t.Context(), "/api/records/import", "records.csv",

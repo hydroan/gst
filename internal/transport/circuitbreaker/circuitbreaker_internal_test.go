@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
@@ -19,7 +19,7 @@ import (
 func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 	t.Run("drops_none_below_five_requests", func(t *testing.T) {
 		stub(t)
-		b := New(inflight.TransportHTTP, "sample.internal", "443")
+		b := New(metrics.TransportHTTP, "sample.internal", "443")
 		for range minRequests - 1 {
 			b.MarkFailed()
 		}
@@ -28,7 +28,7 @@ func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 
 	t.Run("drops_with_the_probability_the_accepts_fall_short_by", func(t *testing.T) {
 		_, chance := stub(t)
-		b := New(inflight.TransportHTTP, "sample.internal", "443")
+		b := New(metrics.TransportHTTP, "sample.internal", "443")
 		for range minRequests {
 			b.MarkFailed()
 		}
@@ -46,7 +46,7 @@ func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 
 	t.Run("accepts_count_one_and_a_half_times", func(t *testing.T) {
 		_, chance := stub(t)
-		b := New(inflight.TransportHTTP, "sample.internal", "443")
+		b := New(metrics.TransportHTTP, "sample.internal", "443")
 		for range 6 {
 			b.MarkSuccess()
 		}
@@ -61,7 +61,7 @@ func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 		*chance = 0.09
 		require.ErrorIs(t, b.Allow(), ErrOpen)
 
-		b = New(inflight.TransportHTTP, "sample.internal", "443")
+		b = New(metrics.TransportHTTP, "sample.internal", "443")
 		for range 7 {
 			b.MarkSuccess()
 		}
@@ -76,7 +76,7 @@ func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 
 	t.Run("forgets_what_is_older_than_ten_seconds", func(t *testing.T) {
 		clock, _ := stub(t)
-		b := New(inflight.TransportHTTP, "sample.internal", "443")
+		b := New(metrics.TransportHTTP, "sample.internal", "443")
 		for range 2 * minRequests {
 			b.MarkFailed()
 		}
@@ -102,8 +102,8 @@ func TestBreakerDropsAsTheServerFailsMore(t *testing.T) {
 // not.
 func TestBreakerCountsTheCallsItDrops(t *testing.T) {
 	stub(t)
-	b := New(inflight.TransportGRPC, "sample.internal", "9090")
-	dropped := rejected.WithLabelValues(inflight.TransportGRPC, "sample.internal", "9090")
+	b := New(metrics.TransportGRPC, "sample.internal", "9090")
+	dropped := rejected.WithLabelValues(metrics.TransportGRPC, "sample.internal", "9090")
 	before := testutil.ToFloat64(dropped)
 
 	for range minRequests - 1 {
@@ -125,7 +125,7 @@ func TestBreakerCountsTheCallsItDrops(t *testing.T) {
 // report their calls at once, for the race detector to see the breaker
 // shared the way the calls of one client share it.
 func TestBreakerTakesConcurrentCalls(t *testing.T) {
-	b := New(inflight.TransportHTTP, "sample.internal", "443")
+	b := New(metrics.TransportHTTP, "sample.internal", "443")
 	var wg sync.WaitGroup
 	for worker := range 8 {
 		wg.Go(func() {

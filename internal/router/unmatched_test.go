@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/stretchr/testify/require"
@@ -27,7 +27,7 @@ import (
 // sentences are answered in the language the process answers in.
 func TestUnmatchedRequestsAnswerInTheEnvelope(t *testing.T) {
 	t.Run("a path no route serves", func(t *testing.T) {
-		cli, err := client.New(baseURL)
+		cli, err := httpclient.New(baseURL)
 		require.NoError(t, err)
 
 		_, err = cli.Do(t.Context(), http.MethodGet, "/api/there-is-no-such-route", nil)
@@ -83,7 +83,7 @@ func TestUnmatchedRequestsAnswerInTheEnvelope(t *testing.T) {
 	t.Run("in the language of the process", func(t *testing.T) {
 		require.NoError(t, i18n.SetLanguage(i18n.Chinese))
 		t.Cleanup(func() { require.NoError(t, i18n.SetLanguage(i18n.English)) })
-		cli, err := client.New(baseURL)
+		cli, err := httpclient.New(baseURL)
 		require.NoError(t, err)
 
 		_, err = cli.Do(t.Context(), http.MethodGet, "/api/there-is-no-such-route", nil)

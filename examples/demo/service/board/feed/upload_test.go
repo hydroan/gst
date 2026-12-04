@@ -7,8 +7,8 @@ import (
 	"demo/model/board"
 	pbboard "demo/pb/board"
 
-	"github.com/hydroan/gst/client"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -23,8 +23,8 @@ import (
 // set.
 func TestUpload(t *testing.T) {
 	t.Run("over gRPC", func(t *testing.T) {
-		feeds := pbboard.NewFeedServiceClient(testutil.DialGRPC(t))
-		account := testsupport.Login(t, client.WithUserAgent(iamtest.GRPCUserAgent))
+		feeds := pbboard.NewFeedServiceClient(testutil.NewGRPCClient(t))
+		account := testsupport.Login(t, httpclient.WithUserAgent(iamtest.GRPCUserAgent))
 
 		stream, err := feeds.UploadFeed(gstgrpc.WithBearer(t.Context(), account.SessionID))
 		require.NoError(t, err)

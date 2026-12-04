@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/websocket"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -53,15 +53,15 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 		}
 	}))
 	srv.Start()
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
-	hurried, err := client.New(srv.URL, client.WithTimeout(50*time.Millisecond))
+	hurried, err := httpclient.New(srv.URL, httpclient.WithTimeout(50*time.Millisecond))
 	require.NoError(t, err)
 	// A server that is gone answers no request sent to its address.
 	gone := httptest.NewServer(http.NotFoundHandler())
 	goneURL := gone.URL
 	gone.Close()
-	nobody, err := client.New(goneURL)
+	nobody, err := httpclient.New(goneURL)
 	require.NoError(t, err)
 
 	before := requestsTimed(t, srv.URL)
@@ -108,7 +108,7 @@ func TestRequestsAreTimedInTheRequestDuration(t *testing.T) {
 
 	t.Run("the_headers_of_the_answer_end_the_timing", func(t *testing.T) {
 		answered := added()["GET|200||1.1"]
-		var events *client.EventStream
+		var events *httpclient.EventStream
 		events, err = cli.SSE(t.Context(), http.MethodGet, "/api/samples/events", nil)
 		require.NoError(t, err)
 		defer events.Close()
@@ -162,7 +162,7 @@ func TestTheHandshakeOfAStreamIsTimedInTheRequestDuration(t *testing.T) {
 		conn.Close(nil)
 	}))
 	srv.Start()
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 	before := requestsTimed(t, srv.URL)
 

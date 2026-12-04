@@ -12,8 +12,8 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamsession "github.com/hydroan/gst/internal/modulemodel/iam/session"
@@ -245,7 +245,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 
 		require.Len(t, list.Items, 2)
@@ -290,7 +290,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		_, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account disabled")
 	})
 
@@ -301,7 +301,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, sessionID)
 
-		_, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		_, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusForbidden, "account locked")
 	})
 
@@ -319,7 +319,7 @@ func TestSessionList(t *testing.T) {
 
 		cli := sessionClient(t, currentSessionID)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 
 		require.Len(t, list.Items, 1)
@@ -473,7 +473,7 @@ func TestSessionRejectionsAnswerInTheEnvelope(t *testing.T) {
 	}
 
 	t.Run("no cookie", func(t *testing.T) {
-		cli, err := client.New(baseURL)
+		cli, err := httpclient.New(baseURL)
 		require.NoError(t, err)
 
 		_, err = cli.Get[modeliamsession.CurrentGetRsp](t.Context(), currentPath)
@@ -508,10 +508,10 @@ func TestSessionRejectionsAnswerInTheEnvelope(t *testing.T) {
 		account := newSessionTestAccount(t)
 		sessionID := loginSession(t, account.Username, account.Password)
 
-		cli, err := client.New(
+		cli, err := httpclient.New(
 			baseURL,
-			client.WithUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
-			client.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}),
+			httpclient.WithUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
+			httpclient.WithCookie(&http.Cookie{Name: "session_id", Value: sessionID}),
 		)
 		require.NoError(t, err)
 
@@ -537,7 +537,7 @@ func TestSessionMiddlewareCarriesRequestMetadata(t *testing.T) {
 	sessionID := loginSession(t, account.Username, account.Password)
 
 	rsp, err := sessionClient(t, sessionID).Get[requestMetadataProbeRsp](t.Context(),
-		requestMetadataProbePath, client.WithQuery("limit", 10),
+		requestMetadataProbePath, httpclient.WithQuery("limit", 10),
 	)
 	require.NoError(t, err)
 
@@ -616,7 +616,7 @@ func TestAdminSessionList(t *testing.T) {
 		cli := sessionClient(t, adminSessionID)
 
 		rsp, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath,
-			client.WithQuery("online_within", "5m"))
+			httpclient.WithQuery("online_within", "5m"))
 		require.NoError(t, err)
 
 		userMap := make(map[string]modeliamsession.AdminSessionOwnerView, len(rsp.Items))
@@ -635,7 +635,7 @@ func TestAdminSessionList(t *testing.T) {
 		cli := sessionClient(t, adminSessionID)
 
 		_, err := cli.Get[modeliamsession.AdminSessionListRsp](t.Context(), adminSessionsPath,
-			client.WithQuery("online_within", "bad"))
+			httpclient.WithQuery("online_within", "bad"))
 		testutil.RequireError(t, err, http.StatusBadRequest)
 	})
 
@@ -810,7 +810,7 @@ func TestAdminUserSessionList(t *testing.T) {
 		cli := sessionClient(t, adminSessionID)
 
 		rsp, err := cli.Get[modeliamsession.AdminUserSessionListRsp](t.Context(), adminUserSessionsPath(targetAccount.UserID),
-			client.WithQuery("online_within", "5m"))
+			httpclient.WithQuery("online_within", "5m"))
 		require.NoError(t, err)
 		require.Equal(t, targetAccount.UserID, rsp.User.UserID)
 		require.Equal(t, targetAccount.Username, rsp.User.Username)
@@ -986,7 +986,7 @@ func TestSessionDelete(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1012,7 +1012,7 @@ func TestSessionDelete(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1076,7 +1076,7 @@ func TestSessionDeleteOthers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1100,7 +1100,7 @@ func TestSessionDeleteOthers(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, modeliamsession.SessionDeleteRsp{}, *rsp)
 
-		list, err := cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		require.NoError(t, err)
 		require.Len(t, list.Items, 1)
 		require.Equal(t, 1, list.Total)
@@ -1131,7 +1131,7 @@ func TestSessionDeleteAll(t *testing.T) {
 		requireUserSessionNotContains(t, account.UserID, currentSessionID)
 		requireUserSessionNotContains(t, account.UserID, otherSessionID)
 
-		_, err = cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		_, err = cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 
@@ -1157,7 +1157,7 @@ func TestSessionDeleteAll(t *testing.T) {
 		requireUserSessionNotContains(t, account.UserID, currentSessionID)
 		requireUserSessionNotContains(t, account.UserID, staleSessionID)
 
-		_, err = cli.Get[client.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
+		_, err = cli.Get[httpclient.ListResult[modeliamsession.SessionView]](t.Context(), sessionsPath)
 		testutil.RequireError(t, err, http.StatusUnauthorized)
 	})
 }
@@ -1298,7 +1298,7 @@ func newSessionTestAccount(t *testing.T) sessionTestAccount {
 	username := fmt.Sprintf("session_%d", time.Now().UnixNano())
 	password := "12345678"
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
@@ -1330,10 +1330,10 @@ func sessionLoginRoot(t *testing.T) string {
 	return sessionID
 }
 
-func loginSession(t *testing.T, username, password string, options ...client.Option) string {
+func loginSession(t *testing.T, username, password string, options ...httpclient.Option) string {
 	t.Helper()
 
-	cli, err := client.New(baseURL, options...)
+	cli, err := httpclient.New(baseURL, options...)
 	require.NoError(t, err)
 
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{

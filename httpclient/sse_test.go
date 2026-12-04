@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/sse"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +28,7 @@ func TestSSEDeliversEventsInOrder(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodPost, "/api/records/stream", nil)
@@ -115,7 +115,7 @@ func TestSSEParsesPerSpec(t *testing.T) {
 			}))
 			srv.Start()
 
-			cli, err := client.New(srv.URL)
+			cli, err := httpclient.New(srv.URL)
 			require.NoError(t, err)
 
 			events, err := cli.SSE(t.Context(), http.MethodGet, "/api/records/stream", nil)
@@ -136,12 +136,12 @@ func TestSSESurfacesEnvelopeRejection(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodPost, "/api/records/stream", nil)
 	require.Nil(t, events)
-	var respErr *client.Error
+	var respErr *httpclient.Error
 	require.ErrorAs(t, err, &respErr)
 	require.Equal(t, http.StatusForbidden, respErr.StatusCode)
 	require.Equal(t, "permission denied", respErr.Msg)
@@ -156,7 +156,7 @@ func TestSSEAnswersNoEventForAJSONSuccess(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodGet, "/api/records/stream", nil)
@@ -172,7 +172,7 @@ func TestSSEEndsWhenContextEnds(t *testing.T) {
 	srv := httptest.NewTestServer(t, http.HandlerFunc(endlessEvents))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -197,7 +197,7 @@ func TestEventStreamCloseEndsTheStream(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodGet, "/api/records/stream", nil)
@@ -231,7 +231,7 @@ func endlessEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // drain returns the events of the stream up to its end.
-func drain(t *testing.T, events *client.EventStream) []sse.Event {
+func drain(t *testing.T, events *httpclient.EventStream) []sse.Event {
 	t.Helper()
 
 	var got []sse.Event

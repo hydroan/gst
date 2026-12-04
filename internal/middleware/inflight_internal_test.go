@@ -11,7 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 )
@@ -82,7 +82,7 @@ func TestInFlightLimitHoldsTheAPIRoutesToTheSlots(t *testing.T) {
 				continue
 			}
 			for _, series := range family.GetMetric() {
-				if series.GetLabel()[0].GetValue() == inflight.TransportHTTP {
+				if series.GetLabel()[0].GetValue() == metrics.TransportHTTP {
 					return series.GetCounter().GetValue()
 				}
 			}

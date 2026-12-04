@@ -1,4 +1,4 @@
-package client_test
+package httpclient_test
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/execctx"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -38,11 +38,11 @@ func TestDoParsesSuccessEnvelope(t *testing.T) {
 	srv, captured := newEnvelopeServer(t, http.StatusOK,
 		`{"msg":"success","data":{"name":"sample"},"trace_id":"trace-1"}`)
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	resp, err := cli.Do(t.Context(), http.MethodPost, "/api/records", map[string]string{"name": "sample"},
-		client.WithQuery("kind", "sample"), client.WithPage(1, 10))
+		httpclient.WithQuery("kind", "sample"), httpclient.WithPage(1, 10))
 	require.NoError(t, err)
 	require.Equal(t, "trace-1", resp.TraceID)
 	require.JSONEq(t, `{"name":"sample"}`, string(resp.Data))
@@ -57,11 +57,11 @@ func TestDoReturnsStructuredErrorOnRejection(t *testing.T) {
 	srv, _ := newEnvelopeServer(t, http.StatusForbidden,
 		`{"msg":"permission denied","trace_id":"trace-2"}`)
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	_, err = cli.Do(t.Context(), http.MethodGet, "/api/records", nil)
-	var respErr *client.Error
+	var respErr *httpclient.Error
 	require.True(t, errors.As(err, &respErr), "error: %v", err)
 	require.Equal(t, http.StatusForbidden, respErr.StatusCode)
 	require.Equal(t, "permission denied", respErr.Msg)
@@ -78,14 +78,14 @@ func TestDoReturnsTheFieldsARejectionNames(t *testing.T) {
 	srv, _ := newEnvelopeServer(t, http.StatusBadRequest,
 		`{"data":null,"msg":"name is a required field; invalid value","trace_id":"trace-3","error":{"field_violations":[{"field":"name","description":"name is a required field"},{"field":"items[1].rank","description":"300 is out of range"}]}}`)
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	_, err = cli.Do(t.Context(), http.MethodPost, "/api/records", nil)
-	var respErr *client.Error
+	var respErr *httpclient.Error
 	require.True(t, errors.As(err, &respErr), "error: %v", err)
 	require.Equal(t, http.StatusBadRequest, respErr.StatusCode)
-	require.Equal(t, []client.FieldViolation{
+	require.Equal(t, []httpclient.FieldViolation{
 		{Field: "name", Description: "name is a required field"},
 		{Field: "items[1].rank", Description: "300 is out of range"},
 	}, respErr.FieldViolations)
@@ -107,7 +107,7 @@ func TestClientKeepsSessionCookieAcrossRequests(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	resp, err := cli.Do(t.Context(), http.MethodPost, "/api/enter", nil)
@@ -124,7 +124,7 @@ func TestWithHeaderMergesIntoDefaultHeaders(t *testing.T) {
 
 	header := http.Header{}
 	header.Set("X-Forwarded-Proto", "https")
-	cli, err := client.New(srv.URL, client.WithHeader(header))
+	cli, err := httpclient.New(srv.URL, httpclient.WithHeader(header))
 	require.NoError(t, err)
 
 	_, err = cli.Do(t.Context(), http.MethodGet, "/api/records", nil)
@@ -137,7 +137,7 @@ func TestWithHeaderMergesIntoDefaultHeaders(t *testing.T) {
 func TestWithTokenSendsABearerAuthorization(t *testing.T) {
 	srv, captured := newEnvelopeServer(t, http.StatusOK, `{"msg":"success"}`)
 
-	cli, err := client.New(srv.URL, client.WithToken("sample-token"))
+	cli, err := httpclient.New(srv.URL, httpclient.WithToken("sample-token"))
 	require.NoError(t, err)
 
 	_, err = cli.Do(t.Context(), http.MethodGet, "/api/records", nil)
@@ -155,7 +155,7 @@ func TestDoEndsWhenContextEnds(t *testing.T) {
 	}))
 	srv.Start()
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -167,7 +167,7 @@ func TestDoEndsWhenContextEnds(t *testing.T) {
 }
 
 func TestDoRefusesNilContext(t *testing.T) {
-	cli, err := client.New("http://127.0.0.1:1")
+	cli, err := httpclient.New("http://127.0.0.1:1")
 	require.NoError(t, err)
 
 	var ctx context.Context
@@ -178,7 +178,7 @@ func TestDoRefusesNilContext(t *testing.T) {
 func TestRequestCarriesTraceOfContext(t *testing.T) {
 	srv, captured := newEnvelopeServer(t, http.StatusOK, `{"msg":"success"}`)
 
-	cli, err := client.New(srv.URL)
+	cli, err := httpclient.New(srv.URL)
 	require.NoError(t, err)
 
 	t.Run("the trace id stamped on the context", func(t *testing.T) {

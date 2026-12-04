@@ -8,7 +8,7 @@ import (
 	pbboard "demo/pb/board"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -22,7 +22,7 @@ func TestWatch(t *testing.T) {
 	want := []string{"news #1", "news #2", "news #3"}
 
 	t.Run("over gRPC", func(t *testing.T) {
-		feeds := pbboard.NewFeedServiceClient(testutil.DialGRPC(t))
+		feeds := pbboard.NewFeedServiceClient(testutil.NewGRPCClient(t))
 
 		stream, err := feeds.WatchFeed(t.Context(), &pbboard.WatchFeedRequest{Payload: &pbboard.FeedWatchReq{Topic: "news"}})
 		require.NoError(t, err)
@@ -42,7 +42,7 @@ func TestWatch(t *testing.T) {
 	})
 
 	t.Run("over WebSocket", func(t *testing.T) {
-		cli, err := client.New(testutil.BaseURL())
+		cli, err := httpclient.New(testutil.BaseURL())
 		require.NoError(t, err)
 
 		stream, err := cli.ServerStream[board.FeedWatchRsp](t.Context(), "/api/board/feeds/watch", &board.FeedWatchReq{Topic: "news"})

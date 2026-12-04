@@ -11,9 +11,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/requestctx"
 	"github.com/hydroan/gst/internal/response"
-	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/hydroan/gst/internal/transport/ratelimit"
 )
 
@@ -76,7 +76,7 @@ func RateLimiter(bucket Bucket, opts ...Option) gin.HandlerFunc {
 	if keyFunc == nil {
 		keyFunc = requestctx.GinClientIP
 	}
-	limiter := ratelimit.New(inflight.TransportHTTP, bucket, conf.keyFunc == nil, conf.redisName)
+	limiter := ratelimit.New(metrics.TransportHTTP, bucket, conf.keyFunc == nil, conf.redisName)
 	limit := strconv.Itoa(bucket.Capacity)
 
 	return func(c *gin.Context) {

@@ -24,10 +24,10 @@ import (
 	_ "cluster/service"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -67,7 +67,7 @@ func TestCreateRunsOnceAtATime(t *testing.T) {
 
 	ran, refused := 0, 0
 	for err := range results {
-		var refusal *client.Error
+		var refusal *httpclient.Error
 		switch {
 		case err == nil:
 			ran++
@@ -98,7 +98,7 @@ func TestCreateRunsOnceAtATime(t *testing.T) {
 // then list over the ListRun rpc, every one marked ended.
 func TestCreateOverGRPCRunsOnceAtATime(t *testing.T) {
 	ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-	rebuilds := pb.NewRebuildServiceClient(testutil.DialGRPC(t))
+	rebuilds := pb.NewRebuildServiceClient(testutil.NewGRPCClient(t))
 
 	results := make(chan error, 2)
 	var wg sync.WaitGroup
@@ -125,7 +125,7 @@ func TestCreateOverGRPCRunsOnceAtATime(t *testing.T) {
 	require.Equal(t, 1, ran, "exactly one of two concurrent rebuilds runs")
 	require.Equal(t, 1, refused, "the other is refused at once with Aborted")
 
-	runs, err := pb.NewRunServiceClient(testutil.DialGRPC(t)).ListRun(ctx, &pb.ListRunRequest{
+	runs, err := pb.NewRunServiceClient(testutil.NewGRPCClient(t)).ListRun(ctx, &pb.ListRunRequest{
 		Filters: []*pb.ListRunRequest_Filter{{Field: "kind", Values: []string{"lock"}}},
 		SortBy:  []string{"created_at desc"},
 	})

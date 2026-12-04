@@ -9,8 +9,8 @@ import (
 	pbboard "demo/pb/board"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
 	gstgrpc "github.com/hydroan/gst/grpc"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -22,9 +22,9 @@ import (
 // over HTTP it is a WebSocket connection.
 func TestChat(t *testing.T) {
 	t.Run("over gRPC", func(t *testing.T) {
-		feeds := pbboard.NewFeedServiceClient(testutil.DialGRPC(t))
+		feeds := pbboard.NewFeedServiceClient(testutil.NewGRPCClient(t))
 
-		stream, err := feeds.ChatFeed(gstgrpc.WithBearer(t.Context(), testsupport.Login(t, client.WithUserAgent(iamtest.GRPCUserAgent)).SessionID))
+		stream, err := feeds.ChatFeed(gstgrpc.WithBearer(t.Context(), testsupport.Login(t, httpclient.WithUserAgent(iamtest.GRPCUserAgent)).SessionID))
 		require.NoError(t, err)
 		for seq, body := range []string{"hello", "again"} {
 			require.NoError(t, stream.Send(&pbboard.ChatFeedRequest{Payload: &pbboard.FeedEvent{Seq: int64(seq + 1), Body: body}}))

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/internal/transport/inflight"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/ratelimit"
 	"github.com/stretchr/testify/require"
 )
@@ -25,7 +25,7 @@ const century = 100 * 365 * 24 * time.Hour
 // holds a token again, the refill interval less the time since the bucket
 // ran out.
 func TestTakeAllowsTheBurstThenRefusesAndSaysHowLong(t *testing.T) {
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, nil)
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, nil)
 
 	remaining, retryAfter, err := limiter.Take(t.Context(), t.Name())
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestTakeAllowsTheBurstThenRefusesAndSaysHowLong(t *testing.T) {
 // before that names no more than the interval.
 func TestTakeRefillsOneTokenPerInterval(t *testing.T) {
 	const refill = 50 * time.Millisecond
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: refill}, false, nil)
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: refill}, false, nil)
 
 	_, retryAfter, err := limiter.Take(t.Context(), t.Name())
 	require.NoError(t, err)
@@ -71,8 +71,8 @@ func TestTakeRefillsOneTokenPerInterval(t *testing.T) {
 // API and a strict one for a sensitive path, each spend their own burst under
 // their own parameters instead of sharing whichever bucket was built first.
 func TestTakeKeepsABucketPerKeyAndPerLimiter(t *testing.T) {
-	strict := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}, false, nil)
-	generous := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, nil)
+	strict := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}, false, nil)
+	generous := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: slowRefill}, false, nil)
 	refused := func(limiter *ratelimit.Limiter, key string) bool {
 		_, retryAfter, err := limiter.Take(t.Context(), key)
 		require.NoError(t, err)
@@ -96,7 +96,7 @@ func TestTakeKeepsABucketPerKeyAndPerLimiter(t *testing.T) {
 // full bucket of its own and be let through.
 func TestTakeAdmitsExactlyTheBurstOfRequestsArrivingAtOnce(t *testing.T) {
 	const capacity, callers, rounds = 5, 200, 40
-	limiter := ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: capacity, RefillEvery: slowRefill}, false, nil)
+	limiter := ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: capacity, RefillEvery: slowRefill}, false, nil)
 
 	for round := range rounds {
 		key := t.Name() + string(rune('a'+round))
@@ -125,8 +125,8 @@ func TestTakeAdmitsExactlyTheBurstOfRequestsArrivingAtOnce(t *testing.T) {
 // an address like any key.
 func TestTakeHoldsAClientAddressByItsNetwork(t *testing.T) {
 	bucket := ratelimit.Bucket{Capacity: 1, RefillEvery: slowRefill}
-	byAddress := ratelimit.New(inflight.TransportHTTP, bucket, true, nil)
-	byKey := ratelimit.New(inflight.TransportHTTP, bucket, false, nil)
+	byAddress := ratelimit.New(metrics.TransportHTTP, bucket, true, nil)
+	byKey := ratelimit.New(metrics.TransportHTTP, bucket, false, nil)
 	refused := func(limiter *ratelimit.Limiter, key string) bool {
 		_, retryAfter, err := limiter.Take(t.Context(), key)
 		require.NoError(t, err)
@@ -172,11 +172,11 @@ func TestNewPanicsOnABucketThatCannotBeHonored(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			require.PanicsWithError(t, tc.want, func() { ratelimit.New(inflight.TransportHTTP, tc.bucket, false, nil) })
+			require.PanicsWithError(t, tc.want, func() { ratelimit.New(metrics.TransportHTTP, tc.bucket, false, nil) })
 		})
 	}
 
 	require.NotPanics(t, func() {
-		ratelimit.New(inflight.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: century / 2}, false, nil)
+		ratelimit.New(metrics.TransportHTTP, ratelimit.Bucket{Capacity: 2, RefillEvery: century / 2}, false, nil)
 	})
 }

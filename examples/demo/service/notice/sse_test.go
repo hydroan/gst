@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +14,7 @@ import (
 // TestSSE covers GET /api/notices, served by Streamer in sse.go: the stream
 // carries as many events as NOTICE_COUNT, two in TestMain, then ends.
 func TestSSE(t *testing.T) {
-	cli, err := client.New(testutil.BaseURL())
+	cli, err := httpclient.New(testutil.BaseURL())
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodGet, "/api/notices", nil)

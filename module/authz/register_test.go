@@ -14,9 +14,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/interceptor"
 	"github.com/hydroan/gst/internal/gst"
 	modelauthz "github.com/hydroan/gst/internal/modulemodel/authz"
@@ -71,8 +71,8 @@ func newClientAddress() string {
 // from has the server take the client to be at address: the server of the
 // tests trusts its loopback peers to name the client they forward for (see
 // TestMain).
-func from(address string) client.Option {
-	return client.WithHeader(http.Header{"X-Forwarded-For": {address}})
+func from(address string) httpclient.Option {
+	return httpclient.WithHeader(http.Header{"X-Forwarded-For": {address}})
 }
 
 func TestMain(m *testing.M) {
@@ -199,7 +199,7 @@ func TestAuthzMenu(t *testing.T) {
 		var menuID string
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -267,8 +267,8 @@ func TestAuthzMenu(t *testing.T) {
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath,
-				client.WithExpand("Children,Parent", 1))
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath,
+				httpclient.WithExpand("Children,Parent", 1))
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -292,7 +292,7 @@ func TestAuthzMenu(t *testing.T) {
 				}
 			})
 
-			rsp, err := cli.Get[modelauthz.Menu](t.Context(), menuPath+"/"+menuID, client.WithExpand("Children", 3))
+			rsp, err := cli.Get[modelauthz.Menu](t.Context(), menuPath+"/"+menuID, httpclient.WithExpand("Children", 3))
 			require.NoError(t, err)
 			require.Len(t, rsp.Children, 1)
 			require.Equal(t, childID, rsp.Children[0].ID)
@@ -387,7 +387,7 @@ func TestAuthzMenu(t *testing.T) {
 			}))
 
 			userMenuCli := authzSessionClient(t, userSessionID)
-			list, err := userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
+			list, err := userMenuCli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireNoMenu(t, list.Items, unreachedMenuID)
 		})
@@ -427,13 +427,13 @@ func TestAuthzMenu(t *testing.T) {
 			authzBindTenantRole(t, tenantB, tenantUserID, tenantBRoleID)
 
 			userMenuCli := authzTenantClient(t, tenantUserSessionID, tenantA)
-			list, err := userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
+			list, err := userMenuCli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireMenu(t, list.Items, tenantAMenuID)
 			requireNoMenu(t, list.Items, tenantBMenuID)
 
 			userMenuCli = authzTenantClient(t, tenantUserSessionID, tenantB)
-			list, err = userMenuCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
+			list, err = userMenuCli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 			require.NoError(t, err)
 			requireMenu(t, list.Items, tenantBMenuID)
 			requireNoMenu(t, list.Items, tenantAMenuID)
@@ -462,7 +462,7 @@ func TestAuthzRole(t *testing.T) {
 		roleMenuID := roleMenu.ID
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -618,7 +618,7 @@ func TestAuthzRole(t *testing.T) {
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -653,7 +653,7 @@ func TestAuthzRoleBinding(t *testing.T) {
 		roleID = role.ID
 
 		t.Run("list", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -684,7 +684,7 @@ func TestAuthzRoleBinding(t *testing.T) {
 		})
 
 		t.Run("list_expand", func(t *testing.T) {
-			list, err := cli.Get[client.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
+			list, err := cli.Get[httpclient.ListResult[*modelauthz.RoleBinding]](t.Context(), roleBindingPath)
 			require.NoError(t, err)
 			require.NotNil(t, list.Items)
 			require.GreaterOrEqual(t, list.Total, 0)
@@ -801,7 +801,7 @@ func TestIAMAdminUserTenantListGet(t *testing.T) {
 	cli := authzTenantClient(t, adminSessionID, tenantA)
 
 	t.Run("list_tenant_users", func(t *testing.T) {
-		list, err := cli.Get[client.ListResult[modeliamuser.AdminUserView]](t.Context(), userAdminPath)
+		list, err := cli.Get[httpclient.ListResult[modeliamuser.AdminUserView]](t.Context(), userAdminPath)
 		require.NoError(t, err)
 		require.Positive(t, list.Total)
 		requireAdminUserView(t, list.Items, adminUserID)
@@ -868,7 +868,7 @@ func TestIAMLoginRejectsTenantOutsideMembership(t *testing.T) {
 	password := "12345678"
 	authzSignupUser(t, username, password)
 
-	cli, err := client.New(baseURL, client.WithUserAgent(tenantUserAgent))
+	cli, err := httpclient.New(baseURL, httpclient.WithUserAgent(tenantUserAgent))
 	require.NoError(t, err)
 
 	_, err = cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -881,7 +881,7 @@ func TestIAMLoginRejectsTenantOutsideMembership(t *testing.T) {
 
 func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 	t.Run("login_reports_system_root", func(t *testing.T) {
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 
 		rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -897,7 +897,7 @@ func TestIAMPrincipalReportsSystemRoot(t *testing.T) {
 		password := "12345678"
 		authzSignupUser(t, username, password)
 
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 
 		rsp, err := cli.Post[modeliamaccount.LoginRsp](t.Context(), loginPath, modeliamaccount.LoginReq{
@@ -976,7 +976,7 @@ func authzSignupAndLoginUserWithUserAgent(t *testing.T, username, password, user
 func authzSignupUser(t *testing.T, username, password string) string {
 	t.Helper()
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   username,
@@ -1003,11 +1003,11 @@ func loginSessionIDFromCookie(t *testing.T, reqPayload modeliamaccount.LoginReq)
 func loginSessionIDFromCookieWithUserAgent(t *testing.T, reqPayload modeliamaccount.LoginReq, userAgent string) string {
 	t.Helper()
 
-	options := make([]client.Option, 0, 1)
+	options := make([]httpclient.Option, 0, 1)
 	if userAgent != "" {
-		options = append(options, client.WithUserAgent(userAgent))
+		options = append(options, httpclient.WithUserAgent(userAgent))
 	}
-	cli, err := client.New(baseURL, options...)
+	cli, err := httpclient.New(baseURL, options...)
 	require.NoError(t, err)
 
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, reqPayload)
@@ -1032,10 +1032,10 @@ func loginSessionIDFromCookieWithUserAgent(t *testing.T, reqPayload modeliamacco
 }
 
 // authzSessionClient returns a client that presents the given session id.
-func authzSessionClient(t *testing.T, sessionID string) *client.Client {
+func authzSessionClient(t *testing.T, sessionID string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL, client.WithCookie(&http.Cookie{
+	cli, err := httpclient.New(baseURL, httpclient.WithCookie(&http.Cookie{
 		Name:  "session_id",
 		Value: sessionID,
 	}))
@@ -1045,16 +1045,16 @@ func authzSessionClient(t *testing.T, sessionID string) *client.Client {
 
 // authzTenantClient returns a client that presents the given session id and
 // resolves into the given tenant through the tenant header.
-func authzTenantClient(t *testing.T, sessionID, tenantID string) *client.Client {
+func authzTenantClient(t *testing.T, sessionID, tenantID string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(
+	cli, err := httpclient.New(
 		baseURL,
-		client.WithHeader(http.Header{
+		httpclient.WithHeader(http.Header{
 			tenantHeader: []string{tenantID},
 		}),
-		client.WithUserAgent(tenantUserAgent),
-		client.WithCookie(&http.Cookie{
+		httpclient.WithUserAgent(tenantUserAgent),
+		httpclient.WithCookie(&http.Cookie{
 			Name:  "session_id",
 			Value: sessionID,
 		}),
@@ -1144,7 +1144,7 @@ func TestAuthzRoleBindingAppointsTheBuiltInAdministrator(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, menu.ID)
 
-	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	// The root subject acts across tenants, so the binding names its tenant.
@@ -1157,23 +1157,23 @@ func TestAuthzRoleBindingAppointsTheBuiltInAdministrator(t *testing.T) {
 	require.EqualValues(t, tenantID, binding.TenantID)
 	requireGroupingRule(t, userID, rbac.RoleAdmin, tenantID)
 
-	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	require.NoError(t, err, "the administrator reaches every route of the tenant")
 	decision, err := rbac.RBAC().Authorize(context.Background(), tenantID, userID, rolePath, http.MethodGet)
 	require.NoError(t, err)
 	require.Equal(t, rbac.GrantSourceTenantAdmin, decision.Source)
 
-	menus, err := userCli.Get[client.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
+	menus, err := userCli.Get[httpclient.ListResult[*modelauthz.Menu]](t.Context(), menuPath)
 	require.NoError(t, err)
 	requireMenu(t, menus.Items, menu.ID)
 
 	_, err = authzTenantClient(t, userSessionID, authzTestUsername("tenant_admin_elsewhere")).
-		Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+		Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 
 	_, err = rootCli.Delete[struct{}](t.Context(), roleBindingPath+"/"+binding.ID, nil)
 	require.NoError(t, err)
-	_, err = userCli.Get[client.ListResult[*modelauthz.Role]](t.Context(), rolePath)
+	_, err = userCli.Get[httpclient.ListResult[*modelauthz.Role]](t.Context(), rolePath)
 	testutil.RequireError(t, err, http.StatusForbidden, "permission denied")
 }
 
@@ -1251,7 +1251,7 @@ func listAuthzRules(t *testing.T, ptype, v0, v1, v2, v3, v4 string) []*modelauth
 // not a failure of the server.
 func requireRefusedAsInvalid(t *testing.T, err error) {
 	t.Helper()
-	var refused *client.Error
+	var refused *httpclient.Error
 	require.ErrorAs(t, err, &refused)
 	require.Equal(t, http.StatusBadRequest, refused.StatusCode, refused.Msg)
 }

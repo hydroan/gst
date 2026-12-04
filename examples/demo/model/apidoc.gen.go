@@ -33,7 +33,7 @@ func init() {
 		Comment: "MeetingOptions is how a meeting is held.",
 	})
 	apidoc.Register("demo/model", "Notice", apidoc.StructDoc{
-		Comment: "Notice is a notice pushed to whoever is listening, as a stream of\nserver-sent events: a long-lived GET response a\nbrowser reads through an EventSource, or a Go program through the SSE\nmethod of client.Client. SSE always delegates to service code, which opens\nthe stream and decides what to send; how many events a stream carries here\nis configuration, see configx.Notice. GET /api/notices.",
+		Comment: "Notice is a notice pushed to whoever is listening, as a stream of\nserver-sent events: a long-lived GET response a\nbrowser reads through an EventSource, or a Go program through the SSE\nmethod of httpclient.Client. SSE always delegates to service code, which\nopens the stream and decides what to send; how many events a stream carries\nhere is configuration, see configx.Notice. GET /api/notices.",
 	})
 	apidoc.Register("demo/model", "Ping", apidoc.StructDoc{
 		Comment: "Ping answers whether the service is up. It is the smallest model there\nis: an action with no table behind it, answered by service code, open to\nanyone. GET /api/pings.",

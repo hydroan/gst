@@ -36,7 +36,7 @@ func TestWatch(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
-		steps := pb.NewCounterStepServiceClient(testutil.DialGRPC(t))
+		steps := pb.NewCounterStepServiceClient(testutil.NewGRPCClient(t))
 		stream, err := steps.WatchCounterStep(ctx, &pb.WatchCounterStepRequest{Payload: &pb.CounterStepWatchReq{After: base}})
 		require.NoError(t, err)
 		requireWatch(t, base, func() (int64, error) {
@@ -83,7 +83,7 @@ func TestList(t *testing.T) {
 		require.NoError(t, database.Database[*model.CounterStep](context.Background()).Create(&model.CounterStep{Seq: seq, Tenure: "list-test", Replica: "list-test"}))
 	}
 
-	steps := pb.NewCounterStepServiceClient(testutil.DialGRPC(t))
+	steps := pb.NewCounterStepServiceClient(testutil.NewGRPCClient(t))
 	rsp, err := steps.ListCounterStep(ctx, &pb.ListCounterStepRequest{
 		Filters: []*pb.ListCounterStepRequest_Filter{{Field: "tenure", Values: []string{"list-test"}}},
 		SortBy:  []string{"seq desc"},

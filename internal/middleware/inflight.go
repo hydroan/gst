@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/response"
 	"github.com/hydroan/gst/internal/transport/inflight"
 )
@@ -40,7 +41,7 @@ func inFlightLimit() gin.HandlerFunc {
 		if isStreamingRequest(c) {
 			return
 		}
-		if !inflight.TryAcquire(inflight.TransportHTTP) {
+		if !inflight.TryAcquire(metrics.TransportHTTP) {
 			c.Header(headerRetryAfter, retryAfterSeconds)
 			response.Abort(c, errOverloaded)
 			return

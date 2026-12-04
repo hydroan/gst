@@ -44,5 +44,5 @@ func WithCircuitBreaker() grpc.DialOption {
 // ErrCircuitBreakerOpen is what a call fails with when the breaker of its
 // connection dropped it (see WithCircuitBreaker), the call not being sent;
 // errors.Is finds it in the error of the call. It is the value
-// client.ErrCircuitBreakerOpen is as well.
+// httpclient.ErrCircuitBreakerOpen is as well.
 var ErrCircuitBreakerOpen = circuitbreaker.ErrOpen

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/middleware"
@@ -82,7 +82,7 @@ func registerSSERoutes() {
 }
 
 func TestSSERouteStreamsEvents(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodGet, "/api/"+sseStreamRoute, nil)
@@ -105,7 +105,7 @@ func TestSSERouteIsMarkedStreaming(t *testing.T) {
 }
 
 func TestSSEStreamStopsOnClientRequest(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	events, err := cli.SSE(t.Context(), http.MethodGet, "/api/"+sseEndlessRoute, nil)

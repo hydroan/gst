@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/stretchr/testify/require"
 )
@@ -35,27 +36,27 @@ func TestTryAcquireRefusesTheRequestsPastTheLimit(t *testing.T) {
 
 	t.Run("one count for both transports", func(t *testing.T) {
 		limited(t, 3)
-		acquired(t, inflight.TransportHTTP, inflight.TransportGRPC, inflight.TransportHTTP)
+		acquired(t, metrics.TransportHTTP, metrics.TransportGRPC, metrics.TransportHTTP)
 
-		require.False(t, inflight.TryAcquire(inflight.TransportHTTP))
-		require.False(t, inflight.TryAcquire(inflight.TransportGRPC))
+		require.False(t, inflight.TryAcquire(metrics.TransportHTTP))
+		require.False(t, inflight.TryAcquire(metrics.TransportGRPC))
 	})
 
 	t.Run("a slot given back is taken again", func(t *testing.T) {
 		limited(t, 1)
-		require.True(t, inflight.TryAcquire(inflight.TransportHTTP))
-		require.False(t, inflight.TryAcquire(inflight.TransportGRPC))
+		require.True(t, inflight.TryAcquire(metrics.TransportHTTP))
+		require.False(t, inflight.TryAcquire(metrics.TransportGRPC))
 
 		inflight.Release()
 
-		acquired(t, inflight.TransportGRPC)
+		acquired(t, metrics.TransportGRPC)
 	})
 
 	for name, limit := range map[string]int{"no limit at zero": 0, "no limit below zero": -1} {
 		t.Run(name, func(t *testing.T) {
 			limited(t, limit)
 
-			acquired(t, inflight.TransportHTTP, inflight.TransportGRPC, inflight.TransportHTTP, inflight.TransportGRPC)
+			acquired(t, metrics.TransportHTTP, metrics.TransportGRPC, metrics.TransportHTTP, metrics.TransportGRPC)
 		})
 	}
 
@@ -70,7 +71,7 @@ func TestTryAcquireRefusesTheRequestsPastTheLimit(t *testing.T) {
 		for range arriving {
 			done.Go(func() {
 				<-start
-				if inflight.TryAcquire(inflight.TransportHTTP) {
+				if inflight.TryAcquire(metrics.TransportHTTP) {
 					admitted.Add(1)
 				}
 			})

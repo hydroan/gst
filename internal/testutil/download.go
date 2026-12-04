@@ -5,7 +5,7 @@ import (
 	"encoding/csv"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/stretchr/testify/require"
 )
@@ -18,10 +18,10 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // attachment into records, stripping a leading UTF-8 BOM if present. The
 // helper sets the CSV format parameter itself; opts carry the remaining
 // query parameters, such as filters.
-func DownloadCSV(t *testing.T, cli *client.Client, path string, opts ...client.RequestOption) [][]string {
+func DownloadCSV(t *testing.T, cli *httpclient.Client, path string, opts ...httpclient.RequestOption) [][]string {
 	t.Helper()
 
-	format := []client.RequestOption{client.WithQuery(gst.QueryFormat, "csv")}
+	format := []httpclient.RequestOption{httpclient.WithQuery(gst.QueryFormat, "csv")}
 	attachment, err := cli.Download(t.Context(), path, append(format, opts...)...)
 	require.NoError(t, err)
 

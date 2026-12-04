@@ -36,7 +36,7 @@ func TestDeleteRemovesTheEntry(t *testing.T) {
 	})
 
 	t.Run("over gRPC", func(t *testing.T) {
-		entries := pb.NewCacheEntryServiceClient(testutil.DialGRPC(t))
+		entries := pb.NewCacheEntryServiceClient(testutil.NewGRPCClient(t))
 
 		_, err := entries.CreateCacheEntry(ctx, &pb.CreateCacheEntryRequest{Payload: &pb.CacheEntryReq{Key: "deleted-over-grpc", Value: "deleted-value"}})
 		require.NoError(t, err)

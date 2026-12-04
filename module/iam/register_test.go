@@ -10,8 +10,8 @@ import (
 
 	"github.com/goforj/godump"
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/interceptor"
 	serviceiamaccount "github.com/hydroan/gst/internal/moduleservice/iam/account"
 	"github.com/hydroan/gst/internal/moduleservice/iam/iamconfig"
@@ -60,15 +60,15 @@ func newClientAddress() string { return newClientNetwork() + "::1" }
 // from has the server take the client to be at address: the server of the
 // tests trusts its loopback peers to name the client they forward for (see
 // TestMain).
-func from(address string) client.Option {
-	return client.WithHeader(http.Header{"X-Forwarded-For": {address}})
+func from(address string) httpclient.Option {
+	return httpclient.WithHeader(http.Header{"X-Forwarded-For": {address}})
 }
 
 // sessionClient returns a client that presents the given session id.
-func sessionClient(t *testing.T, sessionID string) *client.Client {
+func sessionClient(t *testing.T, sessionID string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL, client.WithCookie(&http.Cookie{
+	cli, err := httpclient.New(baseURL, httpclient.WithCookie(&http.Cookie{
 		Name:  "session_id",
 		Value: sessionID,
 	}))

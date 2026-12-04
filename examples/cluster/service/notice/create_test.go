@@ -8,7 +8,7 @@ import (
 	"cluster/internal/testsupport"
 	"cluster/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/hydroan/gst/testutil/iamtest"
 	"github.com/stretchr/testify/require"
@@ -35,7 +35,7 @@ func TestCreate(t *testing.T) {
 	})
 
 	t.Run("without a session", func(t *testing.T) {
-		cli, err := client.New(testutil.BaseURL())
+		cli, err := httpclient.New(testutil.BaseURL())
 		require.NoError(t, err)
 
 		_, err = cli.Post[model.NoticeCreateRsp](t.Context(), "/api/notices", model.NoticeReq{Text: "anonymous"})

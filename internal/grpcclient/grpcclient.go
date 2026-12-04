@@ -1,5 +1,5 @@
 // Package grpcclient opens the connections a gst service calls another gst
-// service on over gRPC, the counterpart of package client for HTTP: a
+// service on over gRPC, the counterpart of package httpclient for HTTP: a
 // standard *grpc.ClientConn, which the clients the protobuf plugin generated
 // take as they are, carrying on every call what the framework's own server
 // reads of its caller. The public grpc package forwards New and

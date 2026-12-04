@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/apiaction"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/middleware"
@@ -125,7 +125,7 @@ func registerStreamRoutes() {
 // arrive until the service returns. A service error ends the stream as the
 // rejection it is.
 func TestStreamRouteServesAServerStream(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	stream, err := cli.ServerStream[feedNote](streamContext(t), "/api/feeds/f-1/watch", &feedNote{Note: "first"})
@@ -144,7 +144,7 @@ func TestStreamRouteServesAServerStream(t *testing.T) {
 		require.NoError(t, err)
 		defer refused.Close()
 		_, err = refused.Recv()
-		var rejection *client.Error
+		var rejection *httpclient.Error
 		require.ErrorAs(t, err, &rejection)
 		require.Equal(t, http.StatusConflict, rejection.StatusCode)
 		require.Equal(t, "the feed takes no such note", rejection.Msg)
@@ -155,7 +155,7 @@ func TestStreamRouteServesAServerStream(t *testing.T) {
 // stream: the requests arrive one by one, and the response answers them once
 // the client is through.
 func TestStreamRouteServesAClientStream(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	stream, err := cli.ClientStream[feedNote, feedNote](streamContext(t), "/api/"+streamUploadRoute)
@@ -173,7 +173,7 @@ func TestStreamRouteServesAClientStream(t *testing.T) {
 // bidirectional stream: every request is answered as it is sent, until the
 // client is through.
 func TestStreamRouteServesABidirectionalStream(t *testing.T) {
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	stream, err := cli.BidiStream[feedNote, feedNote](streamContext(t), "/api/"+streamChatRoute)
@@ -196,10 +196,10 @@ func TestStreamRouteServesABidirectionalStream(t *testing.T) {
 // request the server refuses.
 func TestStreamRouteAdmitsThePagesOfTheOriginsConfigured(t *testing.T) {
 	// from opens the chat stream the way a page of origin does.
-	from := func(t *testing.T, origin string) (*client.BidiStream[feedNote, feedNote], error) {
+	from := func(t *testing.T, origin string) (*httpclient.BidiStream[feedNote, feedNote], error) {
 		t.Helper()
 
-		cli, err := client.New(baseURL, client.WithHeader(http.Header{"Origin": {origin}}))
+		cli, err := httpclient.New(baseURL, httpclient.WithHeader(http.Header{"Origin": {origin}}))
 		require.NoError(t, err)
 		return cli.BidiStream[feedNote, feedNote](streamContext(t), "/api/"+streamChatRoute)
 	}
@@ -214,7 +214,7 @@ func TestStreamRouteAdmitsThePagesOfTheOriginsConfigured(t *testing.T) {
 
 	stream, err = from(t, "https://app.other.example")
 	require.Nil(t, stream)
-	var rejection *client.Error
+	var rejection *httpclient.Error
 	require.ErrorAs(t, err, &rejection)
 	require.Equal(t, http.StatusForbidden, rejection.StatusCode)
 }

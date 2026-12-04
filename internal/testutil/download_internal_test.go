@@ -5,14 +5,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/stretchr/testify/require"
 )
 
 // serveCSV runs an export endpoint answering with body and hands back a
 // client pointed at it, together with the query values the endpoint saw.
-func serveCSV(t *testing.T, body []byte) (*client.Client, *map[string]string) {
+func serveCSV(t *testing.T, body []byte) (*httpclient.Client, *map[string]string) {
 	t.Helper()
 
 	seen := make(map[string]string)
@@ -28,7 +28,7 @@ func serveCSV(t *testing.T, body []byte) (*client.Client, *map[string]string) {
 	}))
 	ts.Start()
 
-	cli, err := client.New(ts.URL)
+	cli, err := httpclient.New(ts.URL)
 	require.NoError(t, err)
 	return cli, &seen
 }
@@ -36,7 +36,7 @@ func serveCSV(t *testing.T, body []byte) (*client.Client, *map[string]string) {
 func TestDownloadCSVParsesRecordsAndSetsTheFormat(t *testing.T) {
 	cli, seen := serveCSV(t, []byte("name,tag\nsample-a,one\nsample-b,two\n"))
 
-	records := DownloadCSV(t, cli, "/api/samples/export", client.WithQuery("tag", "one"))
+	records := DownloadCSV(t, cli, "/api/samples/export", httpclient.WithQuery("tag", "one"))
 
 	require.Equal(t, [][]string{{"name", "tag"}, {"sample-a", "one"}, {"sample-b", "two"}}, records)
 	require.Equal(t, "csv", (*seen)[gst.QueryFormat])

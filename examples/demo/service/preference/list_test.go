@@ -6,7 +6,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/stretchr/testify/require"
 )
 
@@ -23,14 +23,14 @@ func TestList(t *testing.T) {
 	_, err := other.Client.Post[model.PreferenceSetRsp](t.Context(), "/api/preferences/set", &model.PreferenceSetReq{Key: "theme", Value: "other"})
 	require.NoError(t, err)
 
-	list, err := account.Client.Get[client.ListResult[*model.Preference]](t.Context(), "/api/preferences")
+	list, err := account.Client.Get[httpclient.ListResult[*model.Preference]](t.Context(), "/api/preferences")
 	require.NoError(t, err)
 	require.Equal(t, 2, list.Total)
 	for _, preference := range list.Items {
 		require.Equal(t, account.UserID, preference.UserID)
 	}
 
-	list, err = other.Client.Get[client.ListResult[*model.Preference]](t.Context(), "/api/preferences")
+	list, err = other.Client.Get[httpclient.ListResult[*model.Preference]](t.Context(), "/api/preferences")
 	require.NoError(t, err)
 	require.Equal(t, 1, list.Total)
 	require.Equal(t, "other", list.Items[0].Value)

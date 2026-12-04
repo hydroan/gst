@@ -9,7 +9,7 @@
 //	account := iamtest.Login(t, root)
 //	rsp, err := account.Client.Get[model.RecordListRsp](t.Context(), "/api/records")
 //
-//	conn := testutil.DialGRPC(t)
+//	conn := testutil.NewGRPCClient(t)
 //	ctx := grpc.WithBearer(t.Context(), iamtest.GRPCSession(t, root))
 //	reply, err := pb.NewRecordServiceClient(conn).ListRecord(ctx, &pb.ListRecordRequest{})
 package iamtest
@@ -18,7 +18,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	serviceiamsession "github.com/hydroan/gst/internal/moduleservice/iam/session"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/hydroan/gst/module/iam" //gst:import the signatures name the types a project spells
@@ -40,7 +40,7 @@ const loginPath = "/api/login"
 // request made by hand; UserID is the id of the user's row, as the login
 // answered it, and Username the name it logged in with.
 type Account struct {
-	Client    *client.Client
+	Client    *httpclient.Client
 	UserID    string
 	Username  string
 	TenantID  string
@@ -48,11 +48,11 @@ type Account struct {
 }
 
 // Login logs req in and returns the account; opts configure the client,
-// client.WithUserAgent among them. A refused login fails the test.
-func Login(t *testing.T, req iam.LoginReq, opts ...client.Option) *Account {
+// httpclient.WithUserAgent among them. A refused login fails the test.
+func Login(t *testing.T, req iam.LoginReq, opts ...httpclient.Option) *Account {
 	t.Helper()
 
-	cli, err := client.New(testutil.BaseURL(), opts...)
+	cli, err := httpclient.New(testutil.BaseURL(), opts...)
 	require.NoError(t, err)
 	envelope, err := cli.Do(t.Context(), http.MethodPost, loginPath, req)
 	require.NoError(t, err)
@@ -67,5 +67,5 @@ func Login(t *testing.T, req iam.LoginReq, opts ...client.Option) *Account {
 func GRPCSession(t *testing.T, req iam.LoginReq) string {
 	t.Helper()
 
-	return Login(t, req, client.WithUserAgent(GRPCUserAgent)).SessionID
+	return Login(t, req, httpclient.WithUserAgent(GRPCUserAgent)).SessionID
 }

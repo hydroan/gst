@@ -5,7 +5,7 @@ import (
 
 	"demo/internal/testsupport"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -18,7 +18,7 @@ func TestExport(t *testing.T) {
 	createDocument(t, account, "export-box", "b.txt", "beta")
 	createDocument(t, account, "another-box", "c.txt", "gamma")
 
-	rows := testutil.DownloadCSV(t, account.Client, "/api/archive/documents/export", client.WithQuery("box_id", "export-box"))
+	rows := testutil.DownloadCSV(t, account.Client, "/api/archive/documents/export", httpclient.WithQuery("box_id", "export-box"))
 	require.Equal(t, [][]string{
 		{"box_id", "name", "format", "content"},
 		{"export-box", "a.txt", "text", "alpha"},

@@ -1,4 +1,4 @@
-package client
+package httpclient
 
 // The verb methods are the client-side pairing of the DSL's standard and
 // custom actions: the path names the route a Design() declared, the payload

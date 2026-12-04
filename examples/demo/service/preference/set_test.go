@@ -7,7 +7,7 @@ import (
 	"demo/internal/testsupport"
 	"demo/model"
 
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/testutil"
 	"github.com/stretchr/testify/require"
 )
@@ -33,7 +33,7 @@ func TestSet(t *testing.T) {
 	require.Len(t, audits, 2)
 	require.Equal(t, map[string]string{"key": "theme"}, audits[0].Annotations.Data())
 
-	list, err := account.Client.Get[client.ListResult[*model.Preference]](t.Context(), "/api/preferences")
+	list, err := account.Client.Get[httpclient.ListResult[*model.Preference]](t.Context(), "/api/preferences")
 	require.NoError(t, err)
 	require.Equal(t, 1, list.Total)
 	require.Equal(t, "light", list.Items[0].Value)

@@ -12,8 +12,8 @@ import (
 
 	gstgrpc "github.com/hydroan/gst/grpc" //gst:import the signatures name the type a project spells
 	"github.com/hydroan/gst/internal/i18n"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/requestctx"
-	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/hydroan/gst/internal/transport/ratelimit"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -66,7 +66,7 @@ func RateLimiter(bucket Bucket, opts ...Option) gstgrpc.Interceptor {
 	if keyFunc == nil {
 		keyFunc = func(ctx context.Context) string { return requestctx.FromContext(ctx).ClientIP() }
 	}
-	limiter := ratelimit.New(inflight.TransportGRPC, bucket, conf.keyFunc == nil, conf.redisName)
+	limiter := ratelimit.New(metrics.TransportGRPC, bucket, conf.keyFunc == nil, conf.redisName)
 
 	return func(ctx context.Context) (context.Context, error) {
 		if conf.skipFunc != nil && conf.skipFunc(ctx) {

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/datatypes"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamprofile "github.com/hydroan/gst/internal/modulemodel/iam/profile"
@@ -134,7 +134,7 @@ func newProfileTestAccount(t *testing.T) profileTestAccount {
 		Password: "12345678",
 	}
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
@@ -156,7 +156,7 @@ func newProfileTestAccount(t *testing.T) profileTestAccount {
 func profileLoginSession(t *testing.T, username, password string) string {
 	t.Helper()
 
-	cli, err := client.New(baseURL)
+	cli, err := httpclient.New(baseURL)
 	require.NoError(t, err)
 
 	resp, err := cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{

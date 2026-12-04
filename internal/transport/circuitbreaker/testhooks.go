@@ -3,8 +3,8 @@ package circuitbreaker
 import "time"
 
 // This file holds the seam the tests of the clients reach for, and nothing
-// else. The breakers of package client and of internal/grpcclient decide by
-// the clock and the draw of this package, which Go lets no test of another
+// else. The breakers of package httpclient and of internal/grpcclient decide
+// by the clock and the draw of this package, which Go lets no test of another
 // package replace; a deployment never chooses either, so neither is a knob.
 // The package is internal, so nothing outside the framework can call it, and
 // no path the framework runs does.

@@ -8,8 +8,8 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/grpcclient"
+	"github.com/hydroan/gst/internal/metrics"
 	"github.com/hydroan/gst/internal/transport/circuitbreaker"
-	"github.com/hydroan/gst/internal/transport/inflight"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -219,7 +219,7 @@ func callsDropped(t *testing.T, addr string) float64 {
 			for _, label := range series.GetLabel() {
 				labels[label.GetName()] = label.GetValue()
 			}
-			if labels["transport"] == inflight.TransportGRPC && labels["server_address"] == host && labels["server_port"] == port {
+			if labels["transport"] == metrics.TransportGRPC && labels["server_address"] == host && labels["server_port"] == port {
 				dropped += series.GetCounter().GetValue()
 			}
 		}

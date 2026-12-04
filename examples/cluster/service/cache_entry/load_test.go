@@ -23,7 +23,7 @@ import (
 func TestLoad(t *testing.T) {
 	t.Run("over gRPC", func(t *testing.T) {
 		ctx := gstgrpc.WithBearer(t.Context(), iamtest.GRPCSession(t, testsupport.Root))
-		entries := pb.NewCacheEntryServiceClient(testutil.DialGRPC(t))
+		entries := pb.NewCacheEntryServiceClient(testutil.NewGRPCClient(t))
 
 		stream, err := entries.LoadCacheEntry(ctx)
 		require.NoError(t, err)

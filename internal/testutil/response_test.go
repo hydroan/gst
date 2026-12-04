@@ -6,13 +6,13 @@ import (
 	"testing"
 
 	"github.com/cockroachdb/errors"
-	"github.com/hydroan/gst/client"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/testutil"
 	"github.com/stretchr/testify/require"
 )
 
 func TestRequireErrorAcceptsWrappedRejectionAndReturnsIt(t *testing.T) {
-	err := errors.Wrap(&client.Error{
+	err := errors.Wrap(&httpclient.Error{
 		StatusCode: http.StatusForbidden,
 		Msg:        "permission denied for sample",
 	}, "call sample endpoint")
@@ -22,7 +22,7 @@ func TestRequireErrorAcceptsWrappedRejectionAndReturnsIt(t *testing.T) {
 }
 
 func TestDecodeRespReturnsDecodedPayload(t *testing.T) {
-	resp := &client.Envelope{
+	resp := &httpclient.Envelope{
 		Msg:     "success",
 		Data:    json.RawMessage(`{"name":"sample","count":2}`),
 		TraceID: "trace-1",
@@ -37,7 +37,7 @@ func TestDecodeRespReturnsDecodedPayload(t *testing.T) {
 }
 
 func TestRequireDataFieldsSeesTopLevelFields(t *testing.T) {
-	resp := &client.Envelope{
+	resp := &httpclient.Envelope{
 		Data: json.RawMessage(`{"enabled":false,"device_count":0}`),
 	}
 

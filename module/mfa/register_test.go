@@ -17,9 +17,9 @@ import (
 
 	"github.com/hydroan/gst/authn"
 	"github.com/hydroan/gst/authz/rbac"
-	"github.com/hydroan/gst/client"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/database"
+	"github.com/hydroan/gst/httpclient"
 	"github.com/hydroan/gst/internal/gst"
 	modeliamaccount "github.com/hydroan/gst/internal/modulemodel/iam/account"
 	modeliamuser "github.com/hydroan/gst/internal/modulemodel/iam/user"
@@ -77,8 +77,8 @@ func newClientAddress() string {
 // from has the server take the client to be at address: the server of the
 // tests trusts its loopback peers to name the client they forward for (see
 // TestMain).
-func from(address string) client.Option {
-	return client.WithHeader(http.Header{"X-Forwarded-For": {address}})
+func from(address string) httpclient.Option {
+	return httpclient.WithHeader(http.Header{"X-Forwarded-For": {address}})
 }
 
 func TestMain(m *testing.M) {
@@ -268,7 +268,7 @@ func TestTOTPLogin(t *testing.T) {
 	deviceID, secret, backupCodes := bindTOTPDeviceForTest(t, account.SessionID, "test-device-login")
 
 	t.Run("requires_second_factor", func(t *testing.T) {
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -281,7 +281,7 @@ func TestTOTPLogin(t *testing.T) {
 	t.Run("wrong_password_stays_generic", func(t *testing.T) {
 		// The second-factor gate runs only after the first factor passed, so a
 		// wrong password never reveals whether the account is MFA-enrolled.
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -309,7 +309,7 @@ func TestTOTPLogin(t *testing.T) {
 			"login must refresh last_used_at, got %v before %v", device.LastUsedAt, loginStart)
 
 		// The consumed code cannot log in a second time.
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username: account.Username,
@@ -321,7 +321,7 @@ func TestTOTPLogin(t *testing.T) {
 
 	t.Run("rejects_conflicting_second_factors", func(t *testing.T) {
 		require.NotEmpty(t, backupCodes)
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
@@ -343,7 +343,7 @@ func TestTOTPLogin(t *testing.T) {
 		assertBackupCodeHashCount(t, deviceID, 9)
 
 		// One-time: the consumed recovery code cannot log in again.
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   account.Username,
@@ -366,7 +366,7 @@ func TestTOTPLogin(t *testing.T) {
 		// second-factor budget as the only gate.
 		budgeted := newTOTPTestAccount(t, "totp_login_budget")
 		budgetedDeviceID, _, budgetedBackupCodes := bindTOTPDeviceForTest(t, budgeted.SessionID, "test-device-login-budget")
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 
 		// A verified proof resets the budget: without the reset, the first
@@ -404,7 +404,7 @@ func TestTOTPLogin(t *testing.T) {
 	t.Run("unreachable_attempt_counter_refuses_without_spending_a_backup_code", func(t *testing.T) {
 		outage := newTOTPTestAccount(t, "totp_login_outage")
 		outageDeviceID, _, outageBackupCodes := bindTOTPDeviceForTest(t, outage.SessionID, "test-device-login-outage")
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		login := modeliamaccount.LoginReq{
 			Username:   outage.Username,
@@ -565,7 +565,7 @@ func TestTOTPUnbindErrorContract(t *testing.T) {
 	t.Run("missing_device_id", func(t *testing.T) {
 		_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{TOTPCode: "000000"})
 		rejection := testutil.RequireError(t, err, http.StatusBadRequest, "device_id is a required field")
-		require.Equal(t, []client.FieldViolation{{Field: "device_id", Description: "device_id is a required field"}}, rejection.FieldViolations)
+		require.Equal(t, []httpclient.FieldViolation{{Field: "device_id", Description: "device_id is a required field"}}, rejection.FieldViolations)
 	})
 
 	t.Run("malformed_totp_code", func(t *testing.T) {
@@ -684,7 +684,7 @@ func TestTOTPAdmin(t *testing.T) {
 			failTOTPUnbindForTest(t, lockedCli, lockedDeviceID)
 		}
 
-		cli, err := client.New(baseURL, from(newClientAddress()))
+		cli, err := httpclient.New(baseURL, from(newClientAddress()))
 		require.NoError(t, err)
 		_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 			Username:   locked.Username,
@@ -755,7 +755,7 @@ func TestTOTPConfirmConcurrentDuplicate(t *testing.T) {
 
 	// Clients are built on the main goroutine because the session helper
 	// asserts through t, which must not run on spawned goroutines.
-	clients := []*client.Client{
+	clients := []*httpclient.Client{
 		mfaSessionClient(t, account.SessionID),
 		mfaSessionClient(t, account.SessionID),
 	}
@@ -763,7 +763,7 @@ func TestTOTPConfirmConcurrentDuplicate(t *testing.T) {
 	var wg sync.WaitGroup
 	for i, cli := range clients {
 		wg.Add(1)
-		go func(i int, cli *client.Client) {
+		go func(i int, cli *httpclient.Client) {
 			defer wg.Done()
 			_, results[i] = cli.Do(t.Context(), http.MethodPost, confirmPath, modelmfa.TOTPConfirmReq{
 				ChallengeID: challengeID,
@@ -834,7 +834,7 @@ func newTOTPTestAccount(t *testing.T, prefix string) totpTestAccount {
 		Password: "12345678",
 	}
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 	rsp, err := cli.Post[modeliamaccount.SignupRsp](t.Context(), signupPath, modeliamaccount.SignupReq{
 		Username:   account.Username,
@@ -855,10 +855,10 @@ func newTOTPTestAccount(t *testing.T, prefix string) totpTestAccount {
 }
 
 // mfaSessionClient returns a client that presents the given session id.
-func mfaSessionClient(t *testing.T, sessionID string) *client.Client {
+func mfaSessionClient(t *testing.T, sessionID string) *httpclient.Client {
 	t.Helper()
 
-	cli, err := client.New(baseURL, client.WithCookie(&http.Cookie{
+	cli, err := httpclient.New(baseURL, httpclient.WithCookie(&http.Cookie{
 		Name:  "session_id",
 		Value: sessionID,
 	}))
@@ -866,7 +866,7 @@ func mfaSessionClient(t *testing.T, sessionID string) *client.Client {
 	return cli
 }
 
-func requestTOTPStatus(t *testing.T, sessionID string) *client.Envelope {
+func requestTOTPStatus(t *testing.T, sessionID string) *httpclient.Envelope {
 	t.Helper()
 
 	cli := mfaSessionClient(t, sessionID)
@@ -901,7 +901,7 @@ func unbindTOTPDeviceWithBackupCode(t *testing.T, sessionID, deviceID, backupCod
 func loginSessionIDFromCookie(t *testing.T, reqPayload modeliamaccount.LoginReq) string {
 	t.Helper()
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 
 	apiResp, err := cli.Do(t.Context(), http.MethodPost, loginPath, reqPayload)
@@ -1006,7 +1006,7 @@ func nextPeriodTOTPCode(t *testing.T, secret string) string {
 func failTOTPLoginForTest(t *testing.T, account totpTestAccount) {
 	t.Helper()
 
-	cli, err := client.New(baseURL, from(newClientAddress()))
+	cli, err := httpclient.New(baseURL, from(newClientAddress()))
 	require.NoError(t, err)
 	_, err = cli.Do(t.Context(), http.MethodPost, loginPath, modeliamaccount.LoginReq{
 		Username:   account.Username,
@@ -1018,7 +1018,7 @@ func failTOTPLoginForTest(t *testing.T, account totpTestAccount) {
 
 // failTOTPUnbindForTest asks to unbind deviceID with a wrong recovery code,
 // spending one attempt from the session owner's unbind budget.
-func failTOTPUnbindForTest(t *testing.T, cli *client.Client, deviceID string) {
+func failTOTPUnbindForTest(t *testing.T, cli *httpclient.Client, deviceID string) {
 	t.Helper()
 
 	_, err := cli.Do(t.Context(), http.MethodPost, unbindPath, modelmfa.TOTPUnbindReq{
@@ -1045,7 +1045,7 @@ func normalizeBackupCodeForTest(code string) string {
 
 // assertResponseDataArrayField asserts that the named data field is a JSON
 // array and not null, which RequireDataFields alone does not cover.
-func assertResponseDataArrayField(t *testing.T, resp *client.Envelope, field string) {
+func assertResponseDataArrayField(t *testing.T, resp *httpclient.Envelope, field string) {
 	t.Helper()
 
 	data := responseDataMap(t, resp)
@@ -1057,7 +1057,7 @@ func assertResponseDataArrayField(t *testing.T, resp *client.Envelope, field str
 	require.NotNil(t, values, "response data: %s", string(resp.Data))
 }
 
-func responseDataMap(t *testing.T, resp *client.Envelope) map[string]json.RawMessage {
+func responseDataMap(t *testing.T, resp *httpclient.Envelope) map[string]json.RawMessage {
 	t.Helper()
 
 	require.NotNil(t, resp)
