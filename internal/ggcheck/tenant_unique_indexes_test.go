@@ -7,6 +7,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestTenantUniqueIndexesRefusesAUniqueIndexLeavingOutTheTenant pins the
@@ -14,7 +15,7 @@ import (
 // table is reported under its file with the fix, before gg gen wrote any
 // registration, and the same index declared within the tenant is clean.
 func TestTenantUniqueIndexesRefusesAUniqueIndexLeavingOutTheTenant(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -28,7 +29,6 @@ func TestTenantUniqueIndexesRefusesAUniqueIndexLeavingOutTheTenant(t *testing.T)
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), tenantScopedModel(`{Fields: []string{"Code"}, Unique: true}`))
 
 	violations := runCheck(ggcheck.TenantUniqueIndexes)

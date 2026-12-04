@@ -8,6 +8,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestGeneratedFilesNamesTheFilesGenWouldWrite pins the check on a project
@@ -20,7 +21,7 @@ import (
 // of gg gen leaves the check to report, nothing, is pinned beside the run,
 // in cmd/gg.
 func TestGeneratedFilesNamesTheFilesGenWouldWrite(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -34,7 +35,6 @@ func TestGeneratedFilesNamesTheFilesGenWouldWrite(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	record := `package sample
 
 import (

@@ -7,6 +7,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestColumnTypesRefusesAColumnOfATypeTheFrameworkHasItsOwnFor pins the
@@ -16,7 +17,7 @@ import (
 // registration, and the same columns declared by the framework's types are
 // clean.
 func TestColumnTypesRefusesAColumnOfATypeTheFrameworkHasItsOwnFor(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -30,7 +31,6 @@ func TestColumnTypesRefusesAColumnOfATypeTheFrameworkHasItsOwnFor(t *testing.T) 
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), libraryTypedModel)
 
 	violations := runCheck(ggcheck.ColumnTypes)

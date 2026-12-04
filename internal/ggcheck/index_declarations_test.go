@@ -8,6 +8,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestIndexDeclarationsRefusesAColumnMySQLCannotIndex pins the check on a
@@ -16,7 +17,7 @@ import (
 // registration; the same field with a size is clean; and a project configured
 // for another database is not held to the MySQL rule.
 func TestIndexDeclarationsRefusesAColumnMySQLCannotIndex(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -30,7 +31,6 @@ func TestIndexDeclarationsRefusesAColumnMySQLCannotIndex(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "config.ini"), "[database]\ntype = mysql\n")
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), indexedRecordModel(""))
 

@@ -9,6 +9,7 @@ import (
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/ggmodule"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestFrameworkColumnsRefusesARenamedFrameworkColumn pins the check: a model
@@ -16,7 +17,7 @@ import (
 // under its file with the fix, before gg gen wrote any registration, and the
 // same field re-declared under the column the framework fixes is clean.
 func TestFrameworkColumnsRefusesARenamedFrameworkColumn(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -30,7 +31,6 @@ func TestFrameworkColumnsRefusesARenamedFrameworkColumn(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), redeclaredDeletedAtModel(` gorm:"column:removed_at"`))
 
 	violations := runCheck(ggcheck.FrameworkColumns)
@@ -51,7 +51,7 @@ func TestFrameworkColumnsRefusesARenamedFrameworkColumn(t *testing.T) {
 // anywhere else is reported. The module is the first one the framework
 // offers, so the test names none of them.
 func TestFrameworkColumnsSkipsTheModelsOfCopiedModules(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	cacheDir, err := modelinspect.CacheDir()
 	if err != nil {
@@ -62,7 +62,6 @@ func TestFrameworkColumnsSkipsTheModelsOfCopiedModules(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	modules, err := ggmodule.CopyableModuleNames()
 	if err != nil {
 		t.Fatal(err)

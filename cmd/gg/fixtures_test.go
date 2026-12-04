@@ -15,6 +15,7 @@ import (
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/internal/gghelper"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 	"github.com/stretchr/testify/require"
 )
 
@@ -56,31 +57,6 @@ func writeProjectGoMod(t *testing.T, projectDir string) {
 	if err := os.MkdirAll(filepath.Join(projectDir, "internal", "gst", "module"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// writeProjectGoModAgainstRealFramework writes the fixture project's
-// go.mod resolving the framework to this repository's own source tree. Gen
-// fixtures need it because the generated inspection program compiles against
-// the framework for real, which a stub source tree cannot satisfy. The
-// fixture reuses this repository's own go.mod requirements and go.sum so the
-// build resolves the exact dependency versions the framework pins, instead of
-// re-resolving the graph from scratch.
-func writeProjectGoModAgainstRealFramework(t *testing.T, projectDir string) {
-	t.Helper()
-
-	root := frameworkRepoRoot(t)
-	goMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	content := strings.Replace(string(goMod), "module github.com/hydroan/gst\n", "module tmpapp\n", 1)
-	content += "\nrequire github.com/hydroan/gst v0.0.0-00010101000000-000000000000\n\nreplace github.com/hydroan/gst => " + root + "\n"
-	writeProjectFile(t, filepath.Join(projectDir, "go.mod"), content)
-	goSum, err := os.ReadFile(filepath.Join(root, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeProjectFile(t, filepath.Join(projectDir, "go.sum"), string(goSum))
 }
 
 // The operations go test records as inputs of a test, by the names its
@@ -373,11 +349,10 @@ func newGenProject(t *testing.T) (projectDir string, ok bool) {
 		module = oldModule
 	})
 
-	projectDir = t.TempDir()
+	projectDir = projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	module = ""
 
-	writeProjectGoModAgainstRealFramework(t, projectDir)
 	cacheDir, err := modelinspect.CacheDir()
 	if err != nil {
 		t.Fatal(err)

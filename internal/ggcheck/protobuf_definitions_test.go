@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/internal/ggcheck"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestProtobufDefinitionsReportsWhatStopsGeneration pins that the check
@@ -14,9 +15,8 @@ import (
 // tag, named with the number gg gen would give it, and that a project
 // without such a model has nothing to report.
 func TestProtobufDefinitionsReportsWhatStopsGeneration(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "note.go"), `package model
 
 import (

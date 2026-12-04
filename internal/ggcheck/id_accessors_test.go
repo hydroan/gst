@@ -7,6 +7,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestIDAccessorsRefusesAShadowedIDWithoutItsAccessors pins the check: a
@@ -15,7 +16,7 @@ import (
 // registration, and the same model declaring its own GetID, SetID and
 // ClearID is clean.
 func TestIDAccessorsRefusesAShadowedIDWithoutItsAccessors(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -29,7 +30,6 @@ func TestIDAccessorsRefusesAShadowedIDWithoutItsAccessors(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), shadowedIDModel(""))
 
 	violations := runCheck(ggcheck.IDAccessors)

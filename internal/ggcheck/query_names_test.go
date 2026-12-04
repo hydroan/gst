@@ -7,6 +7,7 @@ import (
 
 	"github.com/hydroan/gst/internal/ggcheck"
 	"github.com/hydroan/gst/internal/modelinspect"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 )
 
 // TestQueryNamesRefusesANameDeclaredTwice pins the check: a model declaring
@@ -14,7 +15,7 @@ import (
 // before gg gen wrote any registration, and the same model naming each field
 // its own is clean.
 func TestQueryNamesRefusesANameDeclaredTwice(t *testing.T) {
-	projectDir := t.TempDir()
+	projectDir := projecttest.TempDir(t, "tmpapp")
 	t.Chdir(projectDir)
 	// The check caches the column inspection under the user cache directory,
 	// keyed by project directory; nothing reads a throwaway project's entry
@@ -28,7 +29,6 @@ func TestQueryNamesRefusesANameDeclaredTwice(t *testing.T) {
 			t.Error(removeErr)
 		}
 	})
-	writeCheckProjectGoModAgainstRealFramework(t, projectDir)
 	writeCheckFile(t, filepath.Join(projectDir, "model", "record.go"), queryNamedModel("title"))
 
 	violations := runCheck(ggcheck.QueryNames)

@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/hydroan/gst/internal/testutil/golist"
+	"github.com/hydroan/gst/internal/testutil/projecttest"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/mod/modfile"
 )
 
 // moduleManifestFilename is the copy contract each copyable module declares.
@@ -88,12 +88,12 @@ func TestModuleManifestsMatchFrameworkTree(t *testing.T) {
 			for _, mw := range manifest.Copy.Middleware {
 				path := requireFrameworkFile(t, frameworkRoot, manifestPath, "middleware.sourceFile", mw.SourceFile)
 				requireExportedNiladicFunc(t, path, mw.Handler)
-				requireCompilesAlone(t, frameworkRoot, path)
+				requireCompilesAlone(t, path)
 			}
 			for _, ic := range manifest.Copy.Interceptors {
 				path := requireFrameworkFile(t, frameworkRoot, manifestPath, "interceptors.sourceFile", ic.SourceFile)
 				requireExportedNiladicFunc(t, path, ic.Handler)
-				requireCompilesAlone(t, frameworkRoot, path)
+				requireCompilesAlone(t, path)
 			}
 			for _, call := range manifest.Copy.RequiredAssembly {
 				requireFrameworkPackageFunc(t, frameworkRoot, manifestPath, call.Import, call.Function)
@@ -104,27 +104,15 @@ func TestModuleManifestsMatchFrameworkTree(t *testing.T) {
 
 // requireCompilesAlone pins that the file at path compiles on its own, the
 // way gg module copy copies it into a project: as the one file of a package
-// in a module of its own that requires the framework at frameworkRoot. A
-// declaration the file takes from a sibling file of the framework's package
-// fails here rather than in the project's build.
-func requireCompilesAlone(t *testing.T, frameworkRoot, path string) {
+// in a module of its own that requires the framework at this repository's
+// source tree. A declaration the file takes from a sibling file of the
+// framework's package fails here rather than in the project's build.
+func requireCompilesAlone(t *testing.T, path string) {
 	t.Helper()
 
-	root, err := filepath.Abs(frameworkRoot)
-	require.NoError(t, err)
-	dir := t.TempDir()
 	// The module path stays under the framework's, so the file may import
-	// the framework's internal packages the way module sources do; the Go
-	// version is the framework's own, read from its go.mod.
-	frameworkMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	require.NoError(t, err)
-	parsed, err := modfile.ParseLax("go.mod", frameworkMod, nil)
-	require.NoError(t, err)
-	goMod := "module github.com/hydroan/gst/copycheck\n\ngo " + parsed.Go.Version + "\n\nrequire github.com/hydroan/gst v0.0.0\n\nreplace github.com/hydroan/gst => " + root + "\n"
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o600))
-	goSum, err := os.ReadFile(filepath.Join(root, "go.sum"))
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "go.sum"), goSum, 0o600))
+	// the framework's internal packages the way module sources do.
+	dir := projecttest.TempDir(t, "github.com/hydroan/gst/copycheck")
 	pkgDir := filepath.Join(dir, filepath.Base(filepath.Dir(path)))
 	require.NoError(t, os.MkdirAll(pkgDir, 0o750))
 	source, err := os.ReadFile(path)
