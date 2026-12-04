@@ -1,4 +1,4 @@
-package testcontainer
+package testcontainer_test
 
 import (
 	"context"
@@ -8,18 +8,23 @@ import (
 	"time"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/testutil/testcontainer"
 	"github.com/stretchr/testify/require"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-// TestSetupKafka runs beside the other tests starting a container of their
-// own (see TestSetupRocketMQ).
+// TestSetupKafka proves a client talks to the broker SetupKafka starts at the
+// address it publishes: a produce-consume round trip is what proves the
+// advertised listener points back at the mapped port, where a bare dial would
+// pass on a broker no client could actually talk to.
 func TestSetupKafka(t *testing.T) {
-	t.Parallel()
-	isolateEnvInParallel(t, config.KAFKA_BROKERS, config.KAFKA_ENABLED)
+	// SetupKafka publishes the broker through the environment; t.Setenv puts
+	// back what the variables held once the test is over.
+	t.Setenv(config.KAFKA_BROKERS, os.Getenv(config.KAFKA_BROKERS))
+	t.Setenv(config.KAFKA_ENABLED, os.Getenv(config.KAFKA_ENABLED))
 
-	cleanup, err := SetupKafka()
+	cleanup, err := testcontainer.SetupKafka()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cleanup()) })
 
@@ -27,9 +32,6 @@ func TestSetupKafka(t *testing.T) {
 	require.NotEmpty(t, brokers)
 	require.Equal(t, "true", os.Getenv(config.KAFKA_ENABLED))
 
-	// A produce-consume round trip is what proves the advertised listener
-	// points back at the mapped port; a bare dial would pass on a broker no
-	// client could actually talk to.
 	client, err := kgo.NewClient(
 		kgo.SeedBrokers(strings.Split(brokers, ",")...),
 		kgo.ConsumeTopics("sample"),

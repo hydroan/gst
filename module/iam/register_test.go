@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/godump"
 	"github.com/hydroan/gst/authz/rbac"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/httpclient"
@@ -77,9 +76,6 @@ func sessionClient(t *testing.T, sessionID string) *httpclient.Client {
 }
 
 func TestMain(m *testing.M) {
-	// NOTE: do not remove me
-	godump.Dump()
-
 	// The root account the tests log in as is seeded the way a deployment's
 	// is, by the module from IAM_ROOT_PASSWORD at the start.
 	os.Setenv(iamconfig.IAM_ROOT_PASSWORD, rootPassword)

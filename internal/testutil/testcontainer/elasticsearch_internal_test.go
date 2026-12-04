@@ -12,7 +12,7 @@ import (
 )
 
 // TestSetupElasticsearch runs beside the other tests starting a container of
-// their own (see TestSetupRocketMQ).
+// their own (see TestSetupRocketMQOnTheHighestPort).
 func TestSetupElasticsearch(t *testing.T) {
 	t.Parallel()
 	isolateEnvInParallel(t, config.ELASTICSEARCH_ADDRS, config.ELASTICSEARCH_ENABLED)

@@ -3,68 +3,32 @@ package bootstrap
 import (
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/hydroan/gst/config"
-	"github.com/hydroan/gst/internal/ggconst"
-	"github.com/hydroan/gst/internal/lifecycle"
-	"github.com/hydroan/gst/internal/testutil/golist"
+	"github.com/hydroan/gst/internal/gst"
+	"github.com/hydroan/gst/internal/testutil/providertest"
 	"github.com/stretchr/testify/require"
-
-	// Every provider package registers itself from init. Importing them all
-	// here lets the tests below prove that each package under provider/
-	// self-registers under its package name and gets its own log file; a new
-	// provider package fails them until it self-registers and joins this
-	// import list.
-	_ "github.com/hydroan/gst/provider/cassandra"
-	_ "github.com/hydroan/gst/provider/clickhouse"
-	_ "github.com/hydroan/gst/provider/elastic"
-	_ "github.com/hydroan/gst/provider/etcd"
-	_ "github.com/hydroan/gst/provider/influxdb"
-	_ "github.com/hydroan/gst/provider/kafka"
-	_ "github.com/hydroan/gst/provider/ldap"
-	_ "github.com/hydroan/gst/provider/minio"
-	_ "github.com/hydroan/gst/provider/mongo"
-	_ "github.com/hydroan/gst/provider/mqtt"
-	_ "github.com/hydroan/gst/provider/nats"
-	_ "github.com/hydroan/gst/provider/rethinkdb"
-	_ "github.com/hydroan/gst/provider/rocketmq"
-	_ "github.com/hydroan/gst/provider/scylla"
 )
 
-// TestEveryProviderPackageSelfRegisters requires a registration for each
-// package under provider/: a provider that forgot its init registration would
-// never start, and its first use would fail in production instead of here.
-func TestEveryProviderPackageSelfRegisters(t *testing.T) {
-	registered := make(map[string]bool)
-	for _, c := range lifecycle.Components(lifecycle.StageProvider) {
-		registered[c.Name] = true
-	}
+// sampleProvider is the stand-in provider TestMain registers, disabled like
+// every provider the default configuration leaves off.
+const sampleProvider = "sample"
 
-	for name := range providerPackageNames(t) {
-		require.True(t, registered[name], "provider package %q must self-register under its package name", name)
-	}
-}
+// sampleProviderLogger is the logger the provider stage binds sampleProvider.
+var sampleProviderLogger gst.Logger
 
-// TestEveryProviderGetsItsOwnLogFile proves the promise a provider package
-// gets for declaring SetLogger: once the process is bootstrapped, a logger
-// writing <name>.log exists in the configured log directory for every
-// compiled-in provider, enabled or not. Every provider declares it, except
-// clickhouse, which has no logger of its own. The default configuration
-// leaves every provider disabled, so the bootstrap binds the loggers without
-// connecting to anything.
-func TestEveryProviderGetsItsOwnLogFile(t *testing.T) {
+// TestBootstrapGivesEachProviderItsOwnLogFile proves the bootstrap runs the
+// provider stage, which binds every provider declaring SetLogger, enabled or
+// not, a logger writing <name>.log in the configured log directory: the
+// stand-in TestMain registers gets its logger and its file. That every
+// provider package declares SetLogger is checked where they are all linked,
+// in internal/integration/provider.
+func TestBootstrapGivesEachProviderItsOwnLogFile(t *testing.T) {
 	bootstrapProcess(t)
 
-	for _, c := range lifecycle.Components(lifecycle.StageProvider) {
-		if c.Name == "clickhouse" {
-			require.Nil(t, c.SetLogger, "clickhouse logs through no logger of its own")
-			continue
-		}
-		require.NotNil(t, c.SetLogger, "provider %q must declare SetLogger to get its own log file", c.Name)
-		require.FileExists(t, filepath.Join(bootstrapLogDir, c.Name+".log"), "provider %q must get its own log file", c.Name)
-	}
+	require.NotNil(t, sampleProviderLogger, "the provider stage must bind the provider its logger")
+	require.FileExists(t, filepath.Join(bootstrapLogDir, sampleProvider+".log"), "the provider must get its own log file")
 }
 
 // TestEveryProviderHasAConfigurationSwitch proves the switch list bootstrap
@@ -84,7 +48,7 @@ func TestEveryProviderHasAConfigurationSwitch(t *testing.T) {
 	for _, name := range enabledProviders() {
 		enabled[name] = true
 	}
-	require.Equal(t, providerPackageNames(t), enabled, "the switch list must name exactly the packages under provider/")
+	require.Equal(t, providertest.PackageNames(t), enabled, "the switch list must name exactly the packages under provider/")
 }
 
 // TestEnabledProvidersNamesTheEnabledSections proves the names come from the
@@ -137,20 +101,6 @@ func enableEverySwitch(cfg reflect.Value) {
 			enabledField.SetBool(true)
 		}
 	}
-}
-
-// providerPackageNames returns the names of the packages under provider/, the
-// directory each sits in right below it.
-func providerPackageNames(t *testing.T) map[string]bool {
-	t.Helper()
-
-	prefix := ggconst.ImportPathGst + "/provider/"
-	names := make(map[string]bool)
-	for _, pkg := range golist.Packages(t, prefix+"...") {
-		name, _, _ := strings.Cut(strings.TrimPrefix(pkg.ImportPath, prefix), "/")
-		names[name] = true
-	}
-	return names
 }
 
 // TestUnlinkedProvidersAreTheEnabledOnesTheBinaryLacks proves the warning

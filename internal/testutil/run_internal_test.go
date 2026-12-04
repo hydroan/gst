@@ -59,8 +59,9 @@ func TestServerPreparesMinio(t *testing.T) {
 // the setup of each service whose container every test binary starts afresh,
 // once, and that the release it returns releases what the setup started. The
 // setups are stand-ins: what the real ones start and publish through the
-// environment is pinned against real containers by TestSetupKafka,
-// TestSetupRocketMQ and TestSetupElasticsearch in the testcontainer package.
+// environment is pinned against real containers by TestSetupElasticsearch and
+// TestSetupRocketMQOnTheHighestPort in the testcontainer package and by
+// TestSetupKafka and TestSetupRocketMQ in internal/integration/testcontainer.
 func TestServerPreparesTheServicesWithAContainerPerBinary(t *testing.T) {
 	for _, tt := range []struct {
 		name   string

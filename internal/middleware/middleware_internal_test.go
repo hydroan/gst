@@ -3,11 +3,9 @@ package middleware
 import (
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/internal/requestctx"
-	"github.com/hydroan/gst/middleware/ratelimiter"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,7 +13,15 @@ import (
 // middleware is logged and traced under: a handler built by a constructor is a
 // closure, and it takes the constructor's name rather than a closure index.
 func TestFunctionNameNamesClosureAfterItsConstructor(t *testing.T) {
-	require.Equal(t, "RateLimiter", functionName(ratelimiter.RateLimiter(ratelimiter.Bucket{Capacity: 1, RefillEvery: time.Second})))
+	require.Equal(t, "sampleLimiter", functionName(sampleLimiter(1)))
+}
+
+// sampleLimiter builds a middleware the way a configurable one is built: a
+// constructor returning a closure over its settings.
+func sampleLimiter(capacity int) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set("capacity", capacity)
+	}
 }
 
 // TestAttachMountsTheFrameworksOwnFirstAndReportsARegisteredAuthMiddleware

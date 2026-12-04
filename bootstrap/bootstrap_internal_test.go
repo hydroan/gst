@@ -20,6 +20,7 @@ import (
 
 	"github.com/cockroachdb/errors"
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/i18n"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
@@ -33,13 +34,21 @@ import (
 
 // TestMain gives the bootstrapped process a scratch log directory, which keeps
 // its logs out of the test output and outlives the tests sharing it, and
-// removes it once they are done.
+// removes it once they are done. It registers the stand-in provider before
+// anything bootstraps, the way a provider package does from init.
 func TestMain(m *testing.M) {
 	dir, releaseLogs, err := testlog.ToTempDir()
 	if err != nil {
 		panic(err)
 	}
 	bootstrapLogDir = dir
+	lifecycle.Register(lifecycle.Component{
+		Name:      sampleProvider,
+		Stage:     lifecycle.StageProvider,
+		Enabled:   func() bool { return false },
+		SetLogger: func(l gst.Logger) { sampleProviderLogger = l },
+		Start:     func(context.Context) error { return nil },
+	})
 
 	code := m.Run()
 	_ = releaseLogs()

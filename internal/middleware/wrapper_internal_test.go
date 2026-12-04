@@ -6,14 +6,12 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/hydroan/gst/config"
 	"github.com/hydroan/gst/internal/gst"
 	"github.com/hydroan/gst/internal/response"
 	"github.com/hydroan/gst/internal/testutil/tracingtest"
-	"github.com/hydroan/gst/middleware/ratelimiter"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -57,9 +55,9 @@ func TestMiddlewareWrapperKeepsContextOfMiddlewareThatReturns(t *testing.T) {
 }
 
 // TestMiddlewareWrapperEndsSpanBeforeHandlerWhenMiddlewareReturns verifies that
-// a middleware which returns without calling c.Next() has its span closed by
-// the time the handler runs, so the span measures the middleware alone. The
-// rate limiter is the framework middleware of that shape.
+// a middleware which returns without calling c.Next(), here one setting a
+// header and letting the request through, has its span closed by the time the
+// handler runs, so the span measures the middleware alone.
 func TestMiddlewareWrapperEndsSpanBeforeHandlerWhenMiddlewareReturns(t *testing.T) {
 	setupTracingTest(t)
 	recorder := tracingtest.Record(t)
@@ -68,7 +66,9 @@ func TestMiddlewareWrapperEndsSpanBeforeHandlerWhenMiddlewareReturns(t *testing.
 
 	router := gin.New()
 	router.Use(requestTrace())
-	router.Use(middlewareWrapper("RateLimiter", ratelimiter.RateLimiter(ratelimiter.Bucket{Capacity: 1, RefillEvery: time.Second})))
+	router.Use(middlewareWrapper("mark", func(c *gin.Context) {
+		c.Header("X-Sample", "marked")
+	}))
 	router.GET("/api/ping", func(c *gin.Context) {
 		endedBeforeHandler = tracingtest.EndedNames(recorder)
 		c.Status(http.StatusNoContent)
@@ -77,7 +77,7 @@ func TestMiddlewareWrapperEndsSpanBeforeHandlerWhenMiddlewareReturns(t *testing.
 	w := performWrapperRequest(router)
 
 	require.Equal(t, http.StatusNoContent, w.Code)
-	require.Contains(t, endedBeforeHandler, "middleware.RateLimiter")
+	require.Contains(t, endedBeforeHandler, "middleware.Mark")
 }
 
 // TestMiddlewareWrapperCoversDownstreamOfMiddlewareThatCallsNext verifies the

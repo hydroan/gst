@@ -1,6 +1,7 @@
 // Package providertest runs the tests of a provider package against the
 // external services they need, with the framework brought up as far as its
-// provider stage and no further.
+// provider stage and no further, and names the provider packages for the
+// tests that check every one of them.
 package providertest
 
 import (
@@ -8,11 +9,14 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hydroan/gst/config"
+	"github.com/hydroan/gst/internal/ggconst"
 	"github.com/hydroan/gst/internal/lifecycle"
 	"github.com/hydroan/gst/internal/logger"
+	"github.com/hydroan/gst/internal/testutil/golist"
 	"github.com/hydroan/gst/internal/testutil/testlog"
 )
 
@@ -86,4 +90,22 @@ func Run(m *testing.M, prepare ...func() (release func() error, err error)) {
 	}()
 
 	m.Run()
+}
+
+// PackageNames returns the names of the provider packages, the directories
+// right below provider/ holding one, read through golist, which lists no
+// directory. A provider registers under the name of its package, so the
+// tests that check every provider compare what they find against these
+// names: for a framework with provider/kafka and provider/nats, the set holds
+// kafka and nats.
+func PackageNames(tb testing.TB) map[string]bool {
+	tb.Helper()
+
+	prefix := ggconst.ImportPathGst + "/provider/"
+	names := make(map[string]bool)
+	for _, pkg := range golist.Packages(tb, prefix+"...") {
+		name, _, _ := strings.Cut(strings.TrimPrefix(pkg.ImportPath, prefix), "/")
+		names[name] = true
+	}
+	return names
 }
