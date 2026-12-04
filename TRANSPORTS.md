@@ -30,7 +30,7 @@ gst · HTTP 与 gRPC 两条传输线
     <div class="arch-arrow">▼</div>
     <div class="arch-layer stage">
       <div class="arch-layer-title">② 生成 · gg gen</div>
-      <div class="arch-grid arch-grid-3"><div class="arch-box lane http"><b>router/router.gen.go</b><ul><li>每个动作一条 <code>router.Register[M,REQ,RSP](group, route, cfg, phase)</code>，路由串带 <code>/api</code> 前缀。</li><li><code>model/apidoc.gen.go</code>：Swagger 注释，服务启动后在 <code>/docs/index.html</code>。</li></ul></div><div class="arch-box lane shared"><b>main.go、model.gen.go、service.gen.go、骨架</b><ul><li><code>main.go</code> 空导入 configx / cronjob / middleware / interceptor / pb 并调 bootstrap。</li><li><code>model/model.gen.go</code>：模型注册与 <code>XxxCols</code> 列引用。</li><li><code>service/service.gen.go</code>：<code>service.Register[*svc](phase, "/api/…")</code>，键是 route|phase。</li><li>新 service 文件旁生成 <code>_test.go</code> 骨架（含 main_test.go），里面的示例请求都走 client 包，Stream 也是。</li></ul></div><div class="arch-box lane grpc"><b>pb/ 镜像 model 目录</b><ul><li><code>x.proto</code>：从 Go 类型与 Design() 推导，包名 <code>&lt;app&gt;[.&lt;dir&gt;]</code>（app 是模块路径去掉主版本后缀的末段），注册路径是 app 名加 pb/ 下的路径（<code>tmpapp/board/feed.proto</code>，Buf 的「目录即包名」规则），两个服务链接进同一二进制也不撞，外部使用时把 pb/ 复制成名为 app 的目录放进 proto 根目录即可；对照已提交文件拒绝改号、改类型、删 service / rpc / 消息、改流向，请求响应消息按字段名沿用已提交号，自动写 <code>reserved</code>。</li><li>进程内 protocompile 编译，经 <code>gghelper.PinnedCommand</code> 驱动 protoc-gen-go / protoc-gen-go-grpc 得到 <code>x.pb.go</code>、<code>x_grpc.pb.go</code>。</li><li>gg 自己写 <code>x.gen.go</code>（适配层）与每个 pb 包一个的 <code>pb.gen.go</code>（注册；根目录的空导入子包，main.go 只导入根目录）。</li><li>gg check 查 pb tag，gg gen 写盘前对 pb/ 的 Go 文件做类型检查、删过期的 Go 文件，gg prune 清过期的 .proto。</li></ul></div></div>
+      <div class="arch-grid arch-grid-3"><div class="arch-box lane http"><b>router/router.gen.go</b><ul><li>每个动作一条 <code>router.Register[M,REQ,RSP](group, route, cfg, phase)</code>，路由串带 <code>/api</code> 前缀。</li><li><code>model/apidoc.gen.go</code>：Swagger 注释，服务启动后在 <code>/docs/index.html</code>。</li></ul></div><div class="arch-box lane shared"><b>main.go、model.gen.go、service.gen.go、骨架</b><ul><li><code>main.go</code> 空导入 configx / cronjob / middleware / interceptor / pb 并调 bootstrap。</li><li><code>model/model.gen.go</code>：模型注册与 <code>XxxCols</code> 列引用。</li><li><code>service/service.gen.go</code>：<code>service.Register[*svc](phase, "/api/…")</code>，键是 route|phase。</li><li>新 service 文件旁生成 <code>_test.go</code> 骨架（含 main_test.go），里面的示例请求都走 httpclient 包，Stream 也是。</li></ul></div><div class="arch-box lane grpc"><b>pb/ 镜像 model 目录</b><ul><li><code>x.proto</code>：从 Go 类型与 Design() 推导，包名 <code>&lt;app&gt;[.&lt;dir&gt;]</code>（app 是模块路径去掉主版本后缀的末段），注册路径是 app 名加 pb/ 下的路径（<code>tmpapp/board/feed.proto</code>，Buf 的「目录即包名」规则），两个服务链接进同一二进制也不撞，外部使用时把 pb/ 复制成名为 app 的目录放进 proto 根目录即可；对照已提交文件拒绝改号、改类型、删 service / rpc / 消息、改流向，请求响应消息按字段名沿用已提交号，自动写 <code>reserved</code>。</li><li>进程内 protocompile 编译，经 <code>gghelper.PinnedCommand</code> 驱动 protoc-gen-go / protoc-gen-go-grpc 得到 <code>x.pb.go</code>、<code>x_grpc.pb.go</code>。</li><li>gg 自己写 <code>x.gen.go</code>（适配层）与每个 pb 包一个的 <code>pb.gen.go</code>（注册；根目录的空导入子包，main.go 只导入根目录）。</li><li>gg check 查 pb tag，gg gen 写盘前对 pb/ 的 Go 文件做类型检查、删过期的 Go 文件，gg prune 清过期的 .proto。</li></ul></div></div>
     </div>
     <div class="arch-arrow">▼</div>
     <div class="arch-layer stage">
@@ -143,7 +143,7 @@ handler --> client : RecordToProto；失败映射成 status
 | 模型 | `model/apidoc.gen.go` | `model/model.gen.go` | 模型文件里缺的 `pb` tag 由 gen 补号并回写 |
 | 接口定义 | Swagger 注释，运行期出 `/openapi.json` | | `pb/record.proto`：`RecordService`，每个 rpc 独享 `XxxRequest / XxxResponse`，List 请求带 filters 与 size，没嵌 Cursor 的带 page、嵌了的带游标，嵌 Query 的带 expand 与排序（游标列表不带排序），Patch 带 `google.protobuf.FieldMask` |
 | 传输代码 | `router/router.gen.go` | `service/service.gen.go` | `pb/record.pb.go`、`pb/record_grpc.pb.go`（插件写），`pb/record.gen.go`（适配层：服务类型 `recordService`、`RecordToProto / RecordFromProto`），每个 pb 包一个 `pb.gen.go`（注册，根目录的空导入子包） |
-| 业务骨架 | | `service/record/<name>.go` 与同名 `_test.go`（生成一次，之后归项目；骨架里的示例请求都走 `client` 包） | |
+| 业务骨架 | | `service/record/<name>.go` 与同名 `_test.go`（生成一次，之后归项目；骨架里的示例请求都走 `httpclient` 包） | |
 | 模块代码 | `middleware/` 下模块的中间件（gg module copy） | module 的 model 与 service 子树 | `interceptor/` 下模块的拦截器（只在项目有 GRPC() 模型时复制） |
 | 清理 | | `gg gen` 删过期的 .gen.go、.pb.go，`gg prune` 删过期的 .proto | 过期的 Go 文件 gg gen 写盘时顺手删掉；.proto 带着 reserved，留给 prune，删前提醒先搬走保留号；prune 也认孤儿拦截器文件 |
 
@@ -262,7 +262,7 @@ call --> client : OK，或映射后的 status；取消答 Canceled，停机答 U
 - 指标：两条线各一个耗时直方图，名字与标签照 OpenTelemetry 语义约定：HTTP 是 `http_server_request_duration_seconds`，gRPC 是 `rpc_server_call_duration_seconds`。记录点就在各自写访问日志的那一处，指标里的耗时是日志里的同一个数；哪些结果算服务端自己的失败（`error_type` 有值）按各自协议的约定：HTTP 是状态码 500 及以上，gRPC 是约定列出的六种状态。长连接两边记进同一对指标 `gst_stream_active_connections`、`gst_stream_connection_duration_seconds`，`transport` 标签分出事件流、WebSocket 连接和 gRPC 流，`status` 分出正常结束与服务停机时结束；接住的 panic 两边记进 `gst_panics_recovered_total`，`kind` 标签分出两条线；因并发上限被拒的请求两边记进 `gst_requests_rejected_total`，`transport` 标签分出两条线。正在处理的请求数 `http_server_active_requests` 只有 HTTP 有：约定没有给 RPC 定义对应的指标。
 - 追踪：HTTP 的 tracing 中间件与 gRPC 的 otelgrpc 各起服务端 span，trace id 都盖进 ctx；没带 W3C 头时两边都认 X-Trace-ID，但只认 W3C trace id 形态的值、其他值另生成（`execctx.TraceIDOf`，开关 OTel 都是这一条），并都把 trace id 回写给客户端（HTTP 的 `X-Trace-ID` 头、gRPC 的 `x-trace-id` 元数据）。服务端 span 的状态两边同口径（OTel HTTP 语义约定，otelgrpc 也照它）：成功和 4xx 留 Unset，5xx 或处理器在 ctx 上报了错设 Error，不设 Ok。
 - panic：两边共用 logger.Recovery 写 recovery.log，一条带字段的记录，error 是那次 panic、error_stack 指到出错的那一行、带 trace id，HTTP 另记请求行与请求头、gRPC 另记 rpc 全名；同时记在 span 上、计进 `gst_panics_recovered_total`。HTTP 在响应还没写出时答信封；已经开始写出（流式）时不再追加任何内容，把 panic 记到 ctx 上让访问日志与 span 带上，并在链的最外层中止这条连接（HTTP/2 是重置这条流），客户端读到的是被打断的响应，不是一份看似完整的短响应。处理函数自己 `panic(http.ErrAbortHandler)` 同样中止连接，不记日志、不计数。gRPC 的 panic 答 Internal，流也一样。
-- 测试：`testutil.Run` 同时起两个空闲端口的监听，`testutil.DialGRPC(t)` 经框架的 gRPC 客户端（`internal/grpcclient`）连上 `testutil.GRPCTarget()`；测试二进制没注册任何 gRPC 服务（声明 TestMain 的文件没导入 `pb` 包）时 `GRPCTarget()` 直接 panic 点名要加的导入；`gg gen` 每次运行都让外部测试包里声明 TestMain 的文件随 main.go 空白导入 `pb`（和 `interceptor`），漏了或多了由 gg check 的「TestMain imports」规则报出。
+- 测试：`testutil.Run` 同时起两个空闲端口的监听，`testutil.NewGRPCClient(t)` 经框架的 gRPC 客户端（`internal/grpcclient`）建一条连到 `testutil.GRPCTarget()` 的连接；测试二进制没注册任何 gRPC 服务（声明 TestMain 的文件没导入 `pb` 包）时 `GRPCTarget()` 直接 panic 点名要加的导入；`gg gen` 每次运行都让外部测试包里声明 TestMain 的文件随 main.go 空白导入 `pb`（和 `interceptor`），漏了或多了由 gg check 的「TestMain imports」规则报出。
 
 ## 8. 包与文件地图
 
@@ -277,7 +277,7 @@ call --> client : OK，或映射后的 status；取消答 Canceled，停机答 U
 | `internal/ggcheck`、`ggprune`、`ggmodule` | 共用 | 业务项目的静态检查、过期产物清理、模块复制（中间件与拦截器一起管） |
 | `internal/gghelper` | 共用 | gg 的运行帮手；`PinnedCommand` 把固定版本的 protoc 插件与 golangci-lint 编到用户缓存目录再运行 |
 | `router` → `internal/router` | HTTP | gin 引擎、路由注册、认证组、Run / Stop |
-| `client` | HTTP | 出站客户端：调用其他 gst 服务的 HTTP 接口，也是接口测试发请求的入口；熔断经 `internal/transport/circuitbreaker` |
+| `httpclient` | HTTP | 出站客户端：调用其他 gst 服务的 HTTP 接口，也是接口测试发请求的入口；熔断经 `internal/transport/circuitbreaker` |
 | `middleware` → `internal/middleware` | HTTP | 内建链、`Register / RegisterAuth`；公开包另带项目挂的中间件 |
 | `internal/controller` | 共用 | HTTP handler、gRPC 调用工厂、流的运行时、十个标准动作的流程、操作审计的记录点、校验与错误映射；文件名以 `_http.go` 结尾的只服务 HTTP，以 `_grpc.go` 结尾的只服务 gRPC，其余两条线共用，引用方向由 lint 守住 |
 | `grpc` → `internal/grpcserver`、`internal/interceptor`、`internal/grpcstatus`、`internal/grpcclient`（调用函数与流经 `internal/controller`；熔断的哨兵错误经 `internal/transport/circuitbreaker`；转换函数与 `Bearer` 实现在本包） | gRPC | 生成代码与项目用的入口：`Register`、`Method`、十个 `XxxCall`、`ServiceCall`、三种流的调用、转换函数、`Bearer / WithCaller / CallerOf / Route / StatusError`，以及调用其他服务的 `NewClient / WithCircuitBreaker / ErrCircuitBreakerOpen` |
@@ -290,7 +290,7 @@ call --> client : OK，或映射后的 status；取消答 Canceled，停机答 U
 | `internal/requestctx`、`internal/gst` | 共用 | 请求元数据与 `ServiceContext`、流对象接口，两种传输各自填充 |
 | `internal/transport/streamctx`、`internal/transport/inflight`、`internal/transport/ratelimit`、`internal/transport/circuitbreaker` | 共用 | `internal/transport` 下是只为两条线共用而建的包：流在服务停机时结束的 ctx 与那句关闭文案；同时处理的请求数上限，两条线从同一个计数里取名额；项目挂的限流器的令牌桶，两条线的适配层从同一份算法取判定；HTTP 客户端与 gRPC 客户端的熔断，同一份算法、同一个丢弃计数 |
 | `authz/rbac` | 共用 | `Enforce`：授权判定的唯一实现 |
-| `testutil` | 共用 | 真容器、两个监听、`GRPCTarget()` 与 `DialGRPC()` |
+| `testutil` | 共用 | 真容器、两个监听、`GRPCTarget()` 与 `NewGRPCClient()` |
 | `examples/demo`、`examples/cluster` | 共用 | demo 是入门示例（gRPC 示例在 model/board），cluster 是多副本、gRPC、WebSocket 与会话认证的实弹验证项目 |
 
 ## 9. 与 AIP、Buf 的有意差异

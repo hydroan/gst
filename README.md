@@ -386,7 +386,7 @@ ws.onclose = (event) => console.log(event.code, event.reason);
 ws.onopen = () => ws.send(JSON.stringify({ amount: 2 }));
 ```
 
-Go 里用 `client` 包，接口测试也这样写，`gg gen` 给新的流生成的测试骨架就是这个形状：
+Go 里用 `httpclient` 包，接口测试也这样写，`gg gen` 给新的流生成的测试骨架就是这个形状：
 
 ```go
 stream, err := cli.BidiStream[model.TallySumReq, model.TallySumRsp](ctx, "/api/tallies")
@@ -408,7 +408,7 @@ rsp, err := stream.Recv() // rsp.Total 是 2
 - 认证与权限：握手就是一次普通的 `GET`，没声明 `Public()` 的流照常过认证中间件。权限不按 `GET` 判，按「`STREAM` 加路径」判：
   这和 gRPC 上同一个动作认的是同一条策略，授权模块的路由清单里流也列在 `STREAM` 下，只授了 `GET` 的角色开不了流。
   会话放在 Cookie 里的项目（iam 模块），浏览器握手时会自动带上；浏览器的 WebSocket 带不了自定义请求头，
-  所以靠 `Authorization` 请求头认证的项目（`middleware.JWTAuth`）在浏览器里握手会被拒，程序里用 `client` 包不受影响。
+  所以靠 `Authorization` 请求头认证的项目（`middleware.JWTAuth`）在浏览器里握手会被拒，程序里用 `httpclient` 包不受影响。
 - 多副本：一条连接接在哪个副本上，就一直在哪个副本上，框架只管这条连接上的收发。要让连在别的副本上的客户端
   也收到消息，得经副本共用的东西送过去，比如 Redis 频道；副本停机时它的连接收到 `1001`，客户端重连就落到别的副本上。
   做法和核对步骤见 [examples/cluster](./examples/cluster/README.md) 的「WebSocket」一章。
@@ -422,7 +422,7 @@ rsp, err := stream.Recv() // rsp.Total 是 2
 字段用 `pb` tag 给消息编号（`pb:"11"`，1 到 10 留给框架：`model.Base` 的字段，以及嵌入 `tenant.Scope` 时的 `tenant_id`），缺的 `gg gen` 会补上。
 只定义了 `MarshalText`、没有 `MarshalJSON` 的类型（`netip.Addr`、实现了它的枚举）在消息里是 `string`，按它写出的文本收发，和 JSON 里一样。
 `Stream` 动作（见上一节）在声明了 `GRPC()` 的模型上同时是带 stream 的 rpc，和它的 WebSocket 连接由同一份 service 代码提供。
-测 gRPC 这一侧时 `testutil.DialGRPC(t)` 用框架的 gRPC 客户端（见「调用其他 gst 服务」）连上测试服务器，`testutil.GRPCTarget()` 给出它的地址；测试二进制没导入 `pb` 包、一个 gRPC 服务都没注册时，它直接 panic 并点名要加的导入，`gg gen` 每次运行都会给声明 TestMain 的测试文件补上这个导入。完整示例见
+测 gRPC 这一侧时 `testutil.NewGRPCClient(t)` 用框架的 gRPC 客户端（见「调用其他 gst 服务」）建一条连到测试服务器的连接，`testutil.GRPCTarget()` 给出它的地址；测试二进制没导入 `pb` 包、一个 gRPC 服务都没注册时，它直接 panic 并点名要加的导入，`gg gen` 每次运行都会给声明 TestMain 的测试文件补上这个导入。完整示例见
 [examples/demo/model/board](./examples/demo/model/board)。
 
 监听在 `[grpc]` 节配置，环境变量是 `GRPC_PORT` 这样的写法：`listen`、`port`（默认 8081，挨着 HTTP 的 8080）、
@@ -943,10 +943,10 @@ err := database.Select[*appmodel.Record, recordWithTags](ctx, RecordCols.ID, tag
 
 ## 调用其他 gst 服务
 
-`client` 包是调用另一个 gst 服务的官方入口，也是接口测试发请求的入口。它按 DSL 的形态设计：
+`httpclient` 包是调用另一个 gst 服务的官方入口，也是接口测试发请求的入口。它按 DSL 的形态设计：
 `Design()` 能声明的每种 HTTP 接口在这里都有对应的调用方式，响应按统一信封解析；Stream 在 HTTP 上是 WebSocket 连接，按它流的是哪一侧各有一个入口。
 
-| DSL 声明 | client 入口 |
+| DSL 声明 | httpclient 入口 |
 | --- | --- |
 | Create / Update / Patch / Delete / Get / List | `Post` / `Put` / `Patch` / `Delete` / `Get` |
 | `Payload[*XxxReq]()` | 动词方法的 payload 参数 |
@@ -964,9 +964,9 @@ err := database.Select[*appmodel.Record, recordWithTags](ctx, RecordCols.ID, tag
 路径、请求体和查询参数按调用传入：
 
 ```go
-cli, err := client.New("http://sample-service:8080",
-	client.WithToken(token),
-	client.WithTimeout(5*time.Second),
+cli, err := httpclient.New("http://sample-service:8080",
+	httpclient.WithToken(token),
+	httpclient.WithTimeout(5*time.Second),
 )
 if err != nil {
 	return err
@@ -974,9 +974,9 @@ if err != nil {
 
 // 默认 List：框架的列表参数和业务过滤都走请求选项。第一个参数是本次调用的
 // 上下文，在 service 里就传 ctx 本身：调用方请求取消、超时，上游请求跟着结束
-page, err := cli.Get[client.ListResult[model.Sample]](ctx, "/api/samples",
-	client.WithPage(1, 20),
-	client.WithQuery("status", "active"),
+page, err := cli.Get[httpclient.ListResult[model.Sample]](ctx, "/api/samples",
+	httpclient.WithPage(1, 20),
+	httpclient.WithQuery("status", "active"),
 )
 // page.Items 是这一页的记录，page.Total 是匹配到的总数（游标分页时为 0），
 // page.HasMore 说明这一页之外还有没有记录，翻页翻到它为 false 为止
@@ -986,13 +986,13 @@ rsp, err := cli.Post[model.SampleSealRsp](ctx, "/api/samples/seal", &model.Sampl
 ```
 
 返回值分三种情况处理：调用成功得到解码后的响应；服务端拒绝（非 2xx）返回
-`*client.Error`，带 HTTP 状态、消息和 `trace_id`，用 `errors.As` 取出后按状态决定
+`*httpclient.Error`，带 HTTP 状态、消息和 `trace_id`，用 `errors.As` 取出后按状态决定
 怎么处理；连接失败、超时这类传输错误是普通 error。需要信封本身（`trace_id`、响应 cookie）时用
 `Do`。登录接口返回的 cookie 由客户端自动带到后续请求上。
 
-服务端出故障时，可以让客户端自己少发请求：`client.New(addr, client.WithCircuitBreaker())`。
+服务端出故障时，可以让客户端自己少发请求：`httpclient.New(addr, httpclient.WithCircuitBreaker())`。
 过去 10 秒里服务端失败的请求（答 500 及以上，或者没有答复）超过三分之一时，客户端按失败的多少
-当场丢掉一部分请求、不发出去，这些调用返回的错误用 `errors.Is(err, client.ErrCircuitBreakerOpen)`
+当场丢掉一部分请求、不发出去，这些调用返回的错误用 `errors.Is(err, httpclient.ErrCircuitBreakerOpen)`
 认出来；窗口里不到 5 个请求时不丢，调用方自己取消的请求不计。服务端恢复后，失败随时间移出窗口，
 丢弃也就停了。不加这个选项时每个请求都照发。
 
@@ -1004,11 +1004,11 @@ rsp, err := cli.Post[model.SampleSealRsp](ctx, "/api/samples/seal", &model.Sampl
 - 请求带着 ctx 所属的追踪：OTEL 开启时注入 W3C 的 `traceparent`，并带上框架自己的
   `X-Trace-ID`；ctx 不属于任何追踪（不在请求里，也不在定时任务或 leader 的一轮里）时两个头
   都不带。上游沿用这个 trace_id，它的访问日志、SQL 注释和响应里的 `trace_id` 都是调用方
-  的那一个；`client.Error` 的 `TraceID` 也是它，排查时拿一个 id 就能把整条调用链查到底。
+  的那一个；`httpclient.Error` 的 `TraceID` 也是它，排查时拿一个 id 就能把整条调用链查到底。
   服务端只沿用 W3C 形态的 trace id（32 位小写十六进制、不全为零），其他值一律另生成一个，
   OTEL 开着关着都是这一条规则。
 
-接口测试用的是同一个客户端：`testutil.Run` 启动整个应用，`client.New(testutil.BaseURL())` 发请求，
+接口测试用的是同一个客户端：`testutil.Run` 启动整个应用，`httpclient.New(testutil.BaseURL())` 发请求，
 上下文传 `t.Context()`，`testutil.DecodeResp`、`testutil.RequireError` 配合它断言，见
 [examples/demo/service/ping/list_test.go](./examples/demo/service/ping/list_test.go)。
 
@@ -1742,9 +1742,9 @@ Pod 端口，Ingress 只转发写进规则的路径——**只转发 `/api` 前�
 | `gst_ratelimit_fallback_total` | 用了 `WithRedis` 的限流器在 Redis 没有答复或答的是错误时，改由本副本自己的桶判定的请求数 | `transport`（`http`、`grpc`） |
 | `gst_sse_events_published_total`、`gst_sse_events_dropped_total` | `sse.Hub` 发布的事件数、因订阅者缓冲已满而丢掉的事件数 | 无 |
 | `db_client_operation_duration_seconds` | 每条数据库语句、每条 Redis 命令的耗时（直方图，次数即语句或命令数）。只算这一条语句：gorm 包在写入外面的事务提交不算在内，预加载发出的语句各记各的 | `db_system_name`（`mysql`、`postgresql`、`sqlite`、`clickhouse`、`redis`）、`db_namespace`（库名；Redis 是库编号，SQLite 为空）、`db_collection_name`（表名；联表、手写的 SQL 和 Redis 为空）、`db_operation_name`（`INSERT`、`SELECT`、`UPDATE`、`DELETE`，手写的 SQL 为空；Redis 是命令名，如 `get`，管道记 `PIPELINE`、事务记 `MULTI`，其中各条命令相同时后面带上命令名）、`db_response_status_code`（数据库答的错误码：MySQL 的错误号、PostgreSQL 的 SQLSTATE、SQLite 的结果码、ClickHouse 的异常码、Redis 的错误前缀；没有失败时为空）、`error_type`（有错误码时同错误码，否则是 `timeout`、`canceled`、`_OTHER` 之一；没有失败时为空，查不到行和键不存在不算失败）、`server_address`、`server_port`（配置里的服务器地址；端口只在不是默认端口时有，SQLite 和 Redis 集群两项都为空） |
-| `http_client_request_duration_seconds` | 框架 `client` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
+| `http_client_request_duration_seconds` | 框架 `httpclient` 包发出的每个请求的耗时（直方图，次数即请求数），从发出到收到响应头为止：读响应体不算在内（事件流的事件、下载的内容、WebSocket 握手之后的消息），途中跟随的重定向算在同一次里 | `http_request_method`、`server_address`、`server_port`（地址里没写端口时是 `80` 或 `443`）、`http_response_status_code`、`error_type`（400 及以上的状态码；没有收到应答时是 `timeout`、`canceled` 或 `_OTHER`）、`network_protocol_version` |
 | `rpc_client_call_duration_seconds` | 用 `gstgrpc.NewClient` 建的连接发出的每次 gRPC 调用的耗时（直方图，次数即调用数）；流式调用记到流结束为止，被熔断丢掉的调用不记 | `rpc_system_name`（固定 `grpc`）、`rpc_method`（`包.服务/方法`）、`rpc_status_code`（`OK`、`NOT_FOUND` 这种写法）、`error_type`（除 `OK` 以外的状态都填状态名）、`server_address`、`server_port`（从连接的地址里取，`sample-service:8081` 是 `sample-service` 和 `8081`；地址里没有端口时为空） |
-| `gst_client_circuit_breaker_rejected_total` | 用 `client.WithCircuitBreaker()` 建的 HTTP 客户端、用 `gstgrpc.WithCircuitBreaker()` 建的 gRPC 连接，在服务端频繁失败时自己丢掉、没有发出去的请求和调用数 | `transport`（`http`、`grpc`）、`server_address`、`server_port`（取法同上面两行） |
+| `gst_client_circuit_breaker_rejected_total` | 用 `httpclient.WithCircuitBreaker()` 建的 HTTP 客户端、用 `gstgrpc.WithCircuitBreaker()` 建的 gRPC 连接，在服务端频繁失败时自己丢掉、没有发出去的请求和调用数 | `transport`（`http`、`grpc`）、`server_address`、`server_port`（取法同上面两行） |
 | `gst_cache_gets_total` | 内存缓存（`cache.Cache`）的读取次数 | `cache`（缓存的值类型，Go 打印出来的写法，如 `*rate.Limiter`）、`result`（`hit` 命中，`miss` 没有或已过期） |
 | `gst_cache_evictions_total`、`gst_cache_entries` | 内存缓存因为放满而淘汰的条目数、现有的条目数 | `cache` |
 | `gst_dcache_events_dropped_total`、`gst_dcache_events_failed_total` | 多副本缓存（`dcache`）没能同步给其他副本的写入与删除：发布池已满而丢掉的、Kafka 没收下的 | `cache`（缓存的值类型） |
@@ -1772,7 +1772,7 @@ HTTP 请求和 gRPC 调用的耗时，在请求被追踪采样到时带 exemplar
 ### 为什么 `gg gen` 之后 `go test` 是红的？
 
 `gg gen` 每新建一个 service 文件，就在旁边生成同名的 `_test.go` 骨架（外部测试包）：
-测试的第一行是一句 `t.Fatal`，下面是用框架 `client` 包按这个接口的方法、路由和请求、
+测试的第一行是一句 `t.Fatal`，下面是用框架 `httpclient` 包按这个接口的方法、路由和请求、
 响应类型写好的示例请求（流式动作则是用生成的 gRPC 客户端调它的 rpc）；删掉第一行，
 示例就是一个能跑的测试，再按业务补断言。包里还没有
 TestMain 时，再生成一个只声明 TestMain 的 `main_test.go`，用 `testutil.Run` 起默认的测试
