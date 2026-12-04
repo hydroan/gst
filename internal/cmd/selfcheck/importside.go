@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
-	"go/token"
 	"go/types"
 	"maps"
 	"os"
@@ -132,7 +131,7 @@ func checkImportSide(root string, pkgs []*packages.Package) ([]violation, error)
 				continue // a file the build generated outside the tree
 			}
 			file := readImportSideFile(module, p, syntax, rel)
-			directives := importDirectives(p.Fset, syntax)
+			directives := lineDirectives(p.Fset, syntax, importDirective)
 			report := func(line int, format string, args ...any) {
 				if d, ok := directives[line]; ok {
 					d.used = true
@@ -149,17 +148,8 @@ func checkImportSide(root string, pkgs []*packages.Package) ([]violation, error)
 				report(f.line, "%s", f.text)
 			}
 
-			for line, d := range directives {
-				switch {
-				case d.reason == "":
-					found = append(found, finding{file: rel, line: line, message: fmt.Sprintf(
-						"%s at %s:%d gives no reason: say why the file needs the import after the directive", importDirective, rel, line,
-					)})
-				case !d.used:
-					found = append(found, finding{file: rel, line: line, message: fmt.Sprintf(
-						"%s at %s:%d speaks for no import the check reports: drop the directive", importDirective, rel, line,
-					)})
-				}
+			for line, message := range misusedDirectives(importDirective, rel, directives) {
+				found = append(found, finding{file: rel, line: line, message: message})
 			}
 		}
 	}
@@ -455,28 +445,4 @@ func copiedSourceFiles(root string) (map[string]bool, error) {
 		}
 	}
 	return copied, nil
-}
-
-// importNote is an importDirective comment of a file.
-type importNote struct {
-	// reason is what follows the directive.
-	reason string
-	// used says the check reported an import of the line.
-	used bool
-}
-
-// importDirectives returns the importDirective comments of file, by the
-// line each closes.
-func importDirectives(fset *token.FileSet, file *ast.File) map[int]*importNote {
-	notes := make(map[int]*importNote)
-	for _, group := range file.Comments {
-		for _, c := range group.List {
-			rest, ok := strings.CutPrefix(c.Text, importDirective)
-			if !ok || (rest != "" && !strings.HasPrefix(rest, " ")) {
-				continue
-			}
-			notes[fset.Position(c.Slash).Line] = &importNote{reason: strings.TrimSpace(rest)}
-		}
-	}
-	return notes
 }

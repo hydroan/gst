@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -319,4 +320,45 @@ func constantString(info *types.Info, expr ast.Expr) (string, bool) {
 		return "", false
 	}
 	return constant.StringVal(value), true
+}
+
+// directiveNote is a line comment opening with the directive of a check, which
+// lets the line stand though the check would report it.
+type directiveNote struct {
+	// reason is what follows the directive.
+	reason string
+	// used says the check reported something of the line.
+	used bool
+}
+
+// lineDirectives returns the comments of file opening with directive, by the
+// line each closes.
+func lineDirectives(fset *token.FileSet, file *ast.File, directive string) map[int]*directiveNote {
+	notes := make(map[int]*directiveNote)
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			rest, ok := strings.CutPrefix(c.Text, directive)
+			if !ok || (rest != "" && !strings.HasPrefix(rest, " ")) {
+				continue
+			}
+			notes[fset.Position(c.Slash).Line] = &directiveNote{reason: strings.TrimSpace(rest)}
+		}
+	}
+	return notes
+}
+
+// misusedDirectives returns, by line, what to report of the notes of the file
+// rel that let nothing stand: a directive giving no reason, and one on a line
+// the check reported nothing of.
+func misusedDirectives(directive, rel string, notes map[int]*directiveNote) map[int]string {
+	misused := make(map[int]string)
+	for line, d := range notes {
+		switch {
+		case d.reason == "":
+			misused[line] = fmt.Sprintf("%s at %s:%d gives no reason: say why the file needs the import after the directive", directive, rel, line)
+		case !d.used:
+			misused[line] = fmt.Sprintf("%s at %s:%d speaks for no import the check reports: drop the directive", directive, rel, line)
+		}
+	}
+	return misused
 }
